@@ -190,6 +190,20 @@ Mobile defaults to iOS 27. `pnpm ios` uses the same workflow; Android remains
 available explicitly with `pnpm android`. See the [mobile setup](apps/mobile/README.md#local-ios-development)
 for prerequisites, device overrides, and the Metro-only command.
 
+On Linux (or anywhere without Xcode), `pnpm start` and `pnpm dev --filter=mobile`
+stop with an error; use the Android emulator instead:
+
+```sh
+export ANDROID_HOME=~/Android/Sdk          # Android Studio's default SDK path
+export JAVA_HOME=/path/to/jdk-17           # JDK 17; Studio's bundled Java 25 breaks the CMake steps
+emulator -avd <your_avd> -gpu host &       # or start the AVD from Android Studio's Device Manager
+pnpm --filter mobile android               # builds the dev client, installs it, starts Metro
+```
+
+`$ANDROID_HOME/emulator` and `$ANDROID_HOME/platform-tools` should be on your `PATH`
+(`emulator -list-avds` shows your AVDs). The first build takes a while; later runs
+reuse it and Metro hot-reloads JS changes.
+
 To run the mobile app in a browser without a simulator, use these commands from the repository root:
 
 ```sh
