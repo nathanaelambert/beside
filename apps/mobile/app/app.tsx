@@ -44,6 +44,7 @@ const config = {
       path: "",
     },
     Welcome: "welcome",
+    Join: "join/:code",
     RewardItems: "rewards",
     PixelWorld: "world",
     Demo: {

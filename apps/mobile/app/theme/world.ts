@@ -1,7 +1,7 @@
 /**
- * The pixel world's palette, lifted from PixelWorldScreen so the home base and activity
+ * The pixel world's palette, lifted from PixelWorldScreen so the island and activity
  * screens read as part of the same meadow. Use these instead of the generic app colors on
- * any screen that belongs to the shared space (home base, activities, milestones).
+ * any screen that belongs to the shared space (island, activities, milestones).
  */
 export const world = {
   /** Page background: warm parchment. */
@@ -31,6 +31,10 @@ export const world = {
   sea: "#2f5d6b",
   /** Pixel-art outline color shared by avatars and sprites. */
   outline: "#3b2a2e",
+  /** The deep sea past your islands, and text on it. */
+  deep: "rgba(16, 42, 51, 0.82)",
+  foam: "#e9f6ec",
+  spray: "#9fd2df",
   /** Errors stay warm, not alarm red. */
   error: "#a6452e",
 } as const

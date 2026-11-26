@@ -3,7 +3,9 @@ import { Ground, groundAt, WORLD_HEIGHT, WORLD_WIDTH } from "@beside/api-client/
 import { hash } from "./bitmap"
 import { CELL, LEVEL } from "./projection"
 
-export type TileKind = "grass" | "forest" | "path" | "water" | "sand" | "dock" | "blanket"
+/** `void` is open sea inside the map's bounding box: not part of the island, never painted. */
+export type TileKind =
+  "grass" | "forest" | "path" | "water" | "sand" | "dock" | "blanket" | "quay" | "void"
 
 export interface Tile {
   col: number
@@ -21,10 +23,11 @@ export interface TileMap {
   tiles: Tile[]
 }
 
-export const tileAt = (map: TileMap, col: number, row: number): Tile | undefined =>
-  col < 0 || row < 0 || col >= map.cols || row >= map.rows
-    ? undefined
-    : map.tiles[row * map.cols + col]
+export function tileAt(map: TileMap, col: number, row: number): Tile | undefined {
+  if (col < 0 || row < 0 || col >= map.cols || row >= map.rows) return undefined
+  const tile = map.tiles[row * map.cols + col]
+  return tile?.kind === "void" ? undefined : tile
+}
 
 export const liftFor = (kind: TileKind) => (kind === "forest" ? LEVEL : kind === "water" ? -3 : 0)
 
@@ -47,7 +50,7 @@ export function classifyCell(counts: Record<number, number>, total: number): Til
 let meadow: TileMap | undefined
 
 /**
- * The home base island: the shared meadow terrain sampled into 16 × 16 pixel cells. Placement
+ * The island island: the shared meadow terrain sampled into 16 × 16 pixel cells. Placement
  * rules still read the meadow itself (the same code the API runs), so what is plantable never
  * depends on this rendering.
  */

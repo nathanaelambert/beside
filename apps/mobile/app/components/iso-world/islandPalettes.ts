@@ -56,7 +56,7 @@ function hashId(id: string) {
 }
 
 /**
- * A palette per home base, given in membership order. The first (your oldest home base) keeps
+ * A palette per island, given in membership order. The first (your oldest island) keeps
  * the original meadow, so joining a second one never changes how yours looks. The others hash
  * to a preferred variant so each keeps its look, and clashes move to the next free one.
  */

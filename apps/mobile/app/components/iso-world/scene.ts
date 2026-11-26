@@ -295,7 +295,7 @@ export function hitTest(drawables: Drawable[], x: number, y: number, minSize: nu
     .sort((a, b) => Math.abs(a.baseX - x) - Math.abs(b.baseX - x))[0]?.hit
 }
 
-// --- The home base island --------------------------------------------------------------------
+// --- The island island --------------------------------------------------------------------
 
 /**
  * Lawn lots inside the protected picnic area (the shared oak rule never allows planting

@@ -166,12 +166,15 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
   function placeReward(rewardId: string) {
     if (!activity) return
     setLanded(undefined)
-    navigation.navigate("HomeBase", { connectionId: activity.connectionId, rewardId, place: true })
+    void rewardId
+    // Rewards will grow on the activity's own tile (activity rework); for now, go home.
+    navigation.navigate("Island", { islandId: activity.connectionId })
   }
 
   function viewReward(rewardId: string) {
     if (!activity) return
-    navigation.navigate("HomeBase", { connectionId: activity.connectionId, rewardId })
+    void rewardId
+    navigation.navigate("Island", { islandId: activity.connectionId })
   }
 
   async function agree(rewardId: string) {

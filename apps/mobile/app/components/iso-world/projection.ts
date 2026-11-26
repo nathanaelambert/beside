@@ -1,4 +1,4 @@
-// Isometric (2:1 dimetric) projection shared by the home base world and the activity vignette.
+// Isometric (2:1 dimetric) projection shared by the island world and the activity vignette.
 //
 // The world keeps its existing data model: everything is stored in "meadow" pixels on the
 // original 288 × 240 top-down map (see @beside/domain/meadow-terrain). This module is only a

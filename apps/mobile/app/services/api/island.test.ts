@@ -1,6 +1,6 @@
 import type { ApiHomebase, ApiState } from "@beside/api-client"
 
-import { memberInitials, selectHomebase } from "./homebase"
+import { memberInitials, selectIsland } from "./island"
 
 const base = (id: string, name: string, memberIds: string[] = []): ApiHomebase => ({
   id,
@@ -14,23 +14,23 @@ const people: ApiState["users"] = [
   { id: "p", name: "Pritesh Parmar", color: "blue" },
 ]
 
-describe("home base selection", () => {
+describe("island selection", () => {
   const bases = [
     base("personal", "Personal"),
     base("project", "Project Beside"),
     base("friends", "Friends", ["n", "v", "p"]),
   ]
   it("opens Project Beside ahead of personal or matching-member bases", () => {
-    expect(selectHomebase(bases, people)?.id).toBe("project")
+    expect(selectIsland(bases, people)?.id).toBe("project")
   })
   it("honors an explicit connection and ignores stale connection IDs", () => {
-    expect(selectHomebase(bases, people, "friends")?.id).toBe("friends")
-    expect(selectHomebase(bases, people, "deleted")?.id).toBe("project")
+    expect(selectIsland(bases, people, "friends")?.id).toBe("friends")
+    expect(selectIsland(bases, people, "deleted")?.id).toBe("project")
   })
   it("uses the named members when Project Beside is absent, then the first base", () => {
-    expect(selectHomebase([bases[0], bases[2]], people)?.id).toBe("friends")
-    expect(selectHomebase([bases[0]], people)?.id).toBe("personal")
-    expect(selectHomebase([], people)).toBeUndefined()
+    expect(selectIsland([bases[0], bases[2]], people)?.id).toBe("friends")
+    expect(selectIsland([bases[0]], people)?.id).toBe("personal")
+    expect(selectIsland([], people)).toBeUndefined()
   })
 })
 

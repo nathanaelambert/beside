@@ -2,7 +2,7 @@ import type { ApiHomebase, ApiState } from "@beside/api-client"
 
 const preferredMembers = ["Nathanael Lambert", "Vaibhav Kapoor", "Pritesh Parmar"]
 
-export function selectHomebase(
+export function selectIsland(
   bases: ApiHomebase[],
   users: ApiState["users"],
   connectionId?: string,

@@ -19,11 +19,13 @@ export type DemoTabParamList = {
 export type AppStackParamList = {
   Welcome: undefined
   Login: undefined
-  Register: undefined
-  /** `rewardId` focuses an earned reward; with `place`, starts placing it. */
-  HomeBase: { connectionId?: string; rewardId?: string; place?: boolean } | undefined
+  Register: { inviteCode?: string } | undefined
+  Island: { islandId?: string } | undefined
+  /** An invite link: `join/<code>` joins that island (after signing in or up). */
+  Join: { code: string }
   Activities: { connectionId: string }
-  ActivityCreate: { connectionId: string }
+  /** `cell` is the sea tile the new activity grows the island into. */
+  ActivityCreate: { connectionId: string; cell?: { c: number; r: number } }
   ActivityDetail: { activityId: string }
   Demo: NavigatorScreenParams<DemoTabParamList>
   RewardItems: undefined

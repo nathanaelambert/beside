@@ -608,7 +608,7 @@ export function islandSign(name: string, here = false): Sprite {
 
 // --- Per-island variety ----------------------------------------------------------------------
 
-/** A stable number in [0, 1) for each home base, used to vary trees, bushes and rocks. */
+/** A stable number in [0, 1) for each island, used to vary trees, bushes and rocks. */
 export function islandVariantSeed(homebaseId: string): number {
   let h = 2166136261
   for (let i = 0; i < homebaseId.length; i++) {

@@ -25,7 +25,7 @@ function seed(id: string) {
   return value >>> 0
 }
 
-/** Stable portrait zig-zag. Call with the opening home base first, then API order. */
+/** Stable portrait zig-zag. Call with the opening island first, then API order. */
 export function archipelagoLayout(ids: readonly string[]): Record<string, ScreenPoint> {
   let y = 0
   return Object.fromEntries(

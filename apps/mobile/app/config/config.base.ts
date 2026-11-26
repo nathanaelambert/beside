@@ -7,7 +7,7 @@ export interface ConfigBaseProps {
 export type PersistNavigationConfig = ConfigBaseProps["persistNavigation"]
 
 const BaseConfig: ConfigBaseProps = {
-  // Session restoration chooses the authenticated home base on every launch.
+  // Session restoration chooses the authenticated island on every launch.
   persistNavigation: "never",
 
   /**
@@ -19,7 +19,7 @@ const BaseConfig: ConfigBaseProps = {
    * This is a list of all the route names that will exit the app if the back button
    * is pressed while in that screen. Only affects Android.
    */
-  exitRoutes: ["HomeBase", "Login", "Welcome"],
+  exitRoutes: ["Island", "Login", "Welcome"],
 }
 
 export default BaseConfig

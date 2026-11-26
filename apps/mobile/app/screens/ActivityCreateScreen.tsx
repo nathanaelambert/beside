@@ -18,6 +18,7 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
+import { saveActivityCell } from "@/services/island/localIsland"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import {
   initialScheduleForm,
@@ -42,7 +43,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
   const savingRef = useRef(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const template = data?.activityTemplates.find((t) => t.id === templateId)
-  const homebase = data?.connections.find((c) => c.id === route.params.connectionId)
+  const island = data?.connections.find((c) => c.id === route.params.connectionId)
   // Creating an activity joins every member, and a planned reward waits on all of them.
   const rosterNames =
     data?.memberships
@@ -84,8 +85,8 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
       setError("Give your activity a name.")
       return
     }
-    if (!template || !homebase) {
-      setError("Choose an activity type and a home base you belong to.")
+    if (!template || !island) {
+      setError("Choose an activity type and an island you belong to.")
       return
     }
     if (!Number.isFinite(Number(target)) || Number(target) <= 0) {
@@ -132,6 +133,9 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         })
         activityId = result.entityId
         setCreatedActivityId(activityId)
+        // The island grows into the sea tile the "new" button stood on.
+        if (route.params.cell)
+          saveActivityCell(route.params.connectionId, activityId, route.params.cell)
       }
       await besideApi.createSchedule(activityId, input)
       navigation.replace("ActivityDetail", { activityId })
@@ -187,7 +191,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         ) : step === "activity" ? (
           <>
             <Text
-              text={`${homebase?.name ?? "Home base"} · ACTIVITY`.toUpperCase()}
+              text={`${island?.name ?? "Island"} · ACTIVITY`.toUpperCase()}
               style={worldEyebrow}
             />
             <Text text="New activity" weight="semiBold" style={activityWorldStyles.title} />
@@ -201,7 +205,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
                 />
               </View>
               <Text
-                text="Start something together, then plan when to show up. Its cottage will appear beside the picnic on your island."
+                text="Start something together, then plan when to show up. It grows the island by one tile."
                 style={[activityWorldStyles.body, $cottageText]}
               />
             </View>
@@ -251,7 +255,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         ) : step === "milestone" ? (
           <>
             <Text
-              text={`${homebase?.name ?? "Home base"} · MILESTONE`.toUpperCase()}
+              text={`${island?.name ?? "Island"} · MILESTONE`.toUpperCase()}
               style={worldEyebrow}
             />
             <Text text="Plan a milestone" weight="semiBold" style={activityWorldStyles.title} />
@@ -289,7 +293,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         ) : (
           <>
             <Text
-              text={`${homebase?.name ?? "Home base"} · REWARD`.toUpperCase()}
+              text={`${island?.name ?? "Island"} · REWARD`.toUpperCase()}
               style={worldEyebrow}
             />
             <Text text="Choose a reward" weight="semiBold" style={activityWorldStyles.title} />

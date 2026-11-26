@@ -58,6 +58,17 @@ function topColor(map: TileMap, tile: Tile, fu: number, fv: number, x: number, y
     if (grain > 0.97) return palette.sand[0]!
     return pick(palette.sand, n * 0.8 + 0.2)
   }
+  if (kind === "quay") {
+    // Dressed stone landing: courses along u, staggered joints, worn pale on top.
+    const course = Math.floor(fv * 3)
+    if (fv * 3 - course < 0.1) return palette.stoneRight[2]!
+    if (
+      Math.floor(fu * 4 + (course % 2) * 0.5) !== Math.floor((fu - 0.06) * 4 + (course % 2) * 0.5)
+    )
+      return palette.stoneRight[2]!
+    if (grain > 0.9) return palette.stoneLeft[2]!
+    return n > 0.55 ? palette.stoneLeft[0]! : palette.stoneLeft[1]!
+  }
   if (kind === "dock") {
     // Planks run along u; seams every quarter tile, with a nail now and then.
     const plank = Math.floor(fv * 4)
@@ -109,7 +120,9 @@ function sideColor(face: "left" | "right", tile: Tile, depth: number, x: number,
           ? palette.dirt[0]
           : tile.kind === "dock"
             ? palette.plank[0]
-            : tones[0]
+            : tile.kind === "quay"
+              ? palette.stoneRight[1]
+              : tones[0]
   if (depth < 2 && tile.kind !== "dock") return lip!
   const stone = depth >= 2 + 9
   const set = stone
@@ -183,7 +196,7 @@ export const isRaised = (tile: Tile) => tile.lift > 0
 export function paintGround(map: TileMap, frame: MapFrame): Bitmap {
   const bitmap = createBitmap(frame.width, frame.height)
   const ordered = [...map.tiles]
-    .filter((tile) => !isRaised(tile))
+    .filter((tile) => !isRaised(tile) && tile.kind !== "void")
     .sort((a, b) => a.col + a.row - (b.col + b.row) || a.col - b.col)
   for (const tile of ordered) {
     paintSides(bitmap, frame, map, tile)

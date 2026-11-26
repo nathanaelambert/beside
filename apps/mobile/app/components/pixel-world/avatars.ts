@@ -236,7 +236,7 @@ export const avatars: Avatar[] = [
 export const AVATAR_WIDTH = 16
 export const AVATAR_HEIGHT = 20
 
-// The prototype keeps its original two-person roster. Home bases opt into these four.
+// The prototype keeps its original two-person roster. Islands opt into these four.
 export const memberAvatarStyles: Avatar[] = [
   ...avatars,
   { key: "vaibhav", name: "Vaibhav Kapoor", x: 160, y: 147, frames: frames(vaibhav), phase: 11 },

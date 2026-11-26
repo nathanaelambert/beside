@@ -19,7 +19,8 @@ import { ActivitiesScreen } from "@/screens/ActivitiesScreen"
 import { ActivityCreateScreen } from "@/screens/ActivityCreateScreen"
 import { ActivityDetailScreen } from "@/screens/ActivityDetailScreen"
 import { ErrorBoundary } from "@/screens/ErrorScreen/ErrorBoundary"
-import { HomeBaseScreen } from "@/screens/HomeBaseScreen"
+import { IslandScreen } from "@/screens/IslandScreen"
+import { JoinScreen } from "@/screens/JoinScreen"
 import { LoginScreen } from "@/screens/LoginScreen"
 import { PixelWorldScreen } from "@/screens/PixelWorldScreen"
 import { RegisterScreen } from "@/screens/RegisterScreen"
@@ -79,11 +80,11 @@ const AppStack = () => {
           backgroundColor: colors.background,
         },
       }}
-      initialRouteName={isAuthenticated ? "HomeBase" : "Login"}
+      initialRouteName={isAuthenticated ? "Island" : "Login"}
     >
       {isAuthenticated ? (
         <>
-          <Stack.Screen name="HomeBase" component={HomeBaseScreen} />
+          <Stack.Screen name="Island" component={IslandScreen} />
           <Stack.Screen name="Activities" component={ActivitiesScreen} />
           <Stack.Screen name="ActivityCreate" component={ActivityCreateScreen} />
           <Stack.Screen name="ActivityDetail" component={ActivityDetailScreen} />
@@ -98,6 +99,8 @@ const AppStack = () => {
         </>
       )}
 
+      {/* Invite links work signed in or out. */}
+      <Stack.Screen name="Join" component={JoinScreen} />
       {/** 🔥 Your screens go here */}
       <Stack.Screen name="RewardItems" component={RewardItemsScreen} />
       <Stack.Screen name="PixelWorld" component={PixelWorldScreen} />

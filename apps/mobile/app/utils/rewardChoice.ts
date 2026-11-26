@@ -76,7 +76,7 @@ export function rewardMirror(item: Pick<Item, "name" | "category">, cadence: Cad
   return null
 }
 
-/** How many of each item this home base has already earned. */
+/** How many of each item this island has already earned. */
 export function meadowCounts(state: Pick<ApiState, "rewards">, homebaseId: string | undefined) {
   const counts = new Map<string, number>()
   for (const reward of state.rewards)
@@ -132,7 +132,7 @@ export function agreedUserIds(reward: Reward, agreements: RewardAgreement[]) {
   return reward.requiredUserIds.filter((userId) => agreed.has(userId))
 }
 
-/** Earned rewards in this home base that are not standing in the meadow yet, oldest first. */
+/** Earned rewards in this island that are not standing in the meadow yet, oldest first. */
 export function rewardsToPlace(
   state: Pick<ApiState, "rewards">,
   homebaseId: string | undefined,

@@ -68,7 +68,7 @@ export function ActivitiesScreen({ navigation, route }: AppStackScreenProps<"Act
             setRows(next)
             setHomeName(
               state.connections.find((base) => base.id === route.params.connectionId)?.name ??
-                "Your home base",
+                "Your island",
             )
           }
         } catch {
@@ -94,7 +94,7 @@ export function ActivitiesScreen({ navigation, route }: AppStackScreenProps<"Act
           onPress={() => navigation.goBack()}
           style={styles.back}
         >
-          <Text text="‹ Home base" style={styles.backText} />
+          <Text text="‹ Island" style={styles.backText} />
         </Pressable>
         <Text text="THINGS YOU DO TOGETHER" style={worldEyebrow} />
         <Text text="Activities" weight="semiBold" style={styles.title} />

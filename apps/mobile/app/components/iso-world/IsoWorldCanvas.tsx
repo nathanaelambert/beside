@@ -71,7 +71,7 @@ function SeaPropNode({ prop, tick }: { prop: SeaProp; tick: SharedValue<number> 
 
 // A pixel-stepped ellipse, flattened 3:1 to sit on the iso ground plane.
 const shadowPaths = new Map<number, string>()
-function shadowPath(width: number) {
+export function shadowPath(width: number) {
   let d = shadowPaths.get(width)
   if (!d) {
     const rx = width / 2
@@ -99,7 +99,7 @@ const pointerFill = "M-2 0h5v1h-1v1h-1v1h-1v-1h-1v-1h-1z"
 const pointerOutline =
   "M-3 -1h7v1h-7zM-3 0h1v1h-1zM3 0h1v1h-1zM-2 1h1v1h-1zM2 1h1v1h-1zM-1 2h1v1h-1zM1 2h1v1h-1zM0 3h1v1h-1z"
 
-function AvatarFrames({
+export function AvatarFrames({
   drawable,
   avatar,
   tick,
@@ -133,7 +133,7 @@ function AvatarFrames({
   )
 }
 
-const DrawableNode = memo(function DrawableNode({
+export const DrawableNode = memo(function DrawableNode({
   drawable,
   tick,
 }: {
@@ -168,7 +168,7 @@ const DrawableNode = memo(function DrawableNode({
   )
 })
 
-function Glint({
+export function Glint({
   x,
   y,
   phase,

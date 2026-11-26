@@ -14,14 +14,14 @@ import { besideApi } from "@/services/api/beside"
 import { useAuthForm } from "@/services/auth/useAuthForm"
 import { MIN_PASSWORD_LENGTH, registerValidation } from "@/services/auth/validation"
 
-export function RegisterScreen({ navigation }: AppStackScreenProps<"Register">) {
+export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Register">) {
   const emailInput = useRef<TextInput>(null)
   const passwordInput = useRef<TextInput>(null)
   const inviteInput = useRef<TextInput>(null)
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [inviteCode, setInviteCode] = useState("")
+  const [inviteCode, setInviteCode] = useState(route.params?.inviteCode ?? "")
   const { busy, error, submit } = useAuthForm()
 
   function register() {
@@ -39,7 +39,7 @@ export function RegisterScreen({ navigation }: AppStackScreenProps<"Register">) 
   return (
     <AuthLayout
       title="Create your account"
-      description="Start a new home base, or join one with an invite code."
+      description="Start a new island, or join one with an invite code."
     >
       <AuthField
         testID="register-name"
@@ -85,7 +85,7 @@ export function RegisterScreen({ navigation }: AppStackScreenProps<"Register">) 
         ref={inviteInput}
         testID="register-invite"
         label="Invite code (optional)"
-        placeholder="Leave empty to start a new home base"
+        placeholder="Leave empty to start a new island"
         value={inviteCode}
         onChangeText={setInviteCode}
         editable={!busy}
