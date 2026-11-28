@@ -256,8 +256,6 @@ window; the app still runs normally.
 
 To shut the emulator down, close its window or run `adb emu kill`.
 
-### Mobile app in a browser and other apps
-
 To run the mobile app in a browser without a simulator, use these commands from the repository root:
 
 ```sh
