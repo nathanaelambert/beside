@@ -191,18 +191,72 @@ available explicitly with `pnpm android`. See the [mobile setup](apps/mobile/REA
 for prerequisites, device overrides, and the Metro-only command.
 
 On Linux (or anywhere without Xcode), `pnpm start` and `pnpm dev --filter=mobile`
-stop with an error; use the Android emulator instead:
+stop with an error. Use the Android emulator instead, as described below.
+
+### Android emulator on Linux
+
+You need:
+
+- Android Studio, which installs the Android SDK in `~/Android/Sdk`.
+- A virtual device, created in Android Studio's **Device Manager**.
+- JDK 17. Do not use the Java 25 that comes bundled with Android Studio; the
+  native build steps fail with it. If you don't have JDK 17, install it with
+  `sudo apt install openjdk-17-jdk`, which puts it in
+  `/usr/lib/jvm/java-17-openjdk-amd64`. JDKs downloaded from Android Studio or
+  IntelliJ go in `~/.jdks/`.
+- Dependencies installed with `pnpm install`.
+
+**1. Set the environment.** Run these lines in every new terminal, or add them
+to `~/.bashrc`. Change `JAVA_HOME` to your JDK 17 folder (the one that contains
+`bin/java`). `ls ~/.jdks /usr/lib/jvm` shows what you have.
 
 ```sh
-export ANDROID_HOME=~/Android/Sdk          # Android Studio's default SDK path
-export JAVA_HOME=/path/to/jdk-17           # JDK 17; Studio's bundled Java 25 breaks the CMake steps
-emulator -avd <your_avd> -gpu host &       # or start the AVD from Android Studio's Device Manager
-pnpm --filter mobile android               # builds the dev client, installs it, starts Metro
+export ANDROID_HOME=~/Android/Sdk
+export JAVA_HOME=~/.jdks/jdk-17.0.21+9
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 ```
 
-`$ANDROID_HOME/emulator` and `$ANDROID_HOME/platform-tools` should be on your `PATH`
-(`emulator -list-avds` shows your AVDs). The first build takes a while; later runs
-reuse it and Metro hot-reloads JS changes.
+**2. Check the setup.** `java -version` should print `openjdk version "17...`,
+and `emulator -list-avds` should print your virtual device names, such as
+`Pixel_8`.
+
+```sh
+java -version
+emulator -list-avds
+```
+
+If either command is not found, the `PATH` line hasn't run in this terminal.
+Don't install the packages that `apt` suggests. `$ANDROID_HOME/emulator` is a
+folder; the program is `$ANDROID_HOME/emulator/emulator`.
+
+**3. Start the emulator.** Use your device name from step 2, and wait for the
+Android home screen to appear. The output goes to a log file so it doesn't mix
+with the app's logs. `-gpu host` keeps the emulator from switching to slow
+software rendering, which can cause "not responding" dialogs.
+
+```sh
+emulator -avd Pixel_8 -gpu host > /tmp/emulator.log 2>&1 &
+```
+
+**4. Build and run the app.**
+
+```sh
+pnpm --filter mobile android
+```
+
+This builds the app, installs it on the emulator, opens it, and starts Metro in
+the same terminal. Leave it running: Metro reloads JavaScript changes
+automatically, `r` reloads the app, and Ctrl+C stops Metro. The first build
+compiles all the native code and can take a long time. After that, the same
+command takes about 30 seconds before the app opens.
+
+Metro may print `ERROR An unknown error occurred while installing React Native
+DevTools` with a `SUID sandbox` message. This affects only the separate debugger
+window; the app still runs normally.
+
+To shut the emulator down, close its window or run `adb emu kill`.
+
+### Mobile app in a browser and other apps
 
 To run the mobile app in a browser without a simulator, use these commands from the repository root:
 
