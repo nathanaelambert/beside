@@ -1,5 +1,56 @@
-## Future Update - Graphics
-1. Use the tiles under under apps/mobile/assets/isometric
+
+## Future Update - Movement
+1. The character is very jumpy in its movement it feels wrong. 
+2. Move faster
+3. Animate
+4. The boat is completely broken there are two boats stacked up. docs/references/broken_boat.png. When Sailing behind the island there is an issue. The player's boat is rendered after the island instead of before, making it look like the boat is on the island and not behind.
+
+
+
+
+
+## Nov 26 2026 - Dusk Sun
+1. Change the lighting of dusk, use a very low sun in the back. Color grade everything into orange and shadows with a tint of pink. Use stronger longer shadows
+## Nov 26 2026 19:00 - Wave Checklist
+Here are a few things to check :
+1. Waves that hit the back of the island rise high enough to be seen. And they stay behind the tile that they crash into (respecting rendering order). Make sure that no foam leaks in from of the tile and appears briefly on the tile. 
+2. Make edge of crashes realistic. When a wave crashes into the end of a wall, make sure that the foam animation is allowed to spread a bit on the surviving wave. Otherwise, the foam animation stops abruptly with a vertical line artifact separating the white foam and the blue sea.
+3. Be careful with the integration of foam animations and of waves. They can often cause discontinuous visuals that look very bad like in docs/references/broken_wave_cut_in_pieces.png. Keeping things smooth and continuous is so important with water. 
+## Nov 26 2026 18:45 - Wave Segments
+1. You must go from infinitely long waves to wave segments. A wave that crashes into a wall or another wave gets cut where it crashes. The segment that intersected with the other wave or the wall disappears in foam. 
+## Nov 26 2026 18:25 - Waves
+1. Make the islands infinitely deep with a column of rocks. This way we can have bigger waves with more amplitude. 
+2. The island must absorb the whole energy of the wave. The wave is cut and cannot come out from the other side of the wave.
+3. Two waves that intersect must absorb each other in foam. 
+4. There seems to be some weird glitches with vertical lines as if part of the screen was treated differently. see docs/references/broken_wave_vertical_glitch.png.
+## Nov 26 2026 17:00 - Water
+Change how the water works. It is broken right now. 
+- The reflection doesn't work, we are stopping to use reflection. 
+- The noise texture is too smooth. The noise must be pixelated. 
+- The foam shader is broken. Foam is added around the character or lighthouse when it stands on the island. Foam is even added around the "+" button, this is very weird. See docs/references/broken_reflection
+- I got rid of all the partially submerged tiles. (069 onward). Do not use them.
+Here is the rework that we are going to implement:
+1. Make the island deeper (copy the tiles on the edge of the island in the front, move them down to make a second layer). 
+2. Compute waves in the water as a plane that gets deformed by multiplied sinus waves of different amplitudes (in the coordinate system of the grid). 
+3. Create a varrying water level on the cliffs (the sides of the tiles), using the sine noise computed at the visible edges
+4. Use the noise to deform a normal map and make the water reflect sunlight. 
+5. Add propagating waves that randomly start from outside the screen, grow and move towards the island, then crash on the flat edges of the islands. Make animations a bit like this: https://youtu.be/P8DQjFX8OB8?list=RDP8DQjFX8OB8
+6. The propagating wave should move in as one straight line at a constant speed. When it meets the edge of the island, it will most of the time hit it from an angle. This means that different part of the wave will meet the wall at different instant. Similarly to this video : https://www.youtube.com/shorts/VZyNetU8ZRI?feature=share
+7. Keep everything pixelized. Make crashing waves quite foammy. 
+Take your time and try to get excellent visual result that don't slow frame rate. Iterate. Watch the videos again. Be creative and innovative. 
+
+
+## Nov 26 2026 16:15 - Graphics Edits 2
+1. the lighthouse is very ugly. It's way too smooth. you must completly replaint it. The reference is for the overall shape and angle. But you must use the same syle as the other tiles. And the same level of details in the pixel. It is way too smooth. add some stome brick texture. 
+2. Make the "+" button move with the joystick to face in front of the character. If I look right, it should go in the sea on the right. If I look left, it should go left.
+## Nov 26 2026 15:30 - Graphics Edits 1
+1. When I walk to the edge of the island and add a tile, that tile must be integrated into the island, so that I can walk on it and reach new tiles that were previously too far. 
+2. The island must be flat. right now you have some tiles that are a bit higher than others causing elevation. This must be removed. 
+3. Normal maps cause excessive contrast. You must reduce the constrast between the dark lateral sides and the surface on top of the color tile images. The normal map will add shadows already. 
+4. Adding a second character crashes the app with "Cannot set property 'StartTime' of undefined".
+5. Design a proper lighthouse, save it as an asset. Take inspiration from docs/references/lighthouse. Design a normal map for it too. 
+## Nov 26 2026 14:00 - Graphics
+1. Use the tiles under apps/mobile/assets/isometric. (from [pack](https://scrabling.itch.io/pixel-isometric-tiles).
 2. Create a Normal map for each tile under apps/mobile/assets/isometric/normal
 3. Create an island with interesting shape within a 30x30 tile
 4. Use tile_061 for the port. Make it simply 1 tile. Forget about the 5x5 tile port. Spawn the boat to the nearest edge of the island. Let the player dock by letting go of the joystick while in a boat in a 2 tile radius of the port.
@@ -10,14 +61,6 @@
 7. Use 2D lighting. Use the normal map to affect elements. 
 8. For casting shadows: use a small rectangle or circle as base for each tile/element/player, project a black cone of shadow according to the position of the lights (no big object that cast shadows will be floating). Objects are simple boxes. 
 9. Realistic water: a semi-transparent blue layer, with reflection, and a moving perlin noise texture to create wave deformation.
-## Future Update - New Tiles
-2. The game is very ugly. I added assets from this [pack](https://scrabling.itch.io/pixel-isometric-tiles) under apps/mobile/assets/isometric
-
-## Future Update - Movement
-- discretize movements into 8 possible directions
-## Future Update - Invitations
-1. When Sailing behind the island there is an issue. The player's boat is rendered after the island instead of before, making it look like the boat is on the island and not behind.
-
 ## Nov 24 2026 23:00 - Failed Activity
 There is a difference between a burned activity to veto and a failed activity. When participants log in a milestone, they can log in the milestone as a failure or a success (for the attendance one "I was there" and " I didn't go"). If more than half the participants failed a given milestone, the activity is failed. This can therefore finish the activity before the reward is in sight.
 ## Nov 24 2026 12:30 - Lighthouse
