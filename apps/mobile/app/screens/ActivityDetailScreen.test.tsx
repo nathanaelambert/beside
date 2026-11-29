@@ -20,6 +20,7 @@ jest.mock("@/components/MilestoneReward", () => ({
   RewardLanded: () => null,
 }))
 jest.mock("@/components/BesideMark", () => ({ PixelArtSprite: () => null }))
+jest.mock("@/components/RewardSprite", () => ({ RewardSprite: () => null }))
 jest.mock("@/components/Screen", () => ({ Screen: jest.requireActual("react-native").View }))
 jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "alice" } }) }))
 jest.mock("@/services/api/beside", () => ({

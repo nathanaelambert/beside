@@ -91,7 +91,7 @@ it(
 );
 
 it(
-  "migrates legacy PostgreSQL data through reward upgrades, preserving progress, placements and invites",
+  "migrates legacy PostgreSQL data through reward upgrades and cottage styles, preserving progress, placements and invites",
   { skip: !process.env.TEST_DATABASE_URL },
   async () => {
     const pool = createPool(process.env.TEST_DATABASE_URL!);
@@ -146,6 +146,14 @@ it(
           },
           now,
         ).db;
+      // Later migrations seed these catalog rows into existing databases.
+      const seededByMigration = new Set([
+        "cozy-cottage",
+        "woodland-cottage",
+        "plum-cottage",
+        "moss-cottage",
+        "clubhouse-cottage",
+      ]);
       for (const [key, table, currentColumns] of tables) {
         const columns: string[] = currentColumns.filter(
           (column) =>
@@ -154,7 +162,7 @@ it(
         if (key === "connections" || key === "activities")
           columns.push("personalOwnerId");
         for (const row of seed[key]) {
-          if (key === "rewardItems" && row.id === "cozy-cottage") continue;
+          if (key === "rewardItems" && seededByMigration.has(row.id)) continue;
           const record = { ...row } as unknown as Record<string, unknown>;
           if (key === "connections")
             record.personalOwnerId = record
@@ -222,6 +230,29 @@ it(
           "utf8",
         ),
       );
+      await client.query(
+        await readFile(
+          new URL(
+            "../src/db/migrations/010_island_art_cottages.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const cottages = await client.query(
+        "SELECT id, name, category FROM reward_item WHERE category = 'Buildings' ORDER BY id",
+      );
+      assert.deepEqual(cottages.rows, [
+        { id: "clubhouse-cottage", name: "Clubhouse", category: "Buildings" },
+        { id: "cozy-cottage", name: "Cozy cottage", category: "Buildings" },
+        { id: "moss-cottage", name: "Moss cottage", category: "Buildings" },
+        { id: "plum-cottage", name: "Plum cottage", category: "Buildings" },
+        {
+          id: "woodland-cottage",
+          name: "Woodland cottage",
+          category: "Buildings",
+        },
+      ]);
       const placement = await client.query(
         "SELECT placement.x, placement.y, reward.upgrade_count, reward.build_ready_at FROM reward_placement placement JOIN reward ON reward.id = placement.reward_id",
       );

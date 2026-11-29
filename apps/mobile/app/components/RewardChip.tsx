@@ -4,15 +4,28 @@ import type { RewardItem } from "@beside/rewards"
 import { world, worldShape } from "@/theme/world"
 
 import { activityWorldStyles } from "./ActivityWorld"
-import { PixelArtSprite } from "./BesideMark"
+import { RewardSprite } from "./RewardSprite"
 import { Text } from "./Text"
 
-/** An item with its milestone or upgrade status. */
-export function RewardChip({ item, detail }: { item: RewardItem; detail: string }) {
+/** An item with its milestone or upgrade status; earned items show their current level. */
+export function RewardChip({
+  item,
+  detail,
+  upgradeCount,
+}: {
+  item: RewardItem
+  detail: string
+  upgradeCount?: number
+}) {
   return (
     <View style={$chip} testID="milestone-reward-chip">
       <View style={$chipArt}>
-        <PixelArtSprite art={item.artifact} scale={1} />
+        <RewardSprite
+          item={item}
+          scale={1}
+          detailed={upgradeCount !== undefined}
+          upgradeCount={upgradeCount}
+        />
       </View>
       <View style={$flex}>
         <Text text={item.name} weight="medium" style={$chipName} />

@@ -10,8 +10,10 @@ import { loadString, saveString } from "@/utils/storage"
 
 import { archipelagoLayout, type IslandLayer } from "./archipelago"
 import { islandSign, islandVariantSeed, JETTY, jetty } from "./archipelagoProps"
+import { jettyTimberGrade } from "./harborArt"
 import { rewardKey } from "./homeWorld"
 import { assignIslandPalettes, recolorTerrain } from "./islandPalettes"
+import { plantGrowthMidpoint } from "./plantGrowth"
 import {
   buildHomeScene,
   catalogue,
@@ -19,7 +21,10 @@ import {
   spriteDrawable,
   type HomeSceneInput,
 } from "./scene"
+import { worldArtAssets } from "./worldArtAssets"
+import { detailedSpriteBitmap } from "./worldDetailArt"
 import { avatarsForMembers } from "../pixel-world/avatars"
+import { detailedAvatar } from "../pixel-world/detailedAvatars"
 import { oakAt } from "../pixel-world/starterOak"
 
 type GardenSnapshot = { garden: HomebaseGarden; receivedAt: number }
@@ -60,6 +65,8 @@ export function useHomeArchipelago(
   const [error, setError] = useState("")
   const gardenRevisions = useRef(new Map<string, number>())
   const gardenRequests = useRef(new Map<string, number>())
+  // Earliest sprout-to-young time per build, so refreshes and moves never shrink a plant.
+  const growthMidpoints = useRef(new Map<string, number>())
   const requested = useRef(connectionId)
   requested.current = connectionId
   const currentFocus = useRef<string | undefined>(undefined)
@@ -230,24 +237,36 @@ export function useHomeArchipelago(
         (memberId) =>
           data.state.users.find((u) => u.id === memberId) ?? { id: memberId, name: "Member" },
       )
-      const avatars = avatarsForMembers(members)
+      const avatars = avatarsForMembers(members).map(detailedAvatar)
       const snapshot = data.gardens[id]
       const garden = snapshot?.garden
       const serverTime = Date.parse(garden?.serverTime ?? "")
+      const clientTime = (time: number) => snapshot!.receivedAt + time - serverTime
       const items: HomeSceneInput["items"] = [
         ...initialMeadowItems.filter((item) => catalogue.get(item.itemId)?.category === "Trees"),
         ...(garden?.oak ? [oakAt(garden.oak)] : []),
-        ...(garden?.rewards ?? []).map((p) => ({
-          key: rewardKey(p.rewardId),
-          itemId: p.itemId,
-          x: p.x,
-          y: p.y,
-          upgradeCount: p.upgradeCount,
-          buildDeadline:
-            p.buildReadyAt && snapshot && Number.isFinite(serverTime)
-              ? snapshot.receivedAt + Date.parse(p.buildReadyAt) - serverTime
-              : undefined,
-        })),
+        ...(garden?.rewards ?? []).map((p) => {
+          const timed = !!snapshot && Number.isFinite(serverTime)
+          const buildDeadline =
+            p.buildReadyAt && timed ? clientTime(Date.parse(p.buildReadyAt)) : undefined
+          const midpoint = timed ? plantGrowthMidpoint(p, serverTime) : undefined
+          let growthYoungAt: number | undefined
+          if (midpoint !== undefined) {
+            const key = `${p.rewardId}@${p.buildReadyAt}`
+            const seen = growthMidpoints.current.get(key)
+            growthYoungAt = Math.min(seen ?? Infinity, clientTime(midpoint))
+            growthMidpoints.current.set(key, growthYoungAt)
+          }
+          return {
+            key: rewardKey(p.rewardId),
+            itemId: p.itemId,
+            x: p.x,
+            y: p.y,
+            upgradeCount: p.upgradeCount,
+            buildDeadline,
+            growthYoungAt,
+          }
+        }),
       ]
       const scene = buildHomeScene({
         avatars,
@@ -257,6 +276,10 @@ export function useHomeArchipelago(
       const palette = palettes[id] ?? 0
       // Signs hang over each island's north corner, out in the channel above it.
       const signAt = { u: 0, v: 0, lift: 8 }
+      const sign = (here: boolean) => {
+        const sprite = islandSign(homebase.name, here, true)
+        return { ...sprite, bitmap: detailedSpriteBitmap(sprite.bitmap, "sign") }
+      }
       const layer: IslandLayer = {
         key: id,
         map: scene.map,
@@ -266,14 +289,18 @@ export function useHomeArchipelago(
         drawables: multiple
           ? sortDrawables([
               ...recolorTerrain(scene.drawables, palette),
-              spriteDrawable(scene.frame, "jetty", jetty(), { ...JETTY, lift: 0 }),
+              spriteDrawable(
+                scene.frame,
+                "jetty",
+                jetty(true),
+                { ...JETTY, lift: 0 },
+                { artAsset: worldArtAssets.jetty, artColorMatrix: jettyTimberGrade },
+              ),
             ])
           : scene.drawables,
-        sign: multiple
-          ? spriteDrawable(scene.frame, "sign", islandSign(homebase.name), signAt)
-          : undefined,
+        sign: multiple ? spriteDrawable(scene.frame, "sign", sign(false), signAt) : undefined,
         signHere: multiple
-          ? spriteDrawable(scene.frame, "sign-here", islandSign(homebase.name, true), signAt)
+          ? spriteDrawable(scene.frame, "sign-here", sign(true), signAt)
           : undefined,
       }
       return [{ homebase, members, avatars, garden, items, scene, layer }]

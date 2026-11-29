@@ -28,13 +28,20 @@ import {
 } from "@/components/iso-world/homeWorld"
 import { IslandSwitcher } from "@/components/iso-world/IslandSwitcher"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
+import { plantArtStage, plantStageLabel } from "@/components/iso-world/plantGrowth"
 import { meadowToIso } from "@/components/iso-world/projection"
-import { upgradedRewardArt } from "@/components/iso-world/rewardArt"
-import { catalogue, itemDrawable, type HitTarget } from "@/components/iso-world/scene"
+import {
+  catalogue,
+  itemDrawables,
+  type HitTarget,
+  type HomeGardenItem,
+} from "@/components/iso-world/scene"
 import { useArchipelagoTravel } from "@/components/iso-world/useArchipelagoTravel"
 import { useHomeArchipelago } from "@/components/iso-world/useHomeArchipelago"
 import { useRewardCountdown } from "@/components/iso-world/useRewardCountdown"
+import { hasGrowthArt, type TreeArtStage } from "@/components/iso-world/worldDetailArt"
 import { firstNamesLabel } from "@/components/pixel-world/avatars"
+import { avatarThumbnailScale } from "@/components/pixel-world/detailedAvatars"
 import { PlaceRewardPanel } from "@/components/pixel-world/PlaceRewardPanel"
 import { PlantOakPanel } from "@/components/pixel-world/PlantOakPanel"
 import { oakAt } from "@/components/pixel-world/starterOak"
@@ -61,6 +68,15 @@ function placementMessage(rejection: string | null) {
 function RewardBuildStatus({ deadline, visible }: { deadline?: number; visible: boolean }) {
   const seconds = useRewardCountdown(deadline, visible)
   return seconds > 0 ? <Text text={`Building · ${seconds}s`} style={styles.description} /> : null
+}
+
+/** A first planting's stage, stepped by the shared build countdown (idle once it is ready). */
+function usePlantStage(item: HomeGardenItem | undefined, visible: boolean): TreeArtStage {
+  const growing = item?.growthYoungAt !== undefined
+  const seconds = useRewardCountdown(growing ? item.buildDeadline : undefined, visible)
+  return item && growing && seconds > 0
+    ? plantArtStage({ ...item, youngAt: item.growthYoungAt }, performance.now())
+    : "mature"
 }
 
 export function HomeBaseScreen(props: AppStackScreenProps<"HomeBase">) {
@@ -212,25 +228,44 @@ function HomeIslandScreen({
   const guide = guideTiles.map(({ col, row }) => ({ x: col * 16 + 8, y: row * 16 + 8 }))
   const worldItems = useMemo(() => focused?.items ?? [], [focused?.items])
   const previewItemId = target?.kind === "reward" ? target.itemId : oakAt({ x: 0, y: 0 }).itemId
+  const movingItem = movingId
+    ? worldItems.find((item) => item.key === rewardKey(movingId))
+    : undefined
+  // A first placement starts as a sprout; a move keeps the plant's current stage.
+  const previewStage: TreeArtStage | undefined =
+    target?.kind !== "reward"
+      ? undefined
+      : movingItem
+        ? plantArtStage({ ...movingItem, youngAt: movingItem.growthYoungAt }, performance.now())
+        : "sprout"
   const placingItem = target?.kind === "reward" ? catalogue.get(target.itemId) : undefined
 
   const layers = useMemo(() => {
+    const moving = movingId && rewardKey(movingId)
+    // The moved item leaves with its extra layers (a cottage's rear, upgrade accents).
     const editedLayers = baseLayers.map((layer) =>
-      layer.key === homebase?.id && movingId
-        ? { ...layer, drawables: layer.drawables.filter((d) => d.key !== rewardKey(movingId)) }
+      layer.key === homebase?.id && moving
+        ? {
+            ...layer,
+            drawables: layer.drawables.filter((d) => d.key !== moving && d.owner !== moving),
+          }
         : layer,
     )
     const built = focused?.scene
     const point = position && meadowToIso(position.x, position.y)
     const preview =
-      built &&
-      point &&
-      itemDrawable(built.frame, built.map, "placement-preview", previewItemId, point.u, point.v, {
-        opacity: 0.72,
-        hit: undefined,
-        upgradeCount: movingLevel,
-      })
-    return focusedIslandLayers(editedLayers, homebase?.id, userId, !!voyage, preview || undefined)
+      built && point
+        ? itemDrawables(
+            built.frame,
+            built.map,
+            "placement-preview",
+            previewItemId,
+            point.u,
+            point.v,
+            { opacity: 0.72, hit: undefined, upgradeCount: movingLevel, growthStage: previewStage },
+          )
+        : []
+    return focusedIslandLayers(editedLayers, homebase?.id, userId, !!voyage, preview)
   }, [
     baseLayers,
     homebase?.id,
@@ -239,6 +274,7 @@ function HomeIslandScreen({
     focused,
     position,
     previewItemId,
+    previewStage,
     userId,
     voyage,
   ])
@@ -413,6 +449,14 @@ function HomeIslandScreen({
     selectedPlacement && data?.state.rewards.find((r) => r.id === selectedPlacement.rewardId)
   const selectedUpgradeCount = selectedPlacement?.upgradeCount ?? selectedReward?.upgradeCount ?? 0
   const showConstruction = screenFocused && appActive
+  const selectedStage = usePlantStage(selectedItem, showConstruction)
+  const growthLabel = selectedItem && selectedArt && hasGrowthArt(selectedItem.itemId) && (
+    <Text
+      testID="homebase-plant-stage"
+      text={plantStageLabel(selectedStage, selectedArt.category === "Flowers")}
+      style={styles.description}
+    />
+  )
   const earnedBy =
     selectedReward && data
       ? selectedReward.requiredUserIds
@@ -554,6 +598,7 @@ function HomeIslandScreen({
               }
               onTap={tapWorld}
               onPinch={changeZoom}
+              detailedSea
               accessibilityLabel={`${homebase.name}, an island garden. ${members.length} members: ${members.map((member) => member.name).join(", ")}. ${multipleIslands ? "Use the island buttons or tap another island to sail there. " : ""}${editing ? `Tap a marked lawn tile to preview the ${placingItem?.name ?? "oak"}, or use Suggest spot.` : "Drag to explore, pinch to zoom. Tap a friend or reward to learn about it."}`}
             />
             <View
@@ -676,11 +721,11 @@ function HomeIslandScreen({
           <View style={styles.detail} testID="homebase-reward-memory">
             <View style={styles.thumbnail}>
               <RewardSprite
-                item={{
-                  ...selectedArt,
-                  artifact: upgradedRewardArt(selectedArt.artifact, selectedUpgradeCount),
-                }}
+                item={selectedArt}
                 scale={1.5}
+                detailed
+                upgradeCount={selectedUpgradeCount}
+                growthStage={selectedStage}
               />
             </View>
             <View style={styles.detailText}>
@@ -700,6 +745,7 @@ function HomeIslandScreen({
                 style={styles.description}
                 testID="homebase-reward-level"
               />
+              {growthLabel}
               <RewardBuildStatus
                 deadline={selectedItem?.buildDeadline}
                 visible={showConstruction}
@@ -739,7 +785,7 @@ function HomeIslandScreen({
         ) : selectedItem && selectedArt ? (
           <View style={styles.detail}>
             <View style={styles.thumbnail}>
-              <RewardSprite item={selectedArt} scale={1.5} />
+              <RewardSprite item={selectedArt} scale={1.5} detailed growthStage={selectedStage} />
             </View>
             <View style={styles.detailText}>
               <Text
@@ -756,6 +802,7 @@ function HomeIslandScreen({
                 }
                 style={styles.description}
               />
+              {growthLabel}
             </View>
           </View>
         ) : !selected && nextUp && nextUpItem && !editing ? (
@@ -799,7 +846,7 @@ function HomeIslandScreen({
                     category: "Friends",
                     artifact: selected.frames.idle,
                   }}
-                  scale={3}
+                  scale={avatarThumbnailScale(selected, 3)}
                 />
               </View>
             )}

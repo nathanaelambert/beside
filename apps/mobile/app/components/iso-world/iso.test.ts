@@ -154,9 +154,23 @@ describe("home scene", () => {
       )!
     const base = sceneAt(0)
     const upgraded = sceneAt(4)
-    expect(upgraded.source).not.toEqual(base.source)
-    expect(upgraded.source).not.toEqual(sceneAt(3).source)
+    expect(sceneAt(1).artAsset).not.toEqual(base.artAsset)
+    expect(sceneAt(2).artAsset).not.toEqual(sceneAt(1).artAsset)
+    // Levels beyond three keep the loft art while showing their true level elsewhere.
+    expect(upgraded.artAsset).toEqual(sceneAt(2).artAsset)
     expect(upgraded).toMatchObject({ baseX: base.baseX, baseY: base.baseY, hit: base.hit })
+  })
+
+  it("keeps upgrade accents on textured plants without moving them", () => {
+    const item = { key: "reward-tree", itemId: "cherry-tree", x: 104, y: 104 }
+    const at = (upgradeCount: number) =>
+      buildHomeScene({ avatars: [], items: [{ ...item, upgradeCount }] }).drawables
+    expect(at(0).some((d) => d.key === "reward-tree-accent")).toBe(false)
+    const accent = at(2).find((d) => d.key === "reward-tree-accent")!
+    const tree = at(2).find((d) => d.key === "reward-tree")!
+    expect(accent).toMatchObject({ owner: "reward-tree", baseX: tree.baseX, baseY: tree.baseY })
+    expect(accent.hit).toBeUndefined()
+    expect(tree).toMatchObject({ x: at(0).find((d) => d.key === "reward-tree")!.x })
   })
 })
 

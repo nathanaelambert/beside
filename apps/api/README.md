@@ -192,8 +192,9 @@ implemented yet. Non-log creation requests are not idempotent.
 A milestone can earn one catalog item after everyone on its saved
 `requiredUserIds` roster successfully checks in. Members can place the earned
 item using `PUT /api/v1/homebases/:homebaseId/garden/rewards/:rewardId`. The
-catalog includes the Cozy cottage in Buildings. Activities themselves add no
-island objects.
+catalog's Buildings are five cottage styles: Cozy cottage (drawn as Terracotta),
+Woodland cottage, Plum cottage, Moss cottage and Clubhouse. Activities
+themselves add no island objects.
 
 To plan an upgrade through `POST /api/v1/milestones` or
 `PATCH /api/v1/milestones/:milestoneId`, send `itemId: null` and set
@@ -221,6 +222,13 @@ the deadline. Existing placements have a null deadline and render fully built.
 Set `REWARD_BUILD_SECONDS` to a whole number from 0 to 86400. It defaults to 10
 seconds, and 0 disables the effect. When the deadline passes, the client
 displays the finished object without another server write.
+
+Migration 010 seeds the four newer cottage styles into existing databases. On
+the island, levels are visual only: a cottage shows its starter frame at level
+1, adds a wing at level 2 and a loft from level 3 on, while the level itself
+keeps counting. A tree or flower's first placement grows from a sprout to young
+(a bud for flowers) halfway through its `buildReadyAt` window and is mature once
+it passes; upgrades never shrink a grown plant.
 
 ## Recurring milestones and missed deadlines
 

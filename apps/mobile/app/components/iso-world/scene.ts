@@ -1,8 +1,20 @@
 import type { PixelArt } from "@beside/rewards"
 import { rewardItems } from "@beside/rewards"
 
+import { bayCottageArt } from "./bayCottageArt"
 import { hash, type Bitmap } from "./bitmap"
+import { cottageLayers } from "./cottageDepth"
+import {
+  cottageArtStage,
+  cottageStage,
+  cottageStyles,
+  isCottageItem,
+  type CottageDepthLayers,
+} from "./cottageGrowthArt"
+import { flowerFamilyArt } from "./flowerFamilyArt"
+import type { FoliageKind } from "./foliageWind"
 import { isRaised, paintBlock } from "./paint"
+import { readingBenchTexture } from "./picnicArt"
 import {
   depthOf,
   isoToScreen,
@@ -11,9 +23,12 @@ import {
   screenToIso,
   type MapFrame,
 } from "./projection"
-import { house, type Sprite } from "./props"
+import type { Sprite } from "./props"
 import { upgradedRewardArt } from "./rewardArt"
 import { meadowTileMap, tileAt, tileMapFromRows, type TileMap } from "./tilemap"
+import { treeFamilyArt, type TreeFamilyId } from "./treeFamilyArt"
+import { worldArtAssets } from "./worldArtAssets"
+import { detailedCatalogArt, type TreeArtStage } from "./worldDetailArt"
 import { AVATAR_HEIGHT, AVATAR_WIDTH, type Avatar } from "../pixel-world/avatars"
 
 export const catalogue = new Map(rewardItems.map((item) => [item.id, item]))
@@ -29,6 +44,16 @@ export type DrawableSource =
 export interface Drawable {
   key: string
   source: DrawableSource
+  /** Optional visual-only replacement, fitted to the source's existing sprite bounds. */
+  artAsset?: number
+  /** RGB finish for a loaded texture; the authored bitmap is the unfiltered fallback. */
+  artColorMatrix?: number[]
+  artRows?: readonly number[]
+  treeArt?: { id: TreeFamilyId; stage: TreeArtStage }
+  /** Visual-only idle motion; the saved anchor and hit target are unchanged. */
+  foliage?: FoliageKind
+  /** Key of the placed item this extra visual layer belongs to (rear walls, upgrade accents). */
+  owner?: string
   /** Painter's order; larger draws later (nearer). */
   depth: number
   /** Top-left in map-frame pixels. */
@@ -41,11 +66,15 @@ export interface Drawable {
   baseY: number
   /** Width of the soft ground shadow, if any. */
   shadow?: number
+  /** Pixel-snapped contact shadow in the sprite's local coordinates (visual only). */
+  contactShadow?: string
   /** Topmost opaque row, for the selection pointer. */
   top: number
   opacity?: number
   /** Monotonic client deadline, derived from the garden server snapshot. */
   buildDeadline?: number
+  /** A first planting's earlier stages, shown until `youngAt` and then until `buildDeadline`. */
+  growth?: { youngAt: number; sprout: Drawable; young: Drawable }
   hit?: HitTarget
 }
 
@@ -116,6 +145,64 @@ function artTop(art: PixelArt) {
   return top
 }
 
+export interface ItemOptions extends Partial<Drawable> {
+  upgradeCount?: number
+  /** Detailed trees and flowers only; anything else is drawn as it is. */
+  growthStage?: TreeArtStage
+}
+
+// Every detailed cottage frame registers the front step at the same local coordinates.
+// Use the step, not the changing silhouette's centre, to align the short ground contact.
+const cottageStepShadow =
+  "M18 62h12v1h-12zM20 63h14v1h-14zM22 64h16v1h-16zM23 65h16v1h-16zM23 66h14v1h-14zM25 67h10v1h-10zM27 68h5v1h-5z"
+
+/** A placed cottage reward: the detailed stage for its level, around the same front step. */
+function cottageDrawable(
+  frame: MapFrame,
+  map: TileMap,
+  key: string,
+  itemId: string,
+  u: number,
+  v: number,
+  upgradeCount: number,
+  extra: Partial<Drawable>,
+) {
+  const image = isCottageItem(itemId)
+    ? cottageStage(itemId, upgradeCount, worldArtAssets.cottages)
+    : undefined
+  if (!image || !isCottageItem(itemId)) return undefined
+  const stage = cottageArtStage(upgradeCount)
+  // The finished procedural cottage holds the bounds until the texture has loaded.
+  const fallback = bayCottageArt(cottageStyles[itemId], stage === 3 ? 3 : 2)
+  const drawable = spriteDrawable(
+    frame,
+    key,
+    fallback,
+    { u, v, lift: liftAt(map, u, v) },
+    {
+      artAsset: image.asset,
+      artRows: image.rows,
+      contactShadow: cottageStepShadow,
+      hit: { type: "item", id: key, itemId },
+      ...extra,
+    },
+  )
+  return {
+    drawable: {
+      ...drawable,
+      top: drawable.y + Math.max(0, image.rows.findIndex(Boolean)),
+    } satisfies Drawable,
+    layers: image.depthLayers,
+  }
+}
+
+const accentCanvas: PixelArt = {
+  format: "pixel-art",
+  palette: {},
+  pixels: Array<string>(32).fill(".".repeat(32)),
+}
+
+/** The main drawable for a catalog item, without any extra visual layers. */
 export function itemDrawable(
   frame: MapFrame,
   map: TileMap,
@@ -123,30 +210,115 @@ export function itemDrawable(
   itemId: string,
   u: number,
   v: number,
-  { upgradeCount = 0, ...extra }: Partial<Drawable> & { upgradeCount?: number } = {},
+  options: ItemOptions = {},
 ): Drawable | undefined {
+  return placedItem(frame, map, key, itemId, u, v, options)?.drawable
+}
+
+/** A catalog item plus the layers that travel with it (cottage rears, upgrade accents). */
+export function itemDrawables(
+  frame: MapFrame,
+  map: TileMap,
+  key: string,
+  itemId: string,
+  u: number,
+  v: number,
+  options: ItemOptions = {},
+  facades: readonly Drawable[] = [],
+): Drawable[] {
+  const placed = placedItem(frame, map, key, itemId, u, v, options)
+  if (!placed) return []
+  return withLayers(placed, facades)
+}
+
+type PlacedItem = { drawable: Drawable; layers?: CottageDepthLayers; accent?: Drawable }
+
+function withLayers({ drawable, layers, accent }: PlacedItem, facades: readonly Drawable[]) {
+  // Extra layers fade and wait with their item while it is being built.
+  const companion = { owner: drawable.key, buildDeadline: drawable.buildDeadline }
+  const parts = cottageLayers(drawable, layers, facades).map((part) =>
+    part.key === drawable.key ? part : { ...part, ...companion, opacity: drawable.opacity },
+  )
+  return accent ? [...parts, { ...accent, ...companion }] : parts
+}
+
+function placedItem(
+  frame: MapFrame,
+  map: TileMap,
+  key: string,
+  itemId: string,
+  u: number,
+  v: number,
+  { upgradeCount = 0, growthStage, ...extra }: ItemOptions = {},
+): PlacedItem | undefined {
   const item = catalogue.get(itemId)
   if (!item) return undefined
-  const art = upgradedRewardArt(item.artifact, upgradeCount)
+  const detailed = map.art === "detailed"
+  if (detailed) {
+    const cottage = cottageDrawable(frame, map, key, itemId, u, v, upgradeCount, extra)
+    if (cottage) return cottage
+  }
+  const stage = detailed ? growthStage : undefined
+  const source = (detailed && detailedCatalogArt(itemId, stage)) || item.artifact
+  const tree = detailed ? treeFamilyArt(itemId, stage) : undefined
+  const flower = detailed ? flowerFamilyArt(itemId, stage) : undefined
+  const bench = detailed && itemId === "reading-bench" ? readingBenchTexture : undefined
+  const textured = !!tree || !!flower || bench !== undefined
+  // Textures cannot take the pixel accents; they get their own overlay below.
+  const art = textured ? source : upgradedRewardArt(source, upgradeCount)
+  const rows = tree?.rows ?? flower?.rows
+  // Square native plant frames can grow above the catalog cell; their bottom
+  // registration still uses the same world point and one row below it.
+  const size = rows?.length ?? 32
   const lift = liftAt(map, u, v)
   const base = isoToScreen(frame, u, v, lift)
-  const x = Math.round(base.x - 16)
-  const y = Math.round(base.y - 31)
-  return {
+  const x = Math.round(base.x - size / 2)
+  const y = Math.round(base.y - size + 1)
+  const foliage: FoliageKind | undefined =
+    detailed && extra.opacity === undefined
+      ? item.category === "Trees"
+        ? "tree"
+        : item.category === "Flowers"
+          ? "flower"
+          : undefined
+      : undefined
+  const drawable: Drawable = {
     key,
     source: { type: "art", art },
+    foliage,
+    artAsset: flower?.asset ?? bench,
+    treeArt: tree && { id: tree.id, stage: tree.stage },
+    artRows: rows,
     depth: depthOf(u, v),
     x,
     y,
-    width: 32,
-    height: 32,
+    width: size,
+    height: size,
     baseX: Math.round(base.x),
     baseY: Math.round(base.y),
     shadow: 18,
-    top: y + artTop(art),
+    top: y + (rows ? rows.findIndex(Boolean) : artTop(art)),
     hit: { type: "item", id: key, itemId },
     ...extra,
   }
+  const accentArt = textured && upgradeCount ? upgradedRewardArt(accentCanvas, upgradeCount) : null
+  const accent: Drawable | undefined = accentArt
+    ? {
+        key: `${key}-accent`,
+        owner: key,
+        source: { type: "art", art: accentArt },
+        depth: drawable.depth + 0.001,
+        x: Math.round(base.x - 16),
+        y: Math.round(base.y - 31),
+        width: 32,
+        height: 32,
+        baseX: drawable.baseX,
+        baseY: drawable.baseY,
+        top: drawable.top,
+        opacity: drawable.opacity,
+      }
+    : undefined
+  return { drawable, accent }
 }
 
 export function avatarDrawable(
@@ -177,7 +349,7 @@ export function avatarDrawable(
 }
 
 /** Raised tiles and wild trees on the forest rim. */
-function terrainDrawables(map: TileMap, frame: MapFrame, variantSeed = 0): Drawable[] {
+export function terrainDrawables(map: TileMap, frame: MapFrame, variantSeed = 0): Drawable[] {
   const result: Drawable[] = []
   const salt = Math.floor(variantSeed * 1000000)
   map.tiles.forEach((tile, index) => {
@@ -224,11 +396,17 @@ export function opaqueAt(d: Drawable, x: number, y: number) {
   const px = Math.floor(x - d.x)
   const py = Math.floor(y - d.y)
   if (px < 0 || py < 0 || px >= d.width || py >= d.height) return false
+  if (d.artRows) {
+    const span = d.artRows[py] ?? 0
+    return px >= span >> 7 && px < (span & 127)
+  }
   const { source } = d
   if (source.type === "bitmap")
     return source.bitmap.rgba[(py * source.bitmap.width + px) * 4 + 3] !== 0
   const art = source.type === "art" ? source.art : source.avatar.frames.idle
-  return (art.pixels[py]?.[px] ?? ".") !== "."
+  // Detailed portraits draw more native texels into the same world rectangle.
+  const row = art.pixels[Math.floor((py * art.pixels.length) / d.height)]
+  return !!row && (row[Math.floor((px * row.length) / d.width)] ?? ".") !== "."
 }
 
 /**
@@ -252,18 +430,32 @@ export function hitTest(drawables: Drawable[], x: number, y: number, minSize: nu
 
 // --- The home base island --------------------------------------------------------------------
 
+export type HomeGardenItem = {
+  key: string
+  itemId: string
+  x: number
+  y: number
+  upgradeCount?: number
+  /** Monotonic client deadline of the reward's construction window. */
+  buildDeadline?: number
+  /** Monotonic client time a growing first planting turns from sprout to young. */
+  growthYoungAt?: number
+}
+
 export interface HomeSceneInput {
   variantSeed?: number
   avatars: Avatar[]
   /** Decorations in meadow pixels (bottom-centre anchors). */
-  items: {
-    key: string
-    itemId: string
-    x: number
-    y: number
-    upgradeCount?: number
-    buildDeadline?: number
-  }[]
+  items: HomeGardenItem[]
+}
+
+// Same land cells/elevation and frame; opt into the detailed material treatment.
+const detailedHomeMap: TileMap = {
+  ...meadowTileMap(),
+  art: "detailed",
+  coast: "sandstone",
+  coastFinish: "picnic-headland",
+  surfaceFinish: "fine-grain",
 }
 
 export const homeFrame = (() => {
@@ -275,19 +467,29 @@ export const homeFrame = (() => {
 export const homeAvatarY = (y: number) => 135 + (y - 147) / 2
 
 export function buildHomeScene({ avatars, items, variantSeed = 0 }: HomeSceneInput) {
-  const map = meadowTileMap()
+  const map = detailedHomeMap
   const frame = homeFrame
+  const placed = items.flatMap((item) => {
+    const { u, v } = meadowToIso(item.x, item.y)
+    const options = { buildDeadline: item.buildDeadline, upgradeCount: item.upgradeCount }
+    const result = placedItem(frame, map, item.key, item.itemId, u, v, options)
+    if (!result) return []
+    const { growthYoungAt: youngAt, buildDeadline } = item
+    if (youngAt !== undefined && buildDeadline !== undefined && !item.upgradeCount) {
+      const stage = (growthStage: TreeArtStage) =>
+        itemDrawable(frame, map, item.key, item.itemId, u, v, { ...options, growthStage })!
+      result.drawable = {
+        ...result.drawable,
+        growth: { youngAt, sprout: stage("sprout"), young: stage("young") },
+      }
+    }
+    return [result]
+  })
+  // Rear walls step behind any earlier cottage facade they would otherwise overlap.
+  const facades = placed.filter(({ layers }) => layers).map(({ drawable }) => drawable)
   const drawables: Drawable[] = [
     ...terrainDrawables(map, frame, variantSeed),
-    ...items.flatMap((item) => {
-      const { u, v } = meadowToIso(item.x, item.y)
-      return (
-        itemDrawable(frame, map, item.key, item.itemId, u, v, {
-          buildDeadline: item.buildDeadline,
-          upgradeCount: item.upgradeCount,
-        }) ?? []
-      )
-    }),
+    ...placed.flatMap((item) => withLayers(item, facades)),
     ...avatars.map((avatar) => {
       const { u, v } = meadowToIso(avatar.x, homeAvatarY(avatar.y))
       return avatarDrawable(frame, map, avatar, u, v)
@@ -304,8 +506,10 @@ export function frameToMeadow(frame: MapFrame, x: number, y: number) {
 
 // --- Small decorative scenes -----------------------------------------
 
-const plotMap = tileMapFromRows(["ffggf", "fgggg", "ggpgg", "ggpgg"])
-const authCottage = house("clay", true)
+const plotMap: TileMap = {
+  ...tileMapFromRows(["ffggf", "fgggg", "ggpgg", "ggpgg"]),
+  art: "detailed",
+}
 /** Where friends gather along the path. */
 const PLOT_SPOTS: [number, number][] = [
   [2.35, 2.25],
@@ -332,8 +536,12 @@ export function buildGatheringScene(attendees: Avatar[], decorativeCottage = fal
     }),
   ]
   if (decorativeCottage) {
+    // The finished Terracotta cottage, as a decoration rather than a selectable reward.
     drawables.push(
-      spriteDrawable(frame, "decorative-cottage", authCottage, { u: 1.5, v: 1.5, lift: 0 }),
+      ...itemDrawables(frame, plotMap, "decorative-cottage", "cozy-cottage", 1.5, 1.5, {
+        upgradeCount: 2,
+        hit: undefined,
+      }),
     )
   }
   return { map: plotMap, frame, drawables: sortDrawables(drawables) }
