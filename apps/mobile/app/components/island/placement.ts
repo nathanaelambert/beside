@@ -8,7 +8,7 @@
 // keeps its bearing costs nothing; turning it around costs the most. The previous layout is
 // the starting point, so islands only move when they must (joining, leaving, growing).
 
-import type { Cell } from "./islandLayout"
+import type { Cell } from "./terrain"
 
 export const MARGIN = 5
 

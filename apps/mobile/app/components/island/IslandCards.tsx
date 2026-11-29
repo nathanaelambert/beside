@@ -191,7 +191,7 @@ export function PortCard({
   return (
     <>
       <Text
-        text={`Port level ${level}. Each person who joins with your invite adds a level, and the harbour grows.`}
+        text={`Port level ${level}. Each person who joins with your invite adds a level.`}
         style={styles.note}
       />
       <View style={styles.section}>
@@ -238,29 +238,6 @@ export function PortCard({
         style={styles.secondary}
       >
         <Text text="Explore" weight="medium" style={styles.secondaryText} />
-      </Pressable>
-    </>
-  )
-}
-
-export function ActivityCard({ open, onOpen }: { open?: boolean; onOpen: () => void }) {
-  return (
-    <>
-      <Text
-        text={
-          open
-            ? "Lights are on: a session is open now."
-            : "An activity cottage. Open it to plan or check in."
-        }
-        style={styles.note}
-      />
-      <Pressable
-        testID="island-open-activity"
-        accessibilityRole="button"
-        onPress={onOpen}
-        style={styles.primary}
-      >
-        <Text text="Open activity" weight="medium" style={styles.primaryText} />
       </Pressable>
     </>
   )

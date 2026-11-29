@@ -17,6 +17,8 @@ export interface SeaGrid {
   rows: number
   /** Flags per cell, row-major. Outside the grid is open sea. */
   cells: number[]
+  /** Where feet rest on each cell, in art pixels above the water. */
+  heights?: number[]
 }
 
 export interface Position {
@@ -41,16 +43,34 @@ export function cellFlags(grid: SeaGrid, u: number, v: number) {
   return grid.cells[row * grid.cols + col]!
 }
 
-export function canStand(grid: SeaGrid, u: number, v: number, mode: Mode = "walk") {
+/** Highest step you can climb (or drop) in one go: one block. */
+export const STEP = 8
+
+export function cellHeight(grid: SeaGrid, u: number, v: number) {
+  "worklet"
+  if (!grid.heights) return 0
+  const col = Math.floor(u) - grid.c0
+  const row = Math.floor(v) - grid.r0
+  if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return 0
+  return grid.heights[row * grid.cols + col] ?? 0
+}
+
+export function canStand(grid: SeaGrid, u: number, v: number, mode: Mode = "walk", from?: number) {
   "worklet"
   const mask = mode === "walk" ? WALK : SAIL
   const r = mode === "walk" ? FOOT : HULL
-  return (
-    (cellFlags(grid, u - r, v - r) & mask) !== 0 &&
-    (cellFlags(grid, u + r, v - r) & mask) !== 0 &&
-    (cellFlags(grid, u - r, v + r) & mask) !== 0 &&
-    (cellFlags(grid, u + r, v + r) & mask) !== 0
-  )
+  const corners = [
+    [u - r, v - r],
+    [u + r, v - r],
+    [u - r, v + r],
+    [u + r, v + r],
+  ]
+  for (const [cu, cv] of corners) {
+    if ((cellFlags(grid, cu!, cv!) & mask) === 0) return false
+    if (mode === "walk" && from !== undefined && Math.abs(cellHeight(grid, cu!, cv!) - from) > STEP)
+      return false
+  }
+  return true
 }
 
 /**
@@ -78,9 +98,10 @@ export function move(
   const { u: du, v: dv } = screenStep(x, y, speed * seconds)
   let u = from.u
   let v = from.v
-  if (canStand(grid, u + du, v + dv, mode)) return { u: u + du, v: v + dv }
-  if (canStand(grid, u + du, v, mode)) u += du
-  if (canStand(grid, u, v + dv, mode)) v += dv
+  const height = cellHeight(grid, u, v)
+  if (canStand(grid, u + du, v + dv, mode, height)) return { u: u + du, v: v + dv }
+  if (canStand(grid, u + du, v, mode, height)) u += du
+  if (canStand(grid, u, v + dv, mode, height)) v += dv
   return { u, v }
 }
 

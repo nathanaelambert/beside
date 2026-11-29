@@ -3,8 +3,8 @@
 
 import { useCallback, useEffect, useState } from "react"
 
-import type { Cell } from "@/components/island/islandLayout"
 import type { Placement } from "@/components/island/placement"
+import type { Cell, Terrain } from "@/components/island/terrain"
 import { load, save } from "@/utils/storage"
 
 export type FlagKind = "help" | "nice-island" | "come-to"
@@ -25,6 +25,8 @@ export interface LocalIsland {
   signals: FlagSignal[]
   /** Which sea cell each activity grew the island into. */
   activityCells: Record<string, Cell>
+  /** The island's tiles, as built and edited on this device. Generated on first visit. */
+  terrain?: Terrain
 }
 
 const empty: LocalIsland = { light: true, signals: [], activityCells: {} }
@@ -36,6 +38,7 @@ export function loadLocalIsland(islandId: string): LocalIsland {
     light: saved?.light ?? empty.light,
     signals: Array.isArray(saved?.signals) ? saved.signals : [],
     activityCells: saved?.activityCells ?? {},
+    ...(saved?.terrain?.columns ? { terrain: saved.terrain } : {}),
   }
 }
 

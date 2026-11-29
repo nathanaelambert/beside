@@ -1,4 +1,3 @@
-import { cellKey, findCell, islandShape, parseKey, starterShape } from "./islandLayout"
 import {
   conflicts,
   MARGIN,
@@ -7,14 +6,15 @@ import {
   placementScore,
   type PlacementIsland,
 } from "./placement"
+import { cellKey } from "./terrain"
 
+/** A small test island (7 x 8 with its lighthouse at 2,1), plus any extra cells. */
 function island(id: string, extra: Record<string, { c: number; r: number }> = {}): PlacementIsland {
-  const shape = Object.keys(extra).length ? islandShape(extra) : starterShape()
-  return {
-    id,
-    cells: [...shape.keys()].map(parseKey),
-    lighthouse: findCell(shape, "lighthouse")!,
-  }
+  const cells = new Map<string, { c: number; r: number }>()
+  for (let r = 0; r < 8; r++)
+    for (let c = 1; c < 7; c++) if (r >= 3 || c <= 3) cells.set(cellKey(c, r), { c, r })
+  for (const cell of Object.values(extra)) cells.set(cellKey(cell.c, cell.r), cell)
+  return { id, cells: [...cells.values()], lighthouse: { c: 2, r: 1 } }
 }
 
 describe("island placement", () => {
