@@ -40,7 +40,6 @@ import { FoliageSprite } from "./FoliageSprite"
 import { recolor } from "./islandPalettes"
 import { matureTreeAssets, treeFamilyAsset } from "./matureTreeAssets"
 import { paintGround, SEA_TILE, seaTile, waterGlints } from "./paint"
-import { plantArtStage } from "./plantGrowth"
 import { pondGlintColor } from "./pondArt"
 import { isoToScreen, type MapFrame } from "./projection"
 import {
@@ -50,7 +49,7 @@ import {
   watchWidth,
   type BuildViewport,
 } from "./rewardClockArt"
-import { type Drawable, type HitTarget } from "./scene"
+import { activeDrawable, type Drawable, type HitTarget } from "./scene"
 import { artImage, bitmapImage, sampling } from "./skia"
 import { paintSurfaceFinish } from "./surfaceFinish"
 import type { TileMap } from "./tilemap"
@@ -297,6 +296,23 @@ function Marker({ x, top, tick }: { x: number; top: number; tick: SharedValue<nu
   )
 }
 
+/** Points at the frame on screen, so a selected sprout is not marked at its mature height. */
+function SelectionMarker({
+  drawable,
+  tick,
+  growing,
+}: {
+  drawable: Drawable
+  tick: SharedValue<number>
+  growing: boolean
+}) {
+  const watch = growing && drawable.growth ? drawable.buildDeadline : undefined
+  // Steps with the same whole-second countdown as the plant itself; idle otherwise.
+  const seconds = useRewardCountdown(watch, watch !== undefined)
+  const shown = seconds > 0 ? activeDrawable(drawable, performance.now()) : drawable
+  return <Marker x={shown.baseX} top={shown.top} tick={tick} />
+}
+
 function Guide({
   path,
   tick,
@@ -417,12 +433,7 @@ function BuildingReward({
   )
   const seconds = useRewardCountdown(drawable.buildDeadline, visible)
   // A first planting grows with the same countdown: no extra timer, and none once it is ready.
-  const { growth } = drawable
-  const stage =
-    growth && seconds > 0
-      ? plantArtStage({ ...growth, buildDeadline: drawable.buildDeadline }, performance.now())
-      : "mature"
-  const shown = growth && stage !== "mature" ? growth[stage] : drawable
+  const shown = seconds > 0 ? activeDrawable(drawable, performance.now()) : drawable
   return (
     <>
       <DrawableNode
@@ -540,7 +551,9 @@ const IslandNodes = memo(function IslandNodes({
           />
         ),
       )}
-      {selected && <Marker x={selected.baseX} top={selected.top} tick={tick} />}
+      {selected && (
+        <SelectionMarker drawable={selected} tick={tick} growing={!!constructionViewport} />
+      )}
       {sign && <IslandSign sign={sign} tick={tick} visible={signs} zoom={signZoom} ratio={ratio} />}
     </Group>
   )

@@ -62,7 +62,6 @@ const materials: Record<string, readonly Group[]> = {
 }
 
 const originals = new Map(rewardItems.map(({ id, artifact }) => [id, artifact]))
-const originalIds = new Map(rewardItems.map(({ id, artifact }) => [artifact, id]))
 const trees = new Set(
   rewardItems.filter(({ category }) => category === "Trees").map(({ id }) => id),
 )
@@ -508,11 +507,6 @@ export function detailedCatalogArt(
     artCache.set(key, result)
   }
   return result
-}
-
-export function detailedRewardArt(original: PixelArt, stage: TreeArtStage = "mature"): PixelArt {
-  const id = originalIds.get(original)
-  return id ? (detailedCatalogArt(id, stage) ?? original) : original
 }
 
 export type DetailedSpriteKind = "nature" | "boat" | "buoy" | "sea-rock" | "sign" | "jetty"

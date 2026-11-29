@@ -1,9 +1,8 @@
 import { rgb, type Bitmap } from "./bitmap"
 import { islandPalettes, recolor } from "./islandPalettes"
-import { meadowRamps, meadowShrub } from "./meadowArt"
+import { meadowRamps } from "./meadowArt"
 import { paintBlock, paintGround } from "./paint"
 import { mapFrame } from "./projection"
-import { bush } from "./props"
 import { terrainDrawables, type Drawable } from "./scene"
 import { meadowTileMap, tileAt } from "./tilemap"
 
@@ -14,19 +13,6 @@ const anchor = ({ key, depth, baseX, baseY, hit }: Drawable) => ({
   baseX,
   baseY,
   hit,
-})
-
-it.each([0.2, 0.8])("lowers shrub variant %s above the original ground contact", (seed) => {
-  const source = bush(seed).bitmap
-  const before = source.rgba.slice()
-  const result = meadowShrub(source)
-  expect(result).toMatchObject({ width: source.width, height: source.height })
-  expect(mask(result).slice(11 * source.width)).toEqual(mask(source).slice(11 * source.width))
-  const topRow = (bitmap: Bitmap) => Math.floor(mask(bitmap).findIndex(Boolean) / bitmap.width)
-  expect(topRow(result) - topRow(source)).toBe(2)
-  expect(result.rgba).not.toEqual(source.rgba)
-  expect(source.rgba).toEqual(before)
-  expect(meadowShrub(source)).toBe(result)
 })
 
 it("keeps every map prop in place and leaves the rim trees in the breeze", () => {

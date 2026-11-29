@@ -9,7 +9,6 @@ import { hitTest, itemDrawable, opaqueAt, type Drawable } from "./scene"
 import { tileAt, tileMapFromRows, type CoastMaterial } from "./tilemap"
 import {
   detailedCatalogArt,
-  detailedRewardArt,
   detailedSpriteBitmap,
   hasGrowthArt,
   isTreeArt,
@@ -41,7 +40,6 @@ it("has distinct detailed art for each of the twelve catalog props besides cotta
     expect(detailed.pixels.every((row) => row.length === 32)).toBe(true)
     // The shorter props deliberately change their upper masks, not their feet.
     if (!compactIds.has(id)) expect(artMask(detailed)).toEqual(artMask(artifact))
-    expect(detailedRewardArt(artifact)).toBe(detailed)
     expect(detailedCatalogArt(id)).toBe(detailed)
   }
   expect(detailedCatalogArt("missing")).toBeUndefined()

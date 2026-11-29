@@ -1,15 +1,23 @@
+import { createElement, forwardRef } from "react"
 // we always make sure 'react-native' gets included first
 // eslint-disable-next-line no-restricted-imports
 import * as ReactNative from "react-native"
 
 import mockFile from "./mockFile"
 
+// Keep <Image> renderable while stubbing its static helpers.
+const RenderableImage = forwardRef<unknown, ReactNative.ImageProps>(
+  function RenderableImage(props, ref) {
+    return createElement(ReactNative.Image, { ...props, ref } as ReactNative.ImageProps)
+  },
+)
+
 // libraries to mock
 jest.doMock("react-native", () => {
   // Extend ReactNative
   return Object.setPrototypeOf(
     {
-      Image: {
+      Image: Object.assign(RenderableImage, {
         ...ReactNative.Image,
         resolveAssetSource: jest.fn((_source) => mockFile), // eslint-disable-line @typescript-eslint/no-unused-vars
         getSize: jest.fn(
@@ -19,7 +27,7 @@ jest.doMock("react-native", () => {
             failure?: (_error: any) => void, // eslint-disable-line @typescript-eslint/no-unused-vars
           ) => success(100, 100),
         ),
-      },
+      }),
     },
     ReactNative,
   )

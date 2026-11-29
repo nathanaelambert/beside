@@ -230,6 +230,13 @@ keeps counting. A tree or flower's first placement grows from a sprout to young
 (a bud for flowers) halfway through its `buildReadyAt` window and is mature once
 it passes; upgrades never shrink a grown plant.
 
+Sprouting shares `buildReadyAt`; there is no separate growth column. The client
+places the sprout-to-young midpoint halfway between `placedAt` and
+`buildReadyAt`. Moving a plant mid-countdown keeps its deadline, and the app
+keeps the stage it already showed for the rest of the session. Because a move
+updates `placedAt`, another device or a cold restart recomputes the midpoint
+from the new `placedAt`, so that plant may stay a sprout a little longer there.
+
 ## Recurring milestones and missed deadlines
 
 Create, list, and stop recurring schedules through:

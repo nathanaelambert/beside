@@ -40,6 +40,7 @@ export const RewardSprite = memo(function RewardSprite({
       return (
         <View testID="reward-cottage-stage" style={[$cell, { width: size, height: size }]}>
           <Image
+            testID="reward-cottage-art"
             source={cottage.asset}
             resizeMode="stretch"
             fadeDuration={0}

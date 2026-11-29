@@ -1,6 +1,6 @@
 import { plantArtStage, plantGrowthMidpoint, plantStageLabel } from "./plantGrowth"
 import { isoToScreen, meadowToIso } from "./projection"
-import { buildHomeScene, type Drawable } from "./scene"
+import { activeDrawable, buildHomeScene, hitTest, type Drawable } from "./scene"
 
 const placedAt = "2026-11-20T00:00:00.000Z"
 const start = Date.parse(placedAt)
@@ -83,4 +83,38 @@ it("changes only the staged art while retaining Home Base anchors and selections
   })
   for (const item of items)
     expect(settled.drawables.find((d) => d.key === item.key)?.growth).toBeUndefined()
+})
+
+it("selects and marks a growing plant where its current stage is drawn", () => {
+  const { drawables } = buildHomeScene({
+    avatars: [],
+    items: [
+      {
+        key: "reward-oak",
+        itemId: "oak-tree",
+        x: 104,
+        y: 104,
+        buildDeadline: 2000,
+        growthYoungAt: 1000,
+      },
+    ],
+  })
+  const mature = drawables.find((d) => d.key === "reward-oak")!
+  const { sprout, young } = mature.growth!
+  expect([0, 999, 1000, 1999, 2000].map((now) => activeDrawable(mature, now))).toEqual([
+    sprout,
+    sprout,
+    young,
+    young,
+    mature,
+  ])
+  // The marker sits on the sprout, far below the mature crown.
+  expect(sprout.top - mature.top).toBeGreaterThan(15)
+  const crown = { x: mature.baseX, y: mature.top + 2 }
+  const oak = { type: "item", id: "reward-oak", itemId: "oak-tree" }
+  // A tap on the empty space where the crown will grow does not select the sprout...
+  expect(hitTest(drawables, crown.x, crown.y, 22, 0)).toBeUndefined()
+  // ...but it does once the tree is mature, and the sprout itself is always selectable.
+  expect(hitTest(drawables, crown.x, crown.y, 22, 2000)).toEqual(oak)
+  expect(hitTest(drawables, sprout.baseX, sprout.baseY - 3, 22, 0)).toEqual(oak)
 })

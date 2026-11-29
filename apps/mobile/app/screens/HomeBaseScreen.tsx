@@ -32,6 +32,7 @@ import { plantArtStage, plantStageLabel } from "@/components/iso-world/plantGrow
 import { meadowToIso } from "@/components/iso-world/projection"
 import {
   catalogue,
+  isCottageFacade,
   itemDrawables,
   type HitTarget,
   type HomeGardenItem,
@@ -217,7 +218,12 @@ function HomeIslandScreen({
   const editing =
     !!target && !!data?.garden && !busy && !voyage && (target.kind === "reward" || canPlant)
   const movingId = editing && target?.kind === "reward" ? target.rewardId : undefined
-  const movingLevel = placements.find((p) => p.rewardId === movingId)?.upgradeCount
+  const placingId = editing && target?.kind === "reward" ? target.rewardId : undefined
+  // A reward can be upgraded before its first placement, so read its level from the reward.
+  const placingLevel =
+    placements.find((p) => p.rewardId === placingId)?.upgradeCount ??
+    data?.state.rewards.find((r) => r.id === placingId)?.upgradeCount ??
+    0
   const position = editing ? planting?.position : undefined
   // Everything already standing except what is being placed, as the API sees it.
   const occupied = useMemo(
@@ -231,13 +237,16 @@ function HomeIslandScreen({
   const movingItem = movingId
     ? worldItems.find((item) => item.key === rewardKey(movingId))
     : undefined
-  // A first placement starts as a sprout; a move keeps the plant's current stage.
+  // A first placement starts as a sprout unless it was already upgraded; a move keeps the
+  // plant's current stage.
   const previewStage: TreeArtStage | undefined =
     target?.kind !== "reward"
       ? undefined
       : movingItem
         ? plantArtStage({ ...movingItem, youngAt: movingItem.growthYoungAt }, performance.now())
-        : "sprout"
+        : placingLevel > 0
+          ? "mature"
+          : "sprout"
   const placingItem = target?.kind === "reward" ? catalogue.get(target.itemId) : undefined
 
   const layers = useMemo(() => {
@@ -253,6 +262,10 @@ function HomeIslandScreen({
     )
     const built = focused?.scene
     const point = position && meadowToIso(position.x, position.y)
+    // A previewed cottage's rear wall sorts behind the cottages already standing.
+    const facades =
+      editedLayers.find((layer) => layer.key === homebase?.id)?.drawables.filter(isCottageFacade) ??
+      []
     const preview =
       built && point
         ? itemDrawables(
@@ -262,7 +275,13 @@ function HomeIslandScreen({
             previewItemId,
             point.u,
             point.v,
-            { opacity: 0.72, hit: undefined, upgradeCount: movingLevel, growthStage: previewStage },
+            {
+              opacity: 0.72,
+              hit: undefined,
+              upgradeCount: placingLevel,
+              growthStage: previewStage,
+            },
+            facades,
           )
         : []
     return focusedIslandLayers(editedLayers, homebase?.id, userId, !!voyage, preview)
@@ -270,7 +289,7 @@ function HomeIslandScreen({
     baseLayers,
     homebase?.id,
     movingId,
-    movingLevel,
+    placingLevel,
     focused,
     position,
     previewItemId,

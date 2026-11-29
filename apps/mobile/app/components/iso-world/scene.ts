@@ -15,6 +15,7 @@ import { flowerFamilyArt } from "./flowerFamilyArt"
 import type { FoliageKind } from "./foliageWind"
 import { isRaised, paintBlock } from "./paint"
 import { readingBenchTexture } from "./picnicArt"
+import { plantArtStage } from "./plantGrowth"
 import {
   depthOf,
   isoToScreen,
@@ -414,8 +415,18 @@ export function opaqueAt(d: Drawable, x: number, y: number) {
  * reward's transparent corners never steal a friend standing beside it. Otherwise small
  * sprites get padded boxes so every target is at least `minSize` art pixels (44pt).
  */
-export function hitTest(drawables: Drawable[], x: number, y: number, minSize: number) {
-  const candidates = drawables.filter((d) => d.hit).sort((a, b) => b.depth - a.depth)
+export function hitTest(
+  drawables: Drawable[],
+  x: number,
+  y: number,
+  minSize: number,
+  now = performance.now(),
+) {
+  // A growing plant is hit where its sprout or young frame is actually drawn.
+  const candidates = drawables
+    .filter((d) => d.hit)
+    .map((d) => activeDrawable(d, now))
+    .sort((a, b) => b.depth - a.depth)
   const exact = candidates.find((d) => opaqueAt(d, x, y))
   if (exact) return exact.hit
   // Padded boxes, nearest anchor first, for anything smaller than a fingertip.
@@ -427,6 +438,21 @@ export function hitTest(drawables: Drawable[], x: number, y: number, minSize: nu
     })
     .sort((a, b) => Math.abs(a.baseX - x) - Math.abs(b.baseX - x))[0]?.hit
 }
+
+/**
+ * The frame on screen at a monotonic client time: a growing first planting shows its sprout or
+ * young stage until its build deadline. Selection and hit bounds follow the same frame.
+ */
+export function activeDrawable(drawable: Drawable, now: number): Drawable {
+  const { growth, buildDeadline } = drawable
+  if (!growth) return drawable
+  const stage = plantArtStage({ youngAt: growth.youngAt, buildDeadline }, now)
+  return stage === "mature" ? drawable : growth[stage]
+}
+
+/** Placed cottages, whose facades a neighbouring cottage's rear wall must sort behind. */
+export const isCottageFacade = (drawable: Drawable) =>
+  drawable.hit?.type === "item" && isCottageItem(drawable.hit.itemId)
 
 // --- The home base island --------------------------------------------------------------------
 
