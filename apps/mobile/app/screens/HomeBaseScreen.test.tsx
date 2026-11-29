@@ -6,9 +6,11 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { useReducedMotion } from "react-native-reanimated"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 
+import { flowerFamilyArt } from "@/components/iso-world/flowerFamilyArt"
 import { plantableTiles, tileCentre } from "@/components/iso-world/homeWorld"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { isoToScreen } from "@/components/iso-world/projection"
+import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { ThemeProvider } from "@/theme/context"
@@ -770,4 +772,71 @@ it("retains a foreground upgrade when an older move response arrives and reconci
     screen.unmount()
     restore()
   }
+})
+
+it.each([
+  [0, "sprout"],
+  [4, "mature"],
+] as const)(
+  "previews a plant upgraded %i times before its first placement as %s",
+  async (upgradeCount, stage) => {
+    jest.mocked(besideApi.state).mockResolvedValue({
+      ...earnedState,
+      rewards: earnedState.rewards.map((reward) => ({ ...reward, upgradeCount })),
+    })
+    const screen = openScreen()
+    fireEvent.press(await screen.findByTestId("homebase-place-reward"))
+    const drawables = canvasProps().drawables!
+    const preview = drawables.find((d) => d.key === "placement-preview")!
+    expect(preview.artRows).toBe(flowerFamilyArt("sunflower", stage)!.rows)
+    // Upgrade accents travel with the preview.
+    expect(drawables.some((d) => d.key === "placement-preview-accent")).toBe(upgradeCount > 0)
+  },
+)
+
+it("previews a pre-upgraded cottage at its level, behind-sorted against standing cottages", async () => {
+  const spots = plantableTiles()
+  const standing = spots.find(({ col, row }) =>
+    plantableTiles([tileCentre(col, row)]).some((s) => s.col === col + 2 && s.row === row),
+  )!
+  const cottage = (id: string, itemId: string, upgradeCount: number, obtainedAt: string) => ({
+    ...earnedState.rewards[0]!,
+    id,
+    itemId,
+    upgradeCount,
+    obtainedAt,
+  })
+  jest.mocked(besideApi.state).mockResolvedValue({
+    ...earnedState,
+    rewards: [
+      cottage("plum", "plum-cottage", 0, "2026-11-17T12:00:00Z"),
+      cottage("clay", "cozy-cottage", 1, "2026-11-18T12:00:00Z"),
+    ],
+  })
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+    oak: null,
+    rewards: [
+      {
+        ...rewardPlacement(tileCentre(standing.col, standing.row)),
+        rewardId: "plum",
+        itemId: "plum-cottage",
+      },
+    ],
+  })
+  const screen = openScreen()
+  fireEvent.press(await screen.findByTestId("homebase-place-reward"))
+  // Two tiles along, the closest legal spot where the new rear wall overlaps the plum facade.
+  const beside = isoToScreen(canvasProps().frame!, standing.col + 2.5, standing.row + 0.5)
+  act(() => canvasProps().onTap!(beside))
+  expect(canvasProps().previewTile).toEqual({ col: standing.col + 2, row: standing.row })
+  const drawables = canvasProps().drawables!
+  const preview = drawables.find((d) => d.key === "placement-preview")!
+  const { asset, depthLayers } = worldArtAssets.cottages["cozy-cottage"][2]
+  expect(preview.artAsset).toBe(depthLayers!.front)
+  expect(asset).not.toBe(worldArtAssets.cottages["cozy-cottage"][1].asset)
+  const rear = drawables.findIndex((d) => d.key === "placement-preview-rear")
+  const plum = drawables.findIndex((d) => d.key === "reward-plum")
+  expect(rear).toBeGreaterThanOrEqual(0)
+  expect(rear).toBeLessThan(plum)
+  expect(plum).toBeLessThan(drawables.indexOf(preview))
 })

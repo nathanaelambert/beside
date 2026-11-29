@@ -18,6 +18,7 @@ import { firstName, namesLabel, type RewardStatus } from "@/utils/rewardChoice"
 
 import { activityWorldStyles, WorldButton } from "./ActivityWorld"
 import { PixelArtSprite } from "./BesideMark"
+import { RewardSprite } from "./RewardSprite"
 import { Text } from "./Text"
 
 const eyebrow: Record<RewardStatus, string> = {
@@ -104,7 +105,12 @@ export function MilestoneReward({
     <View style={[$card, status === "earned" && $earned]} testID="milestone-reward">
       <View style={$heading}>
         <View style={[$art, status === "missed" && $missedArt]}>
-          <PixelArtSprite art={item.artifact} scale={2} />
+          <RewardSprite
+            item={item}
+            scale={2}
+            detailed={level !== undefined}
+            upgradeCount={level === undefined ? 0 : level - 1}
+          />
         </View>
         <View style={$flex}>
           <Text text={eyebrow[status]} style={worldEyebrow} testID="milestone-reward-status" />

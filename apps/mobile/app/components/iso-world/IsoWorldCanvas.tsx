@@ -1,6 +1,16 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react"
 import { PixelRatio, StyleSheet } from "react-native"
-import { Canvas, Group, Image, ImageShader, Path, Rect } from "@shopify/react-native-skia"
+import {
+  Canvas,
+  ColorMatrix,
+  Group,
+  Image,
+  ImageShader,
+  Path,
+  Rect,
+  useImage,
+  type SkImage,
+} from "@shopify/react-native-skia"
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler"
 import {
   cancelAnimation,
@@ -26,8 +36,11 @@ import {
 } from "./archipelago"
 import { buoy, seaRock } from "./archipelagoProps"
 import type { Bitmap } from "./bitmap"
+import { FoliageSprite } from "./FoliageSprite"
 import { recolor } from "./islandPalettes"
+import { matureTreeAssets, treeFamilyAsset } from "./matureTreeAssets"
 import { paintGround, SEA_TILE, seaTile, waterGlints } from "./paint"
+import { pondGlintColor } from "./pondArt"
 import { isoToScreen, type MapFrame } from "./projection"
 import {
   isConstructionVisible,
@@ -36,12 +49,15 @@ import {
   watchWidth,
   type BuildViewport,
 } from "./rewardClockArt"
-import { type Drawable, type HitTarget } from "./scene"
+import { activeDrawable, type Drawable, type HitTarget } from "./scene"
 import { artImage, bitmapImage, sampling } from "./skia"
+import { paintSurfaceFinish } from "./surfaceFinish"
 import type { TileMap } from "./tilemap"
+import type { TreeFamilyId } from "./treeFamilyArt"
 import { useRewardCountdown } from "./useRewardCountdown"
 import { voyagePoint, type VoyagePath } from "./voyage"
 import { Boat } from "./VoyageBoat"
+import { detailedSpriteBitmap } from "./worldDetailArt"
 import type { Avatar } from "../pixel-world/avatars"
 
 // Kept out of JSX: the i18n test reads quoted tx props as translation keys.
@@ -54,9 +70,29 @@ function groundFor(map: TileMap, frame: MapFrame, palette = 0) {
   return recolor(ground, palette)
 }
 
+const surfaceFinishes = new WeakMap<Bitmap, NonNullable<ReturnType<typeof paintSurfaceFinish>>>()
+function finishFor(map: TileMap, frame: MapFrame, ground: Bitmap) {
+  if (!map.surfaceFinish) return
+  let finish = surfaceFinishes.get(ground)
+  if (!finish) {
+    finish = paintSurfaceFinish(map, frame, groundFor(map, frame), ground)
+    if (finish) surfaceFinishes.set(ground, finish)
+  }
+  return finish
+}
+
 /** Rocks sit still; buoys bob between two frames, out of step with each other. */
-function SeaPropNode({ prop, tick }: { prop: SeaProp; tick: SharedValue<number> }) {
-  const frames = prop.kind === "buoy" ? [buoy(0), buoy(1)] : [seaRock(prop.seed)]
+function SeaPropNode({
+  prop,
+  tick,
+  detailed,
+}: {
+  prop: SeaProp
+  tick: SharedValue<number>
+  detailed: boolean
+}) {
+  const frames =
+    prop.kind === "buoy" ? [buoy(0, detailed), buoy(1, detailed)] : [seaRock(prop.seed, detailed)]
   const phase = Math.floor(prop.seed * 8)
   const up = useDerivedValue(() => (Math.floor((tick.value + phase) / 6) % 2 === 1 ? 1 : 0))
   const down = useDerivedValue(() => 1 - up.value)
@@ -65,7 +101,11 @@ function SeaPropNode({ prop, tick }: { prop: SeaProp; tick: SharedValue<number> 
       {frames.map((sprite, index) => (
         <Image
           key={index}
-          image={bitmapImage(sprite.bitmap)}
+          image={bitmapImage(
+            detailed && prop.kind === "buoy"
+              ? detailedSpriteBitmap(sprite.bitmap, "buoy")
+              : sprite.bitmap,
+          )}
           x={prop.x - sprite.anchorX}
           y={prop.y - sprite.anchorY}
           width={sprite.bitmap.width}
@@ -142,16 +182,70 @@ function AvatarFrames({
   )
 }
 
+type SpriteNodeProps = {
+  drawable: Drawable
+  image: SkImage | null
+  tick: SharedValue<number>
+  animateFoliage: boolean
+  colorMatrix?: number[]
+}
+
+function SpriteNode({ drawable, image, tick, animateFoliage, colorMatrix }: SpriteNodeProps) {
+  const { x, y, width, height, foliage } = drawable
+  return animateFoliage && foliage ? (
+    <FoliageSprite drawable={drawable} kind={foliage} image={image} tick={tick} />
+  ) : (
+    <Image image={image} x={x} y={y} width={width} height={height} sampling={sampling}>
+      {colorMatrix && <ColorMatrix matrix={colorMatrix} />}
+    </Image>
+  )
+}
+
+function AssetSprite({ asset, image: fallback, ...props }: SpriteNodeProps & { asset: number }) {
+  const image = useImage(asset)
+  return (
+    <SpriteNode
+      {...props}
+      image={image ?? fallback}
+      colorMatrix={image ? props.drawable.artColorMatrix : undefined}
+    />
+  )
+}
+
+type MatureTrees = Record<TreeFamilyId, SkImage | null>
+
 const DrawableNode = memo(function DrawableNode({
   drawable,
   tick,
+  animateFoliage = false,
+  matureTrees,
 }: {
   drawable: Drawable
   tick: SharedValue<number>
+  animateFoliage?: boolean
+  matureTrees?: MatureTrees
 }) {
-  const { source } = drawable
+  const { source, treeArt } = drawable
+  const artAsset =
+    treeArt && treeArt.stage !== "mature"
+      ? treeFamilyAsset(treeArt.id, treeArt.stage)
+      : drawable.artAsset
+  const matureTreeImage = treeArt?.stage === "mature" ? matureTrees?.[treeArt.id] : undefined
+  const image =
+    matureTreeImage ??
+    (source.type === "bitmap"
+      ? bitmapImage(source.bitmap)
+      : source.type === "art"
+        ? artImage(source.art)
+        : null)
+  const sprite = { drawable, image, tick, animateFoliage }
   return (
     <Group opacity={drawable.opacity ?? 1}>
+      {drawable.contactShadow && (
+        <Group transform={[{ translateX: drawable.x }, { translateY: drawable.y }]}>
+          <Path path={drawable.contactShadow} color="rgba(34, 46, 24, 0.44)" antiAlias={false} />
+        </Group>
+      )}
       {!!drawable.shadow && (
         <Group transform={[{ translateX: drawable.baseX }, { translateY: drawable.baseY }]}>
           <Path
@@ -163,15 +257,10 @@ const DrawableNode = memo(function DrawableNode({
       )}
       {source.type === "avatar" ? (
         <AvatarFrames drawable={drawable} avatar={source.avatar} tick={tick} />
+      ) : artAsset !== undefined ? (
+        <AssetSprite asset={artAsset} {...sprite} />
       ) : (
-        <Image
-          image={source.type === "bitmap" ? bitmapImage(source.bitmap) : artImage(source.art)}
-          x={drawable.x}
-          y={drawable.y}
-          width={drawable.width}
-          height={drawable.height}
-          sampling={sampling}
-        />
+        <SpriteNode {...sprite} />
       )}
     </Group>
   )
@@ -182,14 +271,16 @@ function Glint({
   y,
   phase,
   tick,
+  color = "#e9f6ec",
 }: {
   x: number
   y: number
   phase: number
   tick: SharedValue<number>
+  color?: string
 }) {
   const opacity = useDerivedValue(() => (Math.floor((tick.value + phase) / 3) % 4 === 0 ? 0.95 : 0))
-  return <Rect x={x} y={y} width={3} height={1} color="#e9f6ec" opacity={opacity} />
+  return <Rect x={x} y={y} width={3} height={1} color={color} opacity={opacity} />
 }
 
 function Marker({ x, top, tick }: { x: number; top: number; tick: SharedValue<number> }) {
@@ -203,6 +294,23 @@ function Marker({ x, top, tick }: { x: number; top: number; tick: SharedValue<nu
       <Path path={pointerFill} color="#fff4cf" antiAlias={false} />
     </Group>
   )
+}
+
+/** Points at the frame on screen, so a selected sprout is not marked at its mature height. */
+function SelectionMarker({
+  drawable,
+  tick,
+  growing,
+}: {
+  drawable: Drawable
+  tick: SharedValue<number>
+  growing: boolean
+}) {
+  const watch = growing && drawable.growth ? drawable.buildDeadline : undefined
+  // Steps with the same whole-second countdown as the plant itself; idle otherwise.
+  const seconds = useRewardCountdown(watch, watch !== undefined)
+  const shown = seconds > 0 ? activeDrawable(drawable, performance.now()) : drawable
+  return <Marker x={shown.baseX} top={shown.top} tick={tick} />
 }
 
 function Guide({
@@ -242,6 +350,8 @@ export type IsoWorldCanvasProps = SceneProps & {
   resetCamera?: number
   selectedKey?: string
   guideTiles?: { col: number; row: number }[]
+  /** Opt-in detailed open-water artwork, boats and buoys. */
+  detailedSea?: boolean
   previewTile?: { col: number; row: number }
   interactive?: boolean
   accessibilityLabel?: string
@@ -296,11 +406,14 @@ function BuildingReward({
   tick,
   viewport,
   offset,
+  ...node
 }: {
   drawable: Drawable
   tick: SharedValue<number>
   viewport: Viewport
   offset: IslandLayer["offset"]
+  animateFoliage: boolean
+  matureTrees: MatureTrees
 }) {
   const [visible, setVisible] = useState(false)
   const x = drawable.baseX - 6
@@ -319,13 +432,16 @@ function BuildingReward({
     },
   )
   const seconds = useRewardCountdown(drawable.buildDeadline, visible)
+  // A first planting grows with the same countdown: no extra timer, and none once it is ready.
+  const shown = seconds > 0 ? activeDrawable(drawable, performance.now()) : drawable
   return (
     <>
       <DrawableNode
-        drawable={seconds > 0 ? { ...drawable, opacity: 0.42 } : drawable}
+        drawable={seconds > 0 ? { ...shown, opacity: 0.42 } : shown}
         tick={tick}
+        {...node}
       />
-      {seconds > 0 && (
+      {seconds > 0 && !drawable.owner && (
         <Image
           image={artImage(pocketWatchArt(seconds))}
           x={x}
@@ -350,6 +466,8 @@ const IslandNodes = memo(function IslandNodes({
   ratio,
   focused,
   constructionViewport,
+  animateFoliage,
+  matureTrees,
 }: {
   island: IslandLayer
   tick: SharedValue<number>
@@ -361,11 +479,14 @@ const IslandNodes = memo(function IslandNodes({
   ratio: number
   focused: boolean
   constructionViewport?: Viewport
+  animateFoliage: boolean
+  matureTrees: MatureTrees
 }) {
   const { map, frame, drawables, offset } = island
   // The island you're on shows its sign with the "you are here" pennant.
   const sign = focused ? (island.signHere ?? island.sign) : island.sign
   const ground = groundFor(map, frame, island.palette)
+  const finish = finishFor(map, frame, ground)
   const glints = useMemo(() => waterGlints(map, frame), [map, frame])
   const guidePath = useMemo(
     () => (guideTiles ?? []).map(({ col, row }) => diamondPath(frame, col, row, 0, 0.18)).join(""),
@@ -385,8 +506,25 @@ const IslandNodes = memo(function IslandNodes({
         height={frame.height}
         sampling={sampling}
       />
+      {finish && (
+        <Image
+          image={bitmapImage(finish.bitmap)}
+          x={finish.x}
+          y={finish.y}
+          width={finish.width}
+          height={finish.height}
+          sampling={sampling}
+        />
+      )}
       {glints.map(({ x, y, phase }) => (
-        <Glint key={`${x}-${y}`} x={x} y={y} phase={phase} tick={tick} />
+        <Glint
+          key={`${x}-${y}`}
+          x={x}
+          y={y}
+          phase={phase}
+          tick={tick}
+          color={map.surfaceFinish === "fine-grain" ? pondGlintColor : undefined}
+        />
       ))}
       {!!guidePath && <Guide path={guidePath} tick={tick} />}
       {!!previewPath && <Guide path={previewPath} tick={tick} strong />}
@@ -400,12 +538,22 @@ const IslandNodes = memo(function IslandNodes({
             tick={tick}
             viewport={constructionViewport}
             offset={offset}
+            animateFoliage={animateFoliage && focused}
+            matureTrees={matureTrees}
           />
         ) : (
-          <DrawableNode key={drawable.key} drawable={drawable} tick={tick} />
+          <DrawableNode
+            key={drawable.key}
+            drawable={drawable}
+            tick={tick}
+            animateFoliage={animateFoliage && focused}
+            matureTrees={matureTrees}
+          />
         ),
       )}
-      {selected && <Marker x={selected.baseX} top={selected.top} tick={tick} />}
+      {selected && (
+        <SelectionMarker drawable={selected} tick={tick} growing={!!constructionViewport} />
+      )}
       {sign && <IslandSign sign={sign} tick={tick} visible={signs} zoom={signZoom} ratio={ratio} />}
     </Group>
   )
@@ -432,6 +580,7 @@ export function IsoWorldCanvas({
   resetCamera = 0,
   selectedKey,
   guideTiles,
+  detailedSea = false,
   previewTile,
   interactive = true,
   accessibilityLabel,
@@ -449,6 +598,18 @@ export function IsoWorldCanvas({
     [suppliedIslands, map, frame, drawables],
   )
   const ordered = useMemo(() => [...islands].sort((a, b) => a.offset.y - b.offset.y), [islands])
+  // Share each mature texture per canvas, not a separate image for every copy in the forest.
+  const hasTreeArt = islands.some((island) => island.map.art === "detailed")
+  const matureOak = useImage(hasTreeArt ? matureTreeAssets["oak-tree"] : null)
+  const maturePine = useImage(hasTreeArt ? matureTreeAssets["pine-tree"] : null)
+  const hasMatureCherry = islands.some((island) =>
+    island.drawables.some((d) => d.treeArt?.id === "cherry-tree" && d.treeArt.stage === "mature"),
+  )
+  const matureCherry = useImage(hasMatureCherry ? matureTreeAssets["cherry-tree"] : null)
+  const matureTrees = useMemo(
+    () => ({ "oak-tree": matureOak, "pine-tree": maturePine, "cherry-tree": matureCherry }),
+    [matureOak, maturePine, matureCherry],
+  )
   const focused = islands.find((island) => island.key === focusIslandKey) ?? islands[0]!
   const bounds = useMemo(() => archipelagoBounds(islands, islands.length > 1 ? 88 : 0), [islands])
   const ratio = PixelRatio.get()
@@ -598,7 +759,7 @@ export function IsoWorldCanvas({
       if (e.scale > 1.2) runOnJS(onPinch)(1)
       else if (e.scale < 0.83) runOnJS(onPinch)(-1)
     })
-  const sea = bitmapImage(seaTile())
+  const sea = bitmapImage(seaTile(detailedSea))
   // Cover even very wide viewports at the minimum device-pixel zoom.
   const seaMargin = Math.max(width, height) * ratio + 128
   return (
@@ -621,7 +782,7 @@ export function IsoWorldCanvas({
               />
             </Rect>
             {props.map((prop) => (
-              <SeaPropNode key={prop.key} prop={prop} tick={tick} />
+              <SeaPropNode key={prop.key} prop={prop} tick={tick} detailed={detailedSea} />
             ))}
             {ordered.map((island) => (
               <IslandNodes
@@ -629,6 +790,8 @@ export function IsoWorldCanvas({
                 island={island}
                 tick={tick}
                 focused={island.key === focused.key}
+                animateFoliage={!reduceMotion}
+                matureTrees={matureTrees}
                 selectedKey={selectedKey}
                 guideTiles={island.key === focused.key ? guideTiles : undefined}
                 previewTile={island.key === focused.key ? previewTile : undefined}
@@ -638,7 +801,14 @@ export function IsoWorldCanvas({
                 constructionViewport={showConstruction ? viewport : undefined}
               />
             ))}
-            {voyage && <Boat path={voyage.path} progress={boatProgress} avatar={voyage.avatar} />}
+            {voyage && (
+              <Boat
+                path={voyage.path}
+                progress={boatProgress}
+                avatar={voyage.avatar}
+                detailed={detailedSea}
+              />
+            )}
           </Group>
         </Canvas>
       </GestureDetector>

@@ -6,6 +6,7 @@ import { Button } from "@/components/Button"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { buildGatheringScene } from "@/components/iso-world/scene"
 import { memberAvatarStyles } from "@/components/pixel-world/avatars"
+import { detailedAvatar } from "@/components/pixel-world/detailedAvatars"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { TextField, TextFieldProps } from "@/components/TextField"
@@ -22,7 +23,10 @@ interface AuthLayoutProps {
 export function AuthLayout({ title, description, children }: AuthLayoutProps) {
   const { themed } = useAppTheme()
   const [heroWidth, setHeroWidth] = useState(0)
-  const island = useMemo(() => buildGatheringScene(memberAvatarStyles, true), [])
+  const island = useMemo(
+    () => buildGatheringScene(memberAvatarStyles.map(detailedAvatar), true),
+    [],
+  )
   return (
     <Screen
       preset="auto"

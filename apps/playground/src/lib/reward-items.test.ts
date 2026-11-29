@@ -3,16 +3,16 @@ import assert from "node:assert/strict";
 import { createSeed } from "./seed.ts";
 import { parseDatabase } from "./validation.ts";
 
-test("the catalog contains thirteen distinct, valid sprites across six categories", () => {
+test("the catalog contains seventeen distinct, valid sprites across six categories", () => {
   const db = parseDatabase(createSeed());
-  assert.equal(db.rewardItems.length, 13);
+  assert.equal(db.rewardItems.length, 17);
   for (const [category, count] of [
     ["Trees", 3],
     ["Flowers", 3],
     ["Statues", 3],
     ["Flagpoles", 2],
     ["Furniture", 1],
-    ["Buildings", 1],
+    ["Buildings", 5],
   ] as const)
     assert.equal(
       db.rewardItems.filter((item) => item.category === category).length,
@@ -21,7 +21,7 @@ test("the catalog contains thirteen distinct, valid sprites across six categorie
   assert.equal(
     new Set(db.rewardItems.map((item) => JSON.stringify(item.artifact.pixels)))
       .size,
-    13,
+    17,
   );
   for (const item of db.rewardItems) {
     assert.equal(item.artifact.pixels.length, 32);

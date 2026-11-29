@@ -112,7 +112,7 @@ export function focusedIslandLayers(
   focusedKey: string | undefined,
   userId: string | undefined,
   travelling: boolean,
-  preview?: Drawable,
+  preview: readonly Drawable[] = [],
 ) {
   return layers.map((layer) => {
     const focused = layer.key === focusedKey
@@ -120,10 +120,12 @@ export function focusedIslandLayers(
     const drawables = hideSelf
       ? layer.drawables.filter((drawable) => drawable.key !== `avatar-${userId}`)
       : layer.drawables
-    if (focused && preview)
+    if (focused && preview.length)
       return {
         ...layer,
-        drawables: [...drawables, preview].sort((a, b) => a.depth - b.depth || a.baseX - b.baseX),
+        drawables: [...drawables, ...preview].sort(
+          (a, b) => a.depth - b.depth || a.baseX - b.baseX,
+        ),
       }
     return drawables === layer.drawables ? layer : { ...layer, drawables }
   })

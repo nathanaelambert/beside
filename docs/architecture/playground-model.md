@@ -42,7 +42,7 @@ A milestone can instead target an earned reward in the same home base through `u
 
 Upgrading a jointly earned reward requires at least two active participants from the upgrade roster, including all co-earners who still belong to the home base. This applies when planning, editing milestone rules, and crediting the upgrade. Leaving before credit can block an upgrade even after a check-in. Leaving after credit preserves the level.
 
-Activities are accessible from the island's Activities list. The island displays earned items after members place them, alongside the starter oak and wild trees. A cottage is a catalog choice. The API stamps `buildReadyAt` on first placement and after an earned upgrade for a short visual countdown. Older placements with a null timestamp display as finished. The countdown requires no settlement.
+Activities are accessible from the island's Activities list. The island displays earned items after members place them, alongside the starter oak and wild trees. A cottage is a catalog choice, in one of five Buildings styles. The API stamps `buildReadyAt` on first placement and after an earned upgrade for a short visual countdown. Older placements with a null timestamp display as finished. The countdown requires no settlement. Island art reads the same fields: a cottage's level selects its starter, wing or loft frame (the loft from level 3 on), and a first-placed tree or flower grows from sprout to mature across its countdown.
 
 The reward requirement, submission-time schedules, and failed-attempt behavior were confirmed by Mosaab. Milestone zero was clarified to be automatically logged for every participant.
 

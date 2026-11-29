@@ -21,6 +21,7 @@ import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { buildGatheringScene } from "@/components/iso-world/scene"
 import { MilestoneReward, RewardLanded } from "@/components/MilestoneReward"
 import { avatarsForMembers } from "@/components/pixel-world/avatars"
+import { avatarThumbnailScale, detailedAvatar } from "@/components/pixel-world/detailedAvatars"
 import { catalogue } from "@/components/pixel-world/scene"
 import {
   RewardChangeSheet,
@@ -142,7 +143,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
   const members = homebaseMemberIds
     .map((id) => data?.users.find((user) => user.id === id))
     .filter((member) => member !== undefined)
-  const memberAvatars = avatarsForMembers(members)
+  const memberAvatars = avatarsForMembers(members).map(detailedAvatar)
   const timeZone = schedules[0]?.configuration.timeZone ?? "America/Toronto"
   const snapshotTime = Date.parse(data?.serverTime ?? "")
   const now = Number.isFinite(snapshotTime)
@@ -297,7 +298,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           : canEarn
             ? `Upgrade planned · ${roster.length - waiting.length} of ${roster.length} checked in · Waiting on ${namesLabel(waiting)}`
             : "Upgrade needs its co-earners active in this activity"
-      const chip = <RewardChip item={upgradeItem} detail={`Level ${level} · ${outcome}`} />
+      const chip = (
+        <RewardChip
+          item={upgradeItem}
+          detail={`Level ${level} · ${outcome}`}
+          upgradeCount={target.upgradeCount}
+        />
+      )
       if (changeable(milestone))
         return (
           <Pressable
@@ -360,7 +367,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                 ? "Not earned"
                 : "Locked in"
       const level = reward.obtainedAt ? `Level ${rewardLevel(reward.upgradeCount)} · ` : ""
-      const chip = <RewardChip item={item} detail={level + detail} />
+      const chip = (
+        <RewardChip
+          item={item}
+          detail={level + detail}
+          upgradeCount={reward.obtainedAt ? reward.upgradeCount : undefined}
+        />
+      )
       return changeable(milestone) ? (
         <Pressable
           accessibilityRole="button"
@@ -605,7 +618,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
               <View style={$members}>
                 {memberAvatars.map((avatar) => (
                   <View key={avatar.key} style={$member} accessibilityLabel={avatar.name}>
-                    <PixelArtSprite art={avatar.frames.idle} scale={3} />
+                    <PixelArtSprite
+                      art={avatar.frames.idle}
+                      scale={avatarThumbnailScale(avatar, 3)}
+                    />
                     <Text
                       text={avatar.name.trim().split(/\s+/)[0]}
                       style={activityWorldStyles.muted}
