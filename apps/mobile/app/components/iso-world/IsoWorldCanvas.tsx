@@ -39,6 +39,7 @@ import { AvatarEditControl, LawnWalkPopup } from "./AvatarEditPopup"
 import type { Bitmap } from "./bitmap"
 import { FoliageSprite } from "./FoliageSprite"
 import { recolor } from "./islandPalettes"
+import { lawnCellAt, type LawnCell } from "./lawnWalk"
 import { matureTreeAssets, treeFamilyAsset } from "./matureTreeAssets"
 import { paintGround, SEA_TILE, seaTile, waterGlints } from "./paint"
 import { pondGlintColor } from "./pondArt"
@@ -50,7 +51,7 @@ import {
   watchWidth,
   type BuildViewport,
 } from "./rewardClockArt"
-import { activeDrawable, type Drawable, type HitTarget } from "./scene"
+import { activeDrawable, hitTest, type Drawable, type HitTarget } from "./scene"
 import { artImage, bitmapImage, sampling } from "./skia"
 import { paintSurfaceFinish } from "./surfaceFinish"
 import type { TileMap } from "./tilemap"
@@ -351,6 +352,7 @@ export type IsoWorldCanvasProps = SceneProps & {
   resetCamera?: number
   selectedKey?: string
   editAvatarAction?: { memberId: string; onToggle: () => void; onPress: () => void }
+  vacantPicnicSeat?: LawnCell
   walkAction?: { onPress: () => void; onDismiss: () => void }
   guideTiles?: { col: number; row: number }[]
   /** Opt-in detailed open-water artwork, boats and buoys. */
@@ -583,6 +585,7 @@ export function IsoWorldCanvas({
   resetCamera = 0,
   selectedKey,
   editAvatarAction,
+  vacantPicnicSeat,
   walkAction,
   guideTiles,
   detailedSea = false,
@@ -753,9 +756,20 @@ export function IsoWorldCanvas({
       cameraX.value = clampAxis(startX.value + e.translationX, width, minX, maxX, zoom)
       cameraY.value = clampAxis(startY.value + e.translationY, height, minY, maxY, zoom)
     })
-  const handleTap = (x: number, y: number) =>
-    onTap?.(hitTestIslands(islands, { x, y }, 44 / zoom, zoom <= 1, signScale(ratio) / zoom))
+  const handleTap = (x: number, y: number) => {
+    const result = hitTestIslands(islands, { x, y }, 44 / zoom, zoom <= 1, signScale(ratio) / zoom)
+    if (vacantPicnicSeat && result.islandKey === focused.key && result.hit) {
+      const cell = lawnCellAt(focused.frame, result)
+      // On the vacated seat, a friend's visible sprite still wins over the blanket.
+      if (cell.col === vacantPicnicSeat.col && cell.row === vacantPicnicSeat.row) {
+        onTap?.({ ...result, hit: hitTest(focused.drawables, result.x, result.y) })
+        return
+      }
+    }
+    onTap?.(result)
+  }
   const tap = Gesture.Tap()
+    .withTestId("iso-world-tap")
     .maxDistance(8)
     .enabled(enabled)
     .onEnd((e, success) => {

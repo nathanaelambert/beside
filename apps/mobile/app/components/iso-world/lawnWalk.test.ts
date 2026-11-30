@@ -1,5 +1,5 @@
 import { tileCentre } from "./homeWorld"
-import { lawnWalk, meadowCell } from "./lawnWalk"
+import { lawnAccess, lawnWalk, meadowCell } from "./lawnWalk"
 import { isoToScreen, mapFrame } from "./projection"
 import { meadowTileMap, tileAt, tileMapFromRows } from "./tilemap"
 
@@ -7,10 +7,11 @@ it("takes the shortest open route around water and props, across path and blanke
   const map = tileMapFromRows(["ggggg", "gbwpg", "ggpgg"])
   const frame = mapFrame(map.cols, map.rows)
   const start = { x: 20, y: 25 }
-  const walk = lawnWalk(map, frame, start, isoToScreen(frame, 4.6, 1.4), [
+  const access = lawnAccess(map, [
     { col: 2, row: 0 },
     { col: 0, row: 1 },
   ])
+  const walk = lawnWalk(access, frame, start, isoToScreen(frame, 4.6, 1.4))
   expect(walk?.cell).toEqual({ col: 4, row: 1 })
   expect(walk?.route[0]).toBe(start)
   expect(walk?.route.map(meadowCell)).toEqual([
@@ -31,9 +32,10 @@ it("walks on the standard island and returns from a walked position to the picni
   const otherMember = { col: 9, row: 8 }
   expect([map.cols, map.rows]).toEqual([18, 15])
   expect(tileAt(map, 8, 8)?.kind).toBe("blanket")
-  const out = lawnWalk(map, frame, blanket, isoToScreen(frame, 8.5, 5.5), [otherMember])
+  const access = lawnAccess(map, [otherMember])
+  const out = lawnWalk(access, frame, blanket, isoToScreen(frame, 8.5, 5.5))
   expect(out?.route.at(-1)).toEqual(goal)
-  const back = lawnWalk(map, frame, out!.route.at(-1)!, isoToScreen(frame, 8.5, 8.5), [otherMember])
+  const back = lawnWalk(access, frame, out!.route.at(-1)!, isoToScreen(frame, 8.5, 8.5))
   expect(back?.route[0]).toEqual(goal)
   expect(back?.route.at(-1)).toEqual(blanket)
   expect(back?.route.map(meadowCell)).not.toContainEqual(otherMember)
@@ -43,28 +45,51 @@ it("uses the exact mid-tile starting point and can leave a shared cell", () => {
   const map = tileMapFromRows(["gbp"])
   const frame = mapFrame(map.cols, map.rows)
   const start = { x: 14, y: 6 }
-  const walk = lawnWalk(map, frame, start, isoToScreen(frame, 2.5, 0.5), [{ col: 0, row: 0 }])
+  const access = lawnAccess(map, [{ col: 0, row: 0 }])
+  const walk = lawnWalk(access, frame, start, isoToScreen(frame, 2.5, 0.5))
   expect(walk?.route).toEqual([start, tileCentre(1, 0), tileCentre(2, 0)])
 })
 
 it("rejects water, forest, sand, dock, vacant sea and the current cell", () => {
   const map = tileMapFromRows(["gwgfgsgdg.g"])
   const frame = mapFrame(map.cols, map.rows)
+  const access = lawnAccess(map, [])
   const tap = (col: number) => isoToScreen(frame, col + 0.5, 0.5)
   for (const col of [1, 3, 5, 7, 9]) {
-    expect(lawnWalk(map, frame, tileCentre(col - 1, 0), tap(col), [])).toBeUndefined()
+    expect(lawnWalk(access, frame, tileCentre(col - 1, 0), tap(col))).toBeUndefined()
   }
-  expect(lawnWalk(map, frame, tileCentre(0, 0), tap(-1), [])).toBeUndefined()
-  expect(lawnWalk(map, frame, tileCentre(0, 0), tap(0), [])).toBeUndefined()
-  expect(lawnWalk(map, frame, tileCentre(10, 0), tap(11), [])).toBeUndefined()
+  expect(lawnWalk(access, frame, tileCentre(0, 0), tap(-1))).toBeUndefined()
+  expect(lawnWalk(access, frame, tileCentre(0, 0), tap(0))).toBeUndefined()
+  expect(lawnWalk(access, frame, tileCentre(10, 0), tap(11))).toBeUndefined()
 })
 
 it("cannot cross the raised rim or a blocked cell to disconnected grass", () => {
   const map = tileMapFromRows(["gfg", "fgf", "gpg"])
   const frame = mapFrame(map.cols, map.rows)
   const tap = (col: number, row: number) => isoToScreen(frame, col + 0.5, row + 0.5)
-  expect(lawnWalk(map, frame, tileCentre(0, 0), tap(1, 1), [])).toBeUndefined()
-  expect(lawnWalk(map, frame, tileCentre(0, 2), tap(1, 2), [{ col: 1, row: 2 }])).toBeUndefined()
-  expect(lawnWalk(map, frame, tileCentre(0, 2), tap(2, 2), [{ col: 1, row: 2 }])).toBeUndefined()
-  expect(lawnWalk(map, frame, tileCentre(0, 2), tap(1, 2), [])?.cell).toEqual({ col: 1, row: 2 })
+  const access = lawnAccess(map, [])
+  const blocked = lawnAccess(map, [{ col: 1, row: 2 }])
+  expect(lawnWalk(access, frame, tileCentre(0, 0), tap(1, 1))).toBeUndefined()
+  expect(lawnWalk(blocked, frame, tileCentre(0, 2), tap(1, 2))).toBeUndefined()
+  expect(lawnWalk(blocked, frame, tileCentre(0, 2), tap(2, 2))).toBeUndefined()
+  expect(lawnWalk(access, frame, tileCentre(0, 2), tap(1, 2))?.cell).toEqual({ col: 1, row: 2 })
+})
+
+it("returns to the exact home seat when two of twelve picnic seats share a cell", () => {
+  const map = meadowTileMap()
+  const frame = mapFrame(map.cols, map.rows)
+  // First seats in the second and third rows of the four-across picnic arrangement.
+  const seat = { x: 117, y: 147 }
+  const friendSeat = { x: 117, y: 159 }
+  const cell = meadowCell(friendSeat)
+  expect(meadowCell(seat)).toEqual(cell)
+  const picnic = { seat, members: [cell] }
+  const start = tileCentre(6, 9)
+  const tap = isoToScreen(frame, cell.col + 0.5, cell.row + 0.5)
+  expect(lawnWalk(lawnAccess(map, [], picnic), frame, start, tap)).toEqual({
+    cell,
+    route: [start, seat],
+    returningHome: true,
+  })
+  expect(lawnWalk(lawnAccess(map, [cell], picnic), frame, start, tap)).toBeUndefined()
 })

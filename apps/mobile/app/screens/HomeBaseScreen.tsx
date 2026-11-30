@@ -30,7 +30,7 @@ import {
 } from "@/components/iso-world/homeWorld"
 import { IslandSwitcher } from "@/components/iso-world/IslandSwitcher"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
-import { lawnWalk, meadowCell } from "@/components/iso-world/lawnWalk"
+import { lawnAccess, lawnWalk, meadowCell } from "@/components/iso-world/lawnWalk"
 import { plantArtStage, plantStageLabel } from "@/components/iso-world/plantGrowth"
 import { meadowToIso, type ScreenPoint } from "@/components/iso-world/projection"
 import {
@@ -65,6 +65,7 @@ import { firstName, namesLabel, rewardMemory, rewardsToPlace } from "@/utils/rew
 type PlacementTarget = { kind: "oak" } | { kind: "reward"; rewardId: string; itemId: string }
 const friends = { x: homeFocus.u * 16, y: homeFocus.v * 16 }
 const placedRewards = (garden?: HomebaseGarden) => garden?.rewards ?? []
+const picnicFeet = ({ x, y }: MeadowPoint): MeadowPoint => ({ x, y: homeAvatarY(y) })
 
 function placementMessage(rejection: string | null) {
   return rejection === "occupied"
@@ -127,13 +128,18 @@ function HomeIslandScreen({
   const [showInvite, setShowInvite] = useState(false)
   const [accountAction, setAccountAction] = useState<{ run?: () => void } | null>(null)
   const [walkTap, setWalkTap] = useState<ScreenPoint>()
-  const { feet, walking, walk } = useLawnWalk()
+  const dismissWalk = useCallback(() => setWalkTap(undefined), [])
+
+  function openAccountUpgrade(run?: () => void) {
+    dismissWalk()
+    setAccountAction({ run })
+  }
+
+  useEffect(dismissWalk, [dismissWalk, user?.isGuest])
 
   function requireAccount(action: () => void) {
-    if (user?.isGuest) {
-      setWalkTap(undefined)
-      setAccountAction({ run: action })
-    } else action()
+    if (user?.isGuest) openAccountUpgrade(action)
+    else action()
   }
   const {
     data: shared,
@@ -192,11 +198,23 @@ function HomeIslandScreen({
   )
 
   const members = focused?.members ?? []
-  const avatars = focused?.avatars ?? []
+  const avatars = focused?.avatars
+  const worldItems = useMemo(() => focused?.items ?? [], [focused?.items])
+  const scene = focused?.scene
   const myMembership = shared?.state.memberships.find(
     (member) => member.connectionId === homebase?.id && member.userId === userId,
   )
-  const myAvatar = myMembership && avatars.find((avatar) => avatar.key === myMembership.userId)
+  const myAvatar = myMembership && avatars?.find((avatar) => avatar.key === myMembership.userId)
+  const lawn = useMemo(() => {
+    if (!scene || !myAvatar || !avatars) return undefined
+    return lawnAccess(scene.map, worldItems.map(meadowCell), {
+      seat: picnicFeet(myAvatar),
+      members: avatars
+        .filter((avatar) => avatar.key !== myAvatar.key)
+        .map((avatar) => meadowCell(picnicFeet(avatar))),
+    })
+  }, [avatars, myAvatar, scene, worldItems])
+  const { feet, walking, walk } = useLawnWalk(lawn)
   const multipleIslands = islands.length > 1
   const stops = useMemo(() => zoomStops(PixelRatio.get(), multipleIslands), [multipleIslands])
   // One island keeps main's integer zoom; snapping to pixel-aligned stops is only for the sea.
@@ -245,7 +263,7 @@ function HomeIslandScreen({
     setFocus(undefined)
     travel(id)
   }
-  const selected = avatars.find((avatar) => avatar.key === selectedKey)
+  const selected = avatars?.find((avatar) => avatar.key === selectedKey)
   const selectedOwnAvatar = !!selected && selected.key === myMembership?.userId
   const selectedFriend = selectedOwnAvatar ? undefined : selected
 
@@ -286,7 +304,6 @@ function HomeIslandScreen({
   )
   const guideTiles = useMemo(() => (editing ? plantableTiles(occupied) : []), [editing, occupied])
   const guide = guideTiles.map(({ col, row }) => ({ x: col * 16 + 8, y: row * 16 + 8 }))
-  const worldItems = useMemo(() => focused?.items ?? [], [focused?.items])
   const previewItemId = target?.kind === "reward" ? target.itemId : oakAt({ x: 0, y: 0 }).itemId
   const movingItem = movingId
     ? worldItems.find((item) => item.key === rewardKey(movingId))
@@ -351,32 +368,31 @@ function HomeIslandScreen({
     userId,
     voyage,
   ])
-  const scene = focused?.scene
-  const canWalk = screenFocused && !walking && !busy && !voyage && !savingOak && !planting
+  const canWalk =
+    screenFocused &&
+    !walking &&
+    !busy &&
+    !voyage &&
+    !savingOak &&
+    !planting &&
+    !showInvite &&
+    !accountAction
 
   function findWalk(tap: ScreenPoint) {
-    if (!canWalk || !myAvatar || !scene) return undefined
+    if (!canWalk || !lawn?.seat || !scene) return undefined
     // Raised rim faces and scenery have no selectable hit, but may cover the lawn plane.
     if (scene.drawables.some((d) => !d.hit && opaqueAt(d, tap.x, tap.y))) return undefined
-    return lawnWalk(
-      scene.map,
-      scene.frame,
-      feet ?? { x: myAvatar.x, y: homeAvatarY(myAvatar.y) },
-      tap,
-      [
-        ...worldItems.map(meadowCell),
-        ...avatars
-          .filter((avatar) => avatar.key !== myAvatar.key)
-          .map((avatar) => meadowCell({ x: avatar.x, y: homeAvatarY(avatar.y) })),
-      ],
-    )
+    return lawnWalk(lawn, scene.frame, feet ?? lawn.seat, tap)
   }
   const walkTarget = walkTap && findWalk(walkTap)
+  useEffect(() => {
+    if (walkTap && !walkTarget) dismissWalk()
+  }, [dismissWalk, walkTap, walkTarget])
 
   function moveHere() {
     if (!walkTarget || plantingLock.current) return
-    setWalkTap(undefined)
-    walk(walkTarget.route)
+    dismissWalk()
+    walk(walkTarget)
   }
 
   function rewardStory(state: ApiState, rewardId: string) {
@@ -718,11 +734,8 @@ function HomeIslandScreen({
                     }
                   : undefined
               }
-              walkAction={
-                walkTarget
-                  ? { onPress: moveHere, onDismiss: () => setWalkTap(undefined) }
-                  : undefined
-              }
+              walkAction={walkTarget ? { onPress: moveHere, onDismiss: dismissWalk } : undefined}
+              vacantPicnicSeat={canWalk && feet && lawn?.seat ? meadowCell(lawn.seat) : undefined}
               guideTiles={editing ? guideTiles : undefined}
               previewTile={
                 position
@@ -1049,7 +1062,12 @@ function HomeIslandScreen({
             accessibilityRole="button"
             disabled={!homebase || !!voyage || (!user?.isGuest && !homebase.inviteCode)}
             style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
-            onPress={() => requireAccount(() => setShowInvite(true))}
+            onPress={() =>
+              requireAccount(() => {
+                dismissWalk()
+                setShowInvite(true)
+              })
+            }
           >
             <Text text="Invite" weight="medium" style={styles.secondaryText} />
           </Pressable>
@@ -1059,7 +1077,7 @@ function HomeIslandScreen({
             accessibilityRole="button"
             testID="homebase-save-account"
             style={styles.logout}
-            onPress={() => setAccountAction({})}
+            onPress={() => openAccountUpgrade()}
           >
             <Text text="Save account" style={styles.smallText} />
           </Pressable>
@@ -1076,6 +1094,7 @@ function HomeIslandScreen({
         <AccountUpgradeSheet
           onCancel={() => setAccountAction(null)}
           onSaved={() => {
+            dismissWalk()
             setAccountAction(null)
             retry()
             accountAction.run?.()

@@ -413,13 +413,13 @@ export function opaqueAt(d: Drawable, x: number, y: number) {
 /**
  * Front-most hit target under a map-frame point. A tap on visible pixels always wins, so a
  * reward's transparent corners never steal a friend standing beside it. Otherwise small
- * sprites get padded boxes so every target is at least `minSize` art pixels (44pt).
+ * sprites get padded boxes of at least `minSize` art pixels (44pt) when a size is supplied.
  */
 export function hitTest(
   drawables: Drawable[],
   x: number,
   y: number,
-  minSize: number,
+  minSize?: number,
   now = performance.now(),
 ) {
   // A growing plant is hit where its sprout or young frame is actually drawn.
@@ -428,7 +428,7 @@ export function hitTest(
     .map((d) => activeDrawable(d, now))
     .sort((a, b) => b.depth - a.depth)
   const exact = candidates.find((d) => opaqueAt(d, x, y))
-  if (exact) return exact.hit
+  if (exact || minSize === undefined) return exact?.hit
   // Padded boxes, nearest anchor first, for anything smaller than a fingertip.
   return candidates
     .filter((d) => {

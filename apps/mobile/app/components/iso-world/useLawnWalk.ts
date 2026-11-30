@@ -1,33 +1,61 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import type { MeadowPoint } from "@beside/api-client/garden"
 import { useFocusEffect } from "@react-navigation/native"
 import { useReducedMotion } from "react-native-reanimated"
 
+import { meadowCell, type LawnAccess, type LawnWalk } from "./lawnWalk"
+
 const speed = 110 // Meadow pixels per second.
 
-export function useLawnWalk() {
+export function useLawnWalk(access?: LawnAccess) {
   const [feet, setFeet] = useState<MeadowPoint>()
-  const [walking, setWalking] = useState(false)
+  const [activeWalk, setActiveWalk] = useState<LawnWalk>()
   const frame = useRef<number | undefined>(undefined)
+  const nextWaypoint = useRef(1)
   const reducedMotion = useReducedMotion()
 
-  useFocusEffect(
-    useCallback(
-      () => () => {
-        if (frame.current === undefined) return
-        cancelAnimationFrame(frame.current)
-        frame.current = undefined
-        setWalking(false)
-      },
-      [],
-    ),
-  )
+  const stop = useCallback(() => {
+    if (frame.current === undefined) return
+    cancelAnimationFrame(frame.current)
+    frame.current = undefined
+    setActiveWalk(undefined)
+  }, [])
+  useFocusEffect(useCallback(() => stop, [stop]))
 
-  function walk(route: readonly MeadowPoint[]) {
-    const goal = route.at(-1)
-    if (!goal || frame.current !== undefined) return
+  const start = activeWalk?.route[0]
+  const seat = access?.seat
+  const leavingHome = !!start && !!seat && start.x === seat.x && start.y === seat.y
+  const positionBlocked =
+    !!feet && !access?.canEnter(meadowCell(feet), leavingHome || activeWalk?.returningHome)
+  const atDefaultSeat = !feet
+  useLayoutEffect(() => {
+    if (positionBlocked) {
+      stop()
+      setFeet(undefined)
+      return
+    }
+    if (!activeWalk) return
+    const { route, returningHome } = activeWalk
+    const routeSeat = returningHome ? route.at(-1) : atDefaultSeat ? route[0] : undefined
+    const seatMoved =
+      routeSeat && (access?.seat?.x !== routeSeat.x || access?.seat?.y !== routeSeat.y)
+    // Cells already behind the avatar cannot affect the remaining walk.
+    if (
+      seatMoved ||
+      route
+        .slice(nextWaypoint.current)
+        .some((point) => !access?.canEnter(meadowCell(point), returningHome))
+    )
+      stop()
+  }, [access, activeWalk, atDefaultSeat, positionBlocked, stop])
+
+  function walk(target: LawnWalk) {
+    const { route, returningHome } = target
+    const goal = route.at(-1)!
+    if (frame.current !== undefined) return
+    const finish = () => setFeet(returningHome ? undefined : goal)
     if (reducedMotion) {
-      setFeet(goal)
+      finish()
       return
     }
 
@@ -37,7 +65,8 @@ export function useLawnWalk() {
     const started = performance.now()
     let segment = 0
     let distanceTravelled = 0
-    setWalking(true)
+    nextWaypoint.current = 1
+    setActiveWalk(target)
     const advance = () => {
       const distance = ((performance.now() - started) * speed) / 1000
       while (segment < lengths.length && distance >= distanceTravelled + lengths[segment]!) {
@@ -45,10 +74,11 @@ export function useLawnWalk() {
       }
       if (segment === lengths.length) {
         frame.current = undefined
-        setFeet(goal)
-        setWalking(false)
+        finish()
+        setActiveWalk(undefined)
         return
       }
+      nextWaypoint.current = segment + 1
       const a = route[segment]!
       const b = route[segment + 1]!
       const t = (distance - distanceTravelled) / lengths[segment]!
@@ -58,5 +88,9 @@ export function useLawnWalk() {
     frame.current = requestAnimationFrame(advance)
   }
 
-  return { feet, walking, walk }
+  return {
+    feet: positionBlocked ? undefined : feet,
+    walking: !!activeWalk,
+    walk,
+  }
 }

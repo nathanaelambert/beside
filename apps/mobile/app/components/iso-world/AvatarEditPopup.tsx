@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react"
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, type View } from "react-native"
+import {
+  AccessibilityInfo,
+  BackHandler,
+  Platform,
+  Pressable,
+  StyleSheet,
+  type View,
+} from "react-native"
 import type { PixelArt } from "@beside/rewards"
 import Animated, {
   useAnimatedStyle,
@@ -141,14 +148,15 @@ function IslandActionPopup({
     top: position.value.above ? height - 2 : 2 - tailHeight,
     transform: [{ scaleY: position.value.above ? 1 : -1 }],
   }))
-  const webKeyboard = Platform.OS === "web" && {
-    onKeyDown: (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault()
-        onDismiss()
-      }
-    },
-  }
+  const webKeyboard = !moving &&
+    Platform.OS === "web" && {
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+          event.preventDefault()
+          onDismiss()
+        }
+      },
+    }
   return (
     <Animated.View
       {...webKeyboard}
@@ -215,6 +223,25 @@ export function LawnWalkPopup({
   onDismiss: () => void
 }) {
   const screenAnchor = useScreenAnchor(anchor, camera, ratio)
+  useEffect(() => {
+    if (Platform.OS === "android") {
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        onDismiss()
+        return true
+      })
+      return () => subscription.remove()
+    }
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      const onKeyDown = (event: globalThis.KeyboardEvent) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return
+        event.preventDefault()
+        onDismiss()
+      }
+      document.addEventListener("keydown", onKeyDown)
+      return () => document.removeEventListener("keydown", onKeyDown)
+    }
+    return undefined
+  }, [onDismiss])
   return (
     <IslandActionPopup
       viewport={viewport}
