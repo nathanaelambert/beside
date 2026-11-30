@@ -78,6 +78,7 @@ const AppStack = () => {
         </Stack.Group>
       )}
 
+      {/* Keep invitation links mounted through sign-in so the invited island can open. */}
       <Stack.Screen name="GuestJoin" component={GuestJoinScreen} />
       {/** 🔥 Your screens go here */}
       <Stack.Screen name="RewardItems" component={RewardItemsScreen} />

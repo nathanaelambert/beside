@@ -147,6 +147,33 @@ function openScreen(width = 390, linked?: { rewardId: string; place?: boolean })
 
 const canvasProps = () => jest.mocked(IsoWorldCanvas).mock.calls.at(-1)![0]
 
+it("opens the island QR sheet from the dock for a member", async () => {
+  const screen = openScreen()
+  await screen.findByTestId("start-planting-oak")
+  fireEvent.press(screen.getByTestId("homebase-invite"))
+  expect(screen.getByLabelText("Island invite QR code")).toBeTruthy()
+  expect(screen.getByText(`https://beside-mobile.vercel.app/join/${base.inviteCode}`)).toHaveProp(
+    "selectable",
+    true,
+  )
+  fireEvent.press(screen.getByText("Close"))
+  expect(screen.queryByLabelText("Island invite QR code")).toBeNull()
+})
+
+it("prompts a guest to save their account when they tap Invite", async () => {
+  const auth = jest.mocked(useAuth).getMockImplementation()!()
+  jest.mocked(useAuth).mockReturnValue({
+    ...auth,
+    user: { ...auth.user!, email: null, isGuest: true },
+  })
+  jest.mocked(besideApi.homebases).mockResolvedValue([{ ...base, inviteCode: null }])
+  const screen = openScreen()
+  await screen.findByTestId("start-planting-oak")
+  fireEvent.press(screen.getByTestId("homebase-invite"))
+  expect(screen.getByTestId("account-upgrade-sheet")).toBeTruthy()
+  expect(screen.queryByLabelText("Island invite QR code")).toBeNull()
+})
+
 it("opens the editor only from the caller's avatar, including as a guest", async () => {
   const auth = jest.mocked(useAuth).getMockImplementation()!()
   jest

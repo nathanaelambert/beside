@@ -109,11 +109,19 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
   const [error, setError] = useState("")
   const [inviteRequiringAccount, setInviteRequiringAccount] = useState<string>()
 
+  const goHome = useCallback(
+    (connectionId?: string) => {
+      // On a cold link, popTo replaces the only route and its browser history entry.
+      navigation.popTo("HomeBase", connectionId ? { connectionId } : undefined)
+    },
+    [navigation],
+  )
+
   useFocusEffect(
     useCallback(() => {
       void attempt
       if (!inviteCode) {
-        navigation.popTo("HomeBase")
+        goHome()
         return
       }
       let active = true
@@ -123,12 +131,11 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
         if (isGuest) {
           const invitation = await besideApi.inviteStatus(inviteCode)
           if (!active) return
-          if (invitation.status === "current")
-            navigation.popTo("HomeBase", { connectionId: invitation.homebaseId })
+          if (invitation.status === "current") goHome(invitation.homebaseId)
           else setInviteRequiringAccount(inviteCode)
         } else {
           const result = await besideApi.joinHomebase(inviteCode)
-          if (active) navigation.popTo("HomeBase", { connectionId: result.entityId })
+          if (active) goHome(result.entityId)
         }
       }
       void open().catch((cause: unknown) => {
@@ -142,12 +149,8 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
       return () => {
         active = false
       }
-    }, [attempt, inviteCode, isGuest, navigation]),
+    }, [attempt, goHome, inviteCode, isGuest]),
   )
-
-  function goHome() {
-    navigation.popTo("HomeBase")
-  }
 
   return (
     <AuthLayout title="Island invitation" description="Opening your invited home base.">
@@ -165,12 +168,12 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
             testID="invite-go-home"
             prompt="Return to"
             action="Home Base"
-            onPress={goHome}
+            onPress={() => goHome()}
           />
         </>
       ) : inviteCode && inviteRequiringAccount === inviteCode && isGuest ? (
         <AccountUpgradeSheet
-          onCancel={goHome}
+          onCancel={() => goHome()}
           onSaved={() => setInviteRequiringAccount(undefined)}
         />
       ) : (

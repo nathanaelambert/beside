@@ -14,6 +14,7 @@ import { useFocusEffect } from "@react-navigation/native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import { AccountUpgradeSheet } from "@/components/AccountUpgradeSheet"
+import { InviteQrSheet } from "@/components/InviteQrSheet"
 import {
   focusedIslandLayers,
   snapZoom,
@@ -117,6 +118,7 @@ function HomeIslandScreen({
   retry: () => void
 }) {
   const { user, logout } = useAuth()
+  const [showInvite, setShowInvite] = useState(false)
   const [accountAction, setAccountAction] = useState<{ run?: () => void } | null>(null)
 
   function requireAccount(action: () => void) {
@@ -965,6 +967,15 @@ function HomeIslandScreen({
           >
             <Text text="Activities" weight="medium" style={styles.secondaryText} />
           </Pressable>
+          <Pressable
+            testID="homebase-invite"
+            accessibilityRole="button"
+            disabled={!homebase || !!voyage || (!user?.isGuest && !homebase.inviteCode)}
+            style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
+            onPress={() => requireAccount(() => setShowInvite(true))}
+          >
+            <Text text="Invite" weight="medium" style={styles.secondaryText} />
+          </Pressable>
         </View>
         {user?.isGuest && (
           <Pressable
@@ -977,6 +988,13 @@ function HomeIslandScreen({
           </Pressable>
         )}
       </View>
+      {showInvite && !user?.isGuest && homebase?.inviteCode && (
+        <InviteQrSheet
+          homebaseName={homebase.name}
+          inviteCode={homebase.inviteCode}
+          onClose={() => setShowInvite(false)}
+        />
+      )}
       {accountAction && (
         <AccountUpgradeSheet
           onCancel={() => setAccountAction(null)}
@@ -1021,7 +1039,7 @@ function HomeIslandScreen({
 }
 
 const styles = StyleSheet.create({
-  actions: { flexDirection: "row", gap: 12 },
+  actions: { flexDirection: "row", gap: 8 },
   body: { color: world.text, fontSize: 14, lineHeight: 22 },
   cameraControls: {
     bottom: 12,
@@ -1112,7 +1130,7 @@ const styles = StyleSheet.create({
     borderWidth: worldShape.border,
     justifyContent: "center",
     minHeight: worldShape.control,
-    paddingHorizontal: 20,
+    paddingHorizontal: 12,
   },
   secondaryText: { color: world.text, fontSize: 14, lineHeight: 22 },
   sectionTitle: { color: world.ink, fontSize: 18, lineHeight: 24 },
