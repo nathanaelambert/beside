@@ -15,6 +15,7 @@ import type {
   CreateMilestoneInput,
   CreateSubjectInput,
   HomebaseGarden,
+  InviteStatus,
   JoinAsGuestInput,
   LoginInput,
   MutationResult,
@@ -76,6 +77,7 @@ export class BesideClient {
     path: string,
     method = "GET",
     body?: unknown,
+    token = this.token,
   ): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -86,51 +88,55 @@ export class BesideClient {
         headers: {
           Accept: "application/json",
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       if (response.status === 204) return undefined as T;
-      const data = await response.json().catch(() => null);
-      if (!response.ok)
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
         throw new ApiError(
           response.status,
           data?.message ?? `API request failed (${response.status}).`,
           data?.issues,
         );
-      return data as T;
+      }
+      return (await response.json()) as T;
     } finally {
       clearTimeout(timeout);
     }
   }
-  async register(input: RegisterInput) {
-    const session = await this.request<Session>(
-      "/auth/register",
-      "POST",
-      input,
-    );
-    this.setToken(session.token);
+  private async signIn(
+    path: string,
+    input: RegisterInput | LoginInput | JoinAsGuestInput,
+    activateSession: boolean,
+  ) {
+    const session = await this.request<Session>(path, "POST", input);
+    if (activateSession) this.setToken(session.token);
     return session;
   }
-  async login(input: LoginInput) {
-    const session = await this.request<Session>("/auth/login", "POST", input);
-    this.setToken(session.token);
-    return session;
+  register(input: RegisterInput, { activateSession = true } = {}) {
+    return this.signIn("/auth/register", input, activateSession);
   }
-  async joinAsGuest(input: JoinAsGuestInput) {
-    const session = await this.request<Session>("/auth/guest", "POST", input);
-    this.setToken(session.token);
-    return session;
+  login(input: LoginInput, { activateSession = true } = {}) {
+    return this.signIn("/auth/login", input, activateSession);
+  }
+  joinAsGuest(input: JoinAsGuestInput, { activateSession = true } = {}) {
+    return this.signIn("/auth/guest", input, activateSession);
   }
   upgradeGuestAccount(input: UpgradeGuestAccountInput) {
     return this.request<AuthUser>("/auth/upgrade", "POST", input);
   }
   async logout() {
-    await this.request<void>("/auth/logout", "POST");
-    this.setToken(null);
+    const token = this.token;
+    await this.request<void>("/auth/logout", "POST", undefined, token);
+    if (this.token === token) this.setToken(null);
   }
-  me() {
-    return this.request<AuthUser>("/auth/me");
+  revokeSession(token: string) {
+    return this.request<void>("/auth/logout", "POST", undefined, token);
+  }
+  me(token?: string) {
+    return this.request<AuthUser>("/auth/me", "GET", undefined, token);
   }
   state() {
     return this.request<ApiState>("/state");
@@ -140,6 +146,11 @@ export class BesideClient {
       ? `?inviteCode=${encodeURIComponent(inviteCode)}`
       : "";
     return this.request<ApiHomebase[]>(`/homebases${query}`);
+  }
+  inviteStatus(inviteCode: string) {
+    return this.request<InviteStatus>("/homebases/invite-status", "POST", {
+      inviteCode,
+    });
   }
   saveHomebaseAvatar(homebaseId: string, appearance: AvatarAppearance) {
     return this.request<AvatarAppearance>(

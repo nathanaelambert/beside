@@ -21,6 +21,7 @@ export const schemas = {
   UpdateActivity: api.updateActivitySchema,
   UpdateMilestone: api.updateMilestoneSchema,
   JoinHomebase: api.joinHomebaseSchema,
+  InviteStatus: api.inviteStatusSchema,
   Homebase: api.homebaseSchema,
   HomebaseGarden: api.homebaseGardenSchema,
   PlantStarterOak: api.plantStarterOakSchema,

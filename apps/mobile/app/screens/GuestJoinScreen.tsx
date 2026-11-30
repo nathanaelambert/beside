@@ -34,7 +34,10 @@ function GuestJoinForm({ navigation, route }: Props) {
 
   function join() {
     return submit(guestJoinValidation(name, inviteCode), () =>
-      besideApi.joinAsGuest({ name: name.trim(), inviteCode: inviteCode.trim() }),
+      besideApi.joinAsGuest(
+        { name: name.trim(), inviteCode: inviteCode.trim() },
+        { activateSession: false },
+      ),
     )
   }
 
@@ -86,12 +89,14 @@ function GuestJoinForm({ navigation, route }: Props) {
         testID="guest-go-to-login"
         prompt="Already a member?"
         action="Log in"
+        disabled={busy}
         onPress={() => openAuthScreen("Login")}
       />
       <AuthSwitchLink
         testID="guest-go-to-register"
         prompt="Want your own account?"
         action="Create account"
+        disabled={busy}
         onPress={() => openAuthScreen("Register")}
       />
     </AuthLayout>
@@ -102,7 +107,7 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
   const inviteCode = route.params?.inviteCode
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState("")
-  const [needsAccount, setNeedsAccount] = useState(false)
+  const [inviteRequiringAccount, setInviteRequiringAccount] = useState<string>()
 
   useFocusEffect(
     useCallback(() => {
@@ -113,13 +118,14 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
       }
       let active = true
       setError("")
-      setNeedsAccount(false)
+      setInviteRequiringAccount(undefined)
       const open = async () => {
         if (isGuest) {
-          const [base] = await besideApi.homebases(inviteCode)
+          const invitation = await besideApi.inviteStatus(inviteCode)
           if (!active) return
-          if (base) navigation.popTo("HomeBase", { connectionId: base.id })
-          else setNeedsAccount(true)
+          if (invitation.status === "current")
+            navigation.popTo("HomeBase", { connectionId: invitation.homebaseId })
+          else setInviteRequiringAccount(inviteCode)
         } else {
           const result = await besideApi.joinHomebase(inviteCode)
           if (active) navigation.popTo("HomeBase", { connectionId: result.entityId })
@@ -162,8 +168,11 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
             onPress={goHome}
           />
         </>
-      ) : needsAccount && isGuest ? (
-        <AccountUpgradeSheet onCancel={goHome} onSaved={() => setNeedsAccount(false)} />
+      ) : inviteCode && inviteRequiringAccount === inviteCode && isGuest ? (
+        <AccountUpgradeSheet
+          onCancel={goHome}
+          onSaved={() => setInviteRequiringAccount(undefined)}
+        />
       ) : (
         <ActivityIndicator accessibilityLabel="Opening invitation" color={world.forest} />
       )}

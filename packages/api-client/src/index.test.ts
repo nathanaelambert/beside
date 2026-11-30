@@ -297,3 +297,57 @@ it("keeps the bearer token when upgrading the guest and saving island avatar art
     },
   ]);
 });
+
+it("defers activation and revokes an earlier session without changing the current bearer", async () => {
+  const session = { token: "older-guest" };
+  const calls: [string, string | null, unknown][] = [];
+  const client = new BesideClient(
+    "https://api.example.test",
+    async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      calls.push([
+        path,
+        new Headers(init?.headers).get("Authorization"),
+        init?.body && JSON.parse(String(init.body)),
+      ]);
+      if (path.endsWith("/logout")) return new Response(null, { status: 204 });
+      if (path.endsWith("/invite-status"))
+        return Response.json({ status: "other" });
+      return Response.json(session);
+    },
+  );
+  const inviteCode = "another-island-invitation";
+  client.setToken("newer-member");
+  await client.joinAsGuest(
+    { name: "Sage", inviteCode },
+    { activateSession: false },
+  );
+  await client.revokeSession(session.token);
+  assert.deepEqual(await client.inviteStatus(inviteCode), { status: "other" });
+  assert.deepEqual(calls, [
+    ["/api/v1/auth/guest", "Bearer newer-member", { name: "Sage", inviteCode }],
+    ["/api/v1/auth/logout", "Bearer older-guest", undefined],
+    ["/api/v1/homebases/invite-status", "Bearer newer-member", { inviteCode }],
+  ]);
+});
+
+it("propagates a lost upgrade response body after the successful HTTP headers", async () => {
+  const timeout = new DOMException(
+    "Timed out reading the response",
+    "AbortError",
+  );
+  const client = new BesideClient(
+    "https://api.example.test",
+    async () =>
+      new Response(
+        new ReadableStream({ start: (stream) => stream.error(timeout) }),
+      ),
+  );
+  await assert.rejects(
+    client.upgradeGuestAccount({
+      email: "sage@example.test",
+      password: "a-long-test-password",
+    }),
+    (error) => error === timeout,
+  );
+});

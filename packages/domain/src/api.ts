@@ -12,9 +12,12 @@ import {
 const id = z.string().min(1).max(200);
 const name = z.string().trim().min(1).max(200);
 const email = z
-  .email()
+  .string()
+  .trim()
+  .toLowerCase()
   .max(254)
-  .transform((value) => value.toLowerCase());
+  .pipe(z.email())
+  .meta({ format: "email", maxLength: 254 });
 const password = z.string().min(12).max(128);
 const inviteCode = z.string().trim().min(20).max(100);
 export const registerSchema = z.strictObject({
@@ -93,6 +96,10 @@ export const updateMilestoneSchema = z
 export const joinHomebaseSchema = z.strictObject({
   inviteCode,
 });
+export const inviteStatusSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("current"), homebaseId: id }),
+  z.strictObject({ status: z.literal("other") }),
+]);
 export const homebasesQuerySchema = z.strictObject({
   inviteCode: inviteCode.optional(),
 });
@@ -167,6 +174,7 @@ export type Session = z.infer<typeof sessionSchema>;
 export type AuthUser = z.infer<typeof authUserSchema>;
 export type MutationResult = z.infer<typeof mutationSchema>;
 export type ApiHomebase = z.infer<typeof homebaseSchema>;
+export type InviteStatus = z.infer<typeof inviteStatusSchema>;
 export type HomebaseGarden = z.infer<typeof homebaseGardenSchema>;
 export type PlantStarterOakInput = z.input<typeof plantStarterOakSchema>;
 export type PlaceRewardInput = z.input<typeof placeRewardSchema>;

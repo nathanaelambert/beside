@@ -1,6 +1,6 @@
 import type { EffectCallback } from "react"
-import type { AuthUser, Session } from "@beside/api-client"
-import { fireEvent, render, waitFor } from "@testing-library/react-native"
+import { ApiError, type AuthUser, type Session } from "@beside/api-client"
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 
 import { useAuth, type AuthContextType } from "@/context/AuthContext"
@@ -17,7 +17,7 @@ jest.mock("@/components/iso-world/IsoWorldCanvas", () => ({ IsoWorldCanvas: () =
 jest.mock("@/components/Screen", () => ({ Screen: jest.requireActual("react-native").View }))
 jest.mock("@/context/AuthContext", () => ({ useAuth: jest.fn() }))
 jest.mock("@/services/api/beside", () => ({
-  besideApi: { joinAsGuest: jest.fn(), joinHomebase: jest.fn(), homebases: jest.fn() },
+  besideApi: { joinAsGuest: jest.fn(), joinHomebase: jest.fn(), inviteStatus: jest.fn() },
 }))
 
 const inviteCode = "family-island-invitation-code"
@@ -27,7 +27,9 @@ const session: Session = { user: guest, token: "guest-token", expiresAt: "2030-0
 const completeSignIn = jest.fn()
 
 function signInAs(user: AuthUser | null) {
-  jest.mocked(useAuth).mockReturnValue({ user, completeSignIn } as unknown as AuthContextType)
+  jest
+    .mocked(useAuth)
+    .mockReturnValue({ user, completeSignIn, beginSignIn: () => 1 } as unknown as AuthContextType)
 }
 
 function open(code?: string) {
@@ -55,6 +57,7 @@ function open(code?: string) {
 beforeEach(() => {
   jest.clearAllMocks()
   signInAs(null)
+  completeSignIn.mockResolvedValue(true)
   jest.mocked(besideApi.joinAsGuest).mockResolvedValue(session)
 })
 
@@ -64,8 +67,11 @@ it("uses the invitation from the route and only asks for a display name", async 
   expect(screen.queryByTestId("avatar-randomize")).toBeNull()
   fireEvent.changeText(screen.getByTestId("guest-join-name"), " Sage ")
   fireEvent.press(screen.getByTestId("guest-join-submit"))
-  await waitFor(() => expect(completeSignIn).toHaveBeenCalledWith(session))
-  expect(besideApi.joinAsGuest).toHaveBeenCalledWith({ inviteCode, name: "Sage" })
+  await waitFor(() => expect(completeSignIn).toHaveBeenCalledWith(session, 1))
+  expect(besideApi.joinAsGuest).toHaveBeenCalledWith(
+    { inviteCode, name: "Sage" },
+    { activateSession: false },
+  )
   fireEvent.press(screen.getByTestId("guest-go-to-login"))
   expect(screen.navigation.push).toHaveBeenCalledWith("Login", { inviteCode })
   fireEvent.press(screen.getByTestId("guest-go-to-register"))
@@ -82,8 +88,11 @@ it("asks for an invitation code in the guest form opened from login", async () =
   expect(besideApi.joinAsGuest).not.toHaveBeenCalled()
   fireEvent.changeText(screen.getByTestId("guest-join-code"), ` ${inviteCode} `)
   fireEvent.press(screen.getByTestId("guest-join-submit"))
-  await waitFor(() => expect(completeSignIn).toHaveBeenCalledWith(session))
-  expect(besideApi.joinAsGuest).toHaveBeenCalledWith({ inviteCode, name: "Sage" })
+  await waitFor(() => expect(completeSignIn).toHaveBeenCalledWith(session, 1))
+  expect(besideApi.joinAsGuest).toHaveBeenCalledWith(
+    { inviteCode, name: "Sage" },
+    { activateSession: false },
+  )
 })
 
 it("joins and focuses the island for a signed-in member, including an existing membership", async () => {
@@ -99,14 +108,12 @@ it("joins and focuses the island for a signed-in member, including an existing m
 
 it("focuses the guest's existing island when following the same invitation", async () => {
   signInAs(guest)
-  jest
-    .mocked(besideApi.homebases)
-    .mockResolvedValue([{ id: "family", name: "Family", inviteCode: null, memberIds: [guest.id] }])
+  jest.mocked(besideApi.inviteStatus).mockResolvedValue({ status: "current", homebaseId: "family" })
   const screen = open(inviteCode)
   await waitFor(() =>
     expect(screen.navigation.popTo).toHaveBeenCalledWith("HomeBase", { connectionId: "family" }),
   )
-  expect(besideApi.homebases).toHaveBeenCalledWith(inviteCode)
+  expect(besideApi.inviteStatus).toHaveBeenCalledWith(inviteCode)
   expect(besideApi.joinHomebase).not.toHaveBeenCalled()
 })
 
@@ -116,7 +123,7 @@ it("prompts a guest who opens a different invitation and joins it after saving",
     user: guest,
     upgradeGuestAccount,
   } as unknown as AuthContextType)
-  jest.mocked(besideApi.homebases).mockResolvedValue([])
+  jest.mocked(besideApi.inviteStatus).mockResolvedValue({ status: "other" })
   jest.mocked(besideApi.joinHomebase).mockResolvedValue({ entityId: "family", duplicate: false })
   const screen = open(inviteCode)
   expect(await screen.findByText("Save your account")).toBeTruthy()
@@ -131,4 +138,37 @@ it("prompts a guest who opens a different invitation and joins it after saving",
     expect(screen.navigation.popTo).toHaveBeenCalledWith("HomeBase", { connectionId: "family" }),
   )
   expect(besideApi.joinHomebase).toHaveBeenCalledWith(inviteCode)
+})
+
+it("shows an unknown invitation error without prompting a guest to save", async () => {
+  signInAs(guest)
+  jest
+    .mocked(besideApi.inviteStatus)
+    .mockRejectedValue(new ApiError(404, "Invitation code was not found."))
+  const screen = open(inviteCode)
+  expect(await screen.findByTestId("invite-open-error")).toHaveTextContent(
+    "Invitation code was not found.",
+  )
+  expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
+  expect(besideApi.joinHomebase).not.toHaveBeenCalled()
+  expect(screen.navigation.popTo).not.toHaveBeenCalled()
+})
+
+it("locks both auth switches while guest sign-in is pending", async () => {
+  let finish!: (session: Session) => void
+  jest.mocked(besideApi.joinAsGuest).mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve
+    }),
+  )
+  const screen = open(inviteCode)
+  fireEvent.changeText(screen.getByTestId("guest-join-name"), "Sage")
+  fireEvent.press(screen.getByTestId("guest-join-submit"))
+  for (const id of ["guest-go-to-login", "guest-go-to-register"]) {
+    expect(screen.getByTestId(id)).toBeDisabled()
+    fireEvent.press(screen.getByTestId(id))
+  }
+  expect(screen.navigation.push).not.toHaveBeenCalled()
+  await act(async () => finish(session))
+  await waitFor(() => expect(screen.getByTestId("guest-go-to-login")).not.toBeDisabled())
 })

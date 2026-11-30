@@ -22,7 +22,7 @@ export function LoginScreen({ navigation, route }: AppStackScreenProps<"Login">)
 
   async function login() {
     const signedIn = await submit(loginValidation(email, password), () =>
-      besideApi.login({ email: email.trim(), password }),
+      besideApi.login({ email: email.trim(), password }, { activateSession: false }),
     )
     if (signedIn) setPassword("")
   }
@@ -68,12 +68,14 @@ export function LoginScreen({ navigation, route }: AppStackScreenProps<"Login">)
         testID="go-to-register"
         prompt="New to Beside?"
         action="Create an account"
+        disabled={busy}
         onPress={() => navigation.navigate("Register", route?.params)}
       />
       <AuthSwitchLink
         testID="go-to-guest-join"
         prompt="Have an invitation?"
         action="Join as a guest"
+        disabled={busy}
         onPress={() => navigation.navigate("GuestJoin", route?.params)}
       />
     </AuthLayout>

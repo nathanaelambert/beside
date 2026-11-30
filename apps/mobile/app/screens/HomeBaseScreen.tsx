@@ -638,8 +638,15 @@ function HomeIslandScreen({
               resetCamera={cameraReset}
               selectedKey={editing ? undefined : selected ? `avatar-${selected.key}` : selectedKey}
               editAvatarAction={
-                selectedOwnAvatar && selected && !busy && !editing
-                  ? { memberId: selected.key, onPress: editAvatar }
+                myMembership && !busy && !editing
+                  ? {
+                      memberId: myMembership.userId,
+                      onToggle: () =>
+                        setSelectedKey((key) =>
+                          key === myMembership.userId ? undefined : myMembership.userId,
+                        ),
+                      onPress: editAvatar,
+                    }
                   : undefined
               }
               guideTiles={editing ? guideTiles : undefined}

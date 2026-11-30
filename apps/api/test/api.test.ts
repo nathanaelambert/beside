@@ -62,6 +62,11 @@ describe("public API contract without a database", () => {
     assert.ok(upgrade.responses[200]);
     assert.ok(upgrade.responses[409]);
     assert.ok(upgrade.responses[429]);
+    const inviteStatus = body.paths["/api/v1/homebases/invite-status"].post;
+    assert.ok(inviteStatus.security);
+    assert.ok(inviteStatus.responses[200]);
+    assert.ok(inviteStatus.responses[404]);
+    assert.ok(inviteStatus.responses[429]);
     assert.equal(
       body.components.schemas.UpgradeGuestAccount.properties.password.minLength,
       12,
@@ -313,7 +318,7 @@ describe(
       assert.ok(alice.user.email);
       const { body } = await request(app.getHttpServer())
         .post("/api/v1/auth/login")
-        .send({ email: alice.user.email.toUpperCase(), password })
+        .send({ email: ` \t${alice.user.email.toUpperCase()}\n `, password })
         .expect(200);
       assert.equal(body.user.id, alice.user.id);
       await request(app.getHttpServer())

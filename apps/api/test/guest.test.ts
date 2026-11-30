@@ -44,17 +44,20 @@ describe(
       name: string,
       inviteCode?: string,
     ): Promise<Session> {
-      return (
+      const email = `${crypto.randomUUID()}@example.test`;
+      const session: Session = (
         await http()
           .post("/api/v1/auth/register")
           .send({
             name,
-            email: `${crypto.randomUUID()}@example.test`,
+            email: ` \t${email.toUpperCase()}\n `,
             password,
             inviteCode,
           })
           .expect(201)
       ).body;
+      assert.equal(session.user.email, email);
+      return session;
     }
 
     async function join(name: string): Promise<Session> {
@@ -514,7 +517,7 @@ describe(
         .expect(200, guest.user);
 
       const input = {
-        email: email.toUpperCase(),
+        email: ` \t${email.toUpperCase()}\n `,
         password,
         name: " Willow Park ",
       };
@@ -583,24 +586,44 @@ describe(
       assert.notEqual(login.token, guest.token);
     });
 
-    it("rate-limits guest joins and upgrades independently of password sign-in", async () => {
+    it("resolves current, other and invalid invite codes without exposing another island", async () => {
+      const visitor = await join("Sage");
+      const path = "/api/v1/homebases/invite-status";
+      const check = (inviteCode: string | null) =>
+        http().post(path).set(bearer(visitor)).send({ inviteCode });
+      assert.ok(base.inviteCode && other.inviteCode);
+      await check(` ${base.inviteCode} `).expect(200, {
+        status: "current",
+        homebaseId: base.id,
+      });
+      await check(other.inviteCode).expect(200, { status: "other" });
+      await check("invalid-invite-code-".repeat(2)).expect(404);
+      await check("bad").expect(400);
+      await http().post(path).send({ inviteCode: base.inviteCode }).expect(401);
+    });
+
+    it("rate-limits guest joins, upgrades and invite checks independently of password sign-in", async () => {
       const guest = await join("River");
       const server = app.getHttpAdapter().getInstance();
       const trustProxy = server.get("trust proxy");
       server.set("trust proxy", 1);
       try {
         const ip = `2001:db8:${crypto.randomUUID().slice(0, 4)}:${crypto.randomUUID().slice(0, 4)}::1`;
-        for (const action of ["guest", "upgrade"]) {
+        for (const path of [
+          "auth/guest",
+          "auth/upgrade",
+          "homebases/invite-status",
+        ]) {
           for (let i = 0; i < 30; i++) {
             await http()
-              .post(`/api/v1/auth/${action}`)
+              .post(`/api/v1/${path}`)
               .set(bearer(guest))
               .set("X-Forwarded-For", ip)
               .send({})
               .expect(400);
           }
           await http()
-            .post(`/api/v1/auth/${action}`)
+            .post(`/api/v1/${path}`)
             .set(bearer(guest))
             .set("X-Forwarded-For", ip)
             .send({})
@@ -609,7 +632,7 @@ describe(
         await http()
           .post("/api/v1/auth/login")
           .set("X-Forwarded-For", ip)
-          .send({ email: host.user.email, password })
+          .send({ email: ` ${host.user.email?.toUpperCase()} `, password })
           .expect(200);
       } finally {
         server.set("trust proxy", trustProxy);

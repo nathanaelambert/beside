@@ -5,7 +5,7 @@ import { useAuthForm } from "./useAuthForm"
 
 const mockCompleteSignIn = jest.fn()
 jest.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({ completeSignIn: mockCompleteSignIn }),
+  useAuth: () => ({ completeSignIn: mockCompleteSignIn, beginSignIn: () => 1 }),
 }))
 
 const session: Session = {
@@ -22,7 +22,7 @@ const session: Session = {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockCompleteSignIn.mockResolvedValue(undefined)
+  mockCompleteSignIn.mockResolvedValue(true)
 })
 
 it("sends one request when submitted twice in the same tick", async () => {
@@ -35,7 +35,7 @@ it("sends one request when submitted twice in the same tick", async () => {
 
   expect(request).toHaveBeenCalledTimes(1)
   expect(mockCompleteSignIn).toHaveBeenCalledTimes(1)
-  expect(mockCompleteSignIn).toHaveBeenCalledWith(session)
+  expect(mockCompleteSignIn).toHaveBeenCalledWith(session, 1)
 })
 
 it("shows validation errors without calling the API", async () => {
@@ -67,5 +67,5 @@ it("shows the API's message and allows a retry after a failure", async () => {
     await result.current.submit("", request)
   })
   expect(request).toHaveBeenCalledTimes(2)
-  expect(mockCompleteSignIn).toHaveBeenCalledWith(session)
+  expect(mockCompleteSignIn).toHaveBeenCalledWith(session, 1)
 })

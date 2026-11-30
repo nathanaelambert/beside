@@ -84,7 +84,7 @@ export class AuthService {
   ) {}
   async throttle(
     ip: string,
-    purpose: "credentials" | "guest" | "upgrade" = "credentials",
+    purpose: "credentials" | "guest" | "upgrade" | "invite" = "credentials",
   ) {
     const key = tokenHash(
       purpose === "credentials" ? `auth:${ip}` : `auth:${purpose}:${ip}`,
@@ -97,7 +97,9 @@ export class AuthService {
     );
     if (result.rows[0].count > 30)
       throw new HttpException(
-        "Too many sign-in attempts. Try again in 15 minutes.",
+        purpose === "invite"
+          ? "Too many invitation checks. Try again in 15 minutes."
+          : "Too many sign-in attempts. Try again in 15 minutes.",
         429,
       );
   }

@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet } from "react-native"
+import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react"
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, type View } from "react-native"
 import type { PixelArt } from "@beside/rewards"
 import Animated, {
   useAnimatedStyle,
@@ -10,7 +11,7 @@ import { PixelArtSprite } from "@/components/BesideMark"
 import { Text } from "@/components/Text"
 import { world, worldShape } from "@/theme/world"
 
-const width = 132
+const width = 164
 const height = worldShape.control
 const margin = 8
 const gap = 9
@@ -76,30 +77,26 @@ export function avatarEditPopupPlacement(
   return { visible, left, y, above, arrowLeft }
 }
 
+type Anchor = { x: number; top: number; bottom: number }
+type Viewport = { width: number; height: number }
+
 export function AvatarEditPopup({
   viewport,
   anchor,
-  camera,
-  ratio,
+  editButton,
   onPress,
+  onDismiss,
 }: {
-  viewport: { width: number; height: number }
-  anchor: { x: number; top: number; bottom: number }
-  camera: SharedValue<{ x: number; y: number; zoom: number }>
-  ratio: number
+  viewport: Viewport
+  anchor: SharedValue<Anchor>
+  editButton: Ref<View>
   onPress: () => void
+  onDismiss: () => void
 }) {
+  const [focused, setFocused] = useState<"edit" | "dismiss">()
   const position = useDerivedValue(() => {
-    const { x, y, zoom } = camera.value
-    const originX = Math.round(x * ratio) / ratio
-    const originY = Math.round(y * ratio) / ratio
-    return avatarEditPopupPlacement(
-      originX + anchor.x * zoom,
-      originY + anchor.top * zoom,
-      originY + anchor.bottom * zoom,
-      viewport.width,
-      viewport.height,
-    )
+    const { x, top, bottom } = anchor.value
+    return avatarEditPopupPlacement(x, top, bottom, viewport.width, viewport.height)
   })
   const cardStyle = useAnimatedStyle(() => ({
     display: position.value.visible ? "flex" : "none",
@@ -111,26 +108,160 @@ export function AvatarEditPopup({
     top: position.value.above ? height - 2 : 2 - tailHeight,
     transform: [{ scaleY: position.value.above ? 1 : -1 }],
   }))
+  const webKeyboard = Platform.OS === "web" && {
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        onDismiss()
+      }
+    },
+  }
   return (
     <Animated.View
+      {...webKeyboard}
       pointerEvents="box-none"
       testID="avatar-edit-popup"
       style={[styles.root, cardStyle]}
     >
       <Pressable
+        ref={editButton}
+        accessible
+        focusable
         accessibilityRole="button"
         accessibilityLabel="Edit avatar"
         testID="homebase-edit-avatar"
         onPress={onPress}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+        onAccessibilityEscape={onDismiss}
+        onFocus={() => setFocused("edit")}
+        onBlur={() => setFocused(undefined)}
+        style={({ pressed }) => [styles.button, (pressed || focused === "edit") && styles.pressed]}
       >
         <PixelArtSprite art={pencil} scale={2} />
         <Text text="Edit avatar" weight="semiBold" style={styles.label} />
+      </Pressable>
+      <Pressable
+        accessible
+        focusable
+        accessibilityRole="button"
+        accessibilityLabel="Close avatar options"
+        onPress={onDismiss}
+        onAccessibilityEscape={onDismiss}
+        onFocus={() => setFocused("dismiss")}
+        onBlur={() => setFocused(undefined)}
+        style={({ pressed }) => [
+          styles.button,
+          styles.dismiss,
+          (pressed || focused === "dismiss") && styles.pressed,
+        ]}
+      >
+        <Text text="×" style={styles.label} />
       </Pressable>
       <Animated.View pointerEvents="none" style={[styles.tail, tailStyle]}>
         <PixelArtSprite art={tail} scale={1} />
       </Animated.View>
     </Animated.View>
+  )
+}
+
+function focusControl(control: View | null) {
+  if (!control) return
+  control.focus()
+  if (Platform.OS !== "web") AccessibilityInfo.sendAccessibilityEvent(control, "focus")
+}
+
+export function AvatarEditControl({
+  viewport,
+  anchor,
+  camera,
+  ratio,
+  expanded,
+  onToggle,
+  onEdit,
+}: {
+  viewport: Viewport
+  anchor: Anchor
+  camera: SharedValue<{ x: number; y: number; zoom: number }>
+  ratio: number
+  expanded: boolean
+  onToggle: () => void
+  onEdit: () => void
+}) {
+  const trigger = useRef<View>(null)
+  const editButton = useRef<View>(null)
+  const wasExpanded = useRef(false)
+  const navigating = useRef(false)
+  const [focused, setFocused] = useState(false)
+
+  useEffect(() => {
+    const returnFocus = wasExpanded.current && !expanded && !navigating.current
+    wasExpanded.current = expanded
+    if (!expanded) navigating.current = false
+    if (expanded || returnFocus) {
+      const frame = requestAnimationFrame(() => {
+        focusControl(expanded ? editButton.current : trigger.current)
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+    return undefined
+  }, [expanded])
+
+  const screenAnchor = useDerivedValue(() => {
+    const { x, y, zoom } = camera.value
+    const originX = Math.round(x * ratio) / ratio
+    const originY = Math.round(y * ratio) / ratio
+    return {
+      x: originX + anchor.x * zoom,
+      top: originY + anchor.top * zoom,
+      bottom: originY + anchor.bottom * zoom,
+    }
+  })
+  const triggerPosition = useAnimatedStyle(() => {
+    const { x, top, bottom } = screenAnchor.value
+    const targetWidth = Math.min(44, viewport.width)
+    const targetHeight = Math.min(Math.max(44, bottom - top), viewport.height)
+    return {
+      display:
+        x >= 0 && x <= viewport.width && bottom >= 0 && top <= viewport.height ? "flex" : "none",
+      left: Math.max(0, Math.min(viewport.width - targetWidth, x - targetWidth / 2)),
+      top: Math.max(0, Math.min(viewport.height - targetHeight, (top + bottom - targetHeight) / 2)),
+      width: targetWidth,
+      height: targetHeight,
+    }
+  })
+
+  return (
+    <>
+      {/* Pointer gestures still go to the canvas. This control handles keyboard and assistive activation. */}
+      <Animated.View pointerEvents="none" style={[styles.trigger, triggerPosition]}>
+        <Pressable
+          ref={trigger}
+          accessible
+          focusable
+          accessibilityRole="button"
+          accessibilityLabel="Your avatar"
+          accessibilityHint="Shows avatar editing options"
+          accessibilityState={{ expanded }}
+          onPress={onToggle}
+          onAccessibilityTap={onToggle}
+          onAccessibilityEscape={expanded ? onToggle : undefined}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={[styles.triggerButton, focused && styles.triggerFocused]}
+        />
+      </Animated.View>
+      {expanded && (
+        <AvatarEditPopup
+          viewport={viewport}
+          anchor={screenAnchor}
+          editButton={editButton}
+          onPress={() => {
+            navigating.current = true
+            onEdit()
+          }}
+          onDismiss={onToggle}
+        />
+      )}
+    </>
   )
 }
 
@@ -145,8 +276,12 @@ const styles = StyleSheet.create({
     gap: 8,
     justifyContent: "center",
   },
+  dismiss: { flex: 0, width: 44 },
   label: { color: world.ink, fontSize: 14, lineHeight: 20 },
   pressed: { backgroundColor: world.meadow },
-  root: { height, position: "absolute", width, zIndex: 3 },
+  root: { flexDirection: "row", height, position: "absolute", width, zIndex: 3 },
   tail: { position: "absolute" },
+  trigger: { position: "absolute", zIndex: 2 },
+  triggerButton: { flex: 1 },
+  triggerFocused: { borderColor: world.outline, borderRadius: worldShape.radius, borderWidth: 2 },
 })

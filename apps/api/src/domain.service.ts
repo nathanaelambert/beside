@@ -12,7 +12,11 @@ import { stateForUser } from "@beside/domain/view";
 import type { Command } from "@beside/domain/types";
 import { DatabaseService } from "./db/database.service.ts";
 import { loadDatabase, persistChanges } from "./db/storage.ts";
-import { createHomebase, joinHomebase } from "./homebases.ts";
+import {
+  createHomebase,
+  homebaseInviteStatus,
+  joinHomebase,
+} from "./homebases.ts";
 import { recordRewardProposals } from "./rewards.service.ts";
 import { rewardBuildReadyAt } from "./reward-construction.ts";
 
@@ -110,6 +114,11 @@ export class DomainService {
       );
       return result.rows;
     });
+  }
+  inviteStatus(userId: string, inviteCode: string) {
+    return this.database.transaction(false, (client) =>
+      homebaseInviteStatus(client, userId, inviteCode),
+    );
   }
   saveAvatar(userId: string, homebaseId: string, appearance: AvatarAppearance) {
     return this.database.transaction(true, async (client) => {

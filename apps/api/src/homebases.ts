@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NotFoundException } from "@nestjs/common";
 import type { PoolClient } from "pg";
+import type { InviteStatus } from "@beside/domain/api";
 import type { AvatarAppearance } from "@beside/domain/avatar";
 import { execute, id } from "@beside/domain/model";
 import { loadDatabase, persistChanges } from "./db/storage.ts";
@@ -40,15 +41,12 @@ export async function joinHomebase(
     enrollInActivities?: boolean;
   } = {},
 ) {
-  const invite = await client.query(
-    "SELECT homebase_id FROM homebase_invite WHERE code = $1",
-    [inviteCode],
+  const { homebase_id: homebaseId, joined } = await resolveInvitation(
+    client,
+    userId,
+    inviteCode,
   );
-  if (!invite.rows[0])
-    throw new NotFoundException(
-      "Invitation code was not found. Check the code and try again.",
-    );
-  const homebaseId = invite.rows[0].homebase_id as string;
+  if (joined) return { entityId: homebaseId, duplicate: true };
   const membership = await client.query(
     `INSERT INTO homebase_member(id, connection_id, user_id, avatar_appearance)
      VALUES ($1, $2, $3, $4) ON CONFLICT (connection_id, user_id) DO NOTHING`,
@@ -58,6 +56,37 @@ export async function joinHomebase(
   if (enrollInActivities)
     await enrollHomebaseMemberInActivities(client, userId, homebaseId);
   return { entityId: homebaseId, duplicate: false };
+}
+
+async function resolveInvitation(
+  client: PoolClient,
+  userId: string,
+  inviteCode: string,
+) {
+  const {
+    rows: [invite],
+  } = await client.query<{ homebase_id: string; joined: boolean }>(
+    `SELECT i.homebase_id, EXISTS (
+       SELECT 1 FROM homebase_member m WHERE m.connection_id = i.homebase_id AND m.user_id = $2
+     ) AS joined FROM homebase_invite i WHERE i.code = $1`,
+    [inviteCode, userId],
+  );
+  if (!invite)
+    throw new NotFoundException(
+      "Invitation code was not found. Check the code and try again.",
+    );
+  return invite;
+}
+
+export async function homebaseInviteStatus(
+  client: PoolClient,
+  userId: string,
+  inviteCode: string,
+): Promise<InviteStatus> {
+  const invite = await resolveInvitation(client, userId, inviteCode);
+  return invite.joined
+    ? { status: "current", homebaseId: invite.homebase_id }
+    : { status: "other" };
 }
 
 /** Run inside the caller's locked transaction after membership or credentials are saved. */

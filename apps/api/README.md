@@ -59,6 +59,12 @@ invited island, active members and their avatars, and earned rewards. Guest
 reads leave expired milestone settlement to account reads or scheduled jobs.
 Guest Home Base listings return `inviteCode: null`. Pass a known code as
 `GET /homebases?inviteCode=…` to check whether it matches an existing membership.
+To resolve a link before asking a guest to upgrade, send `{ inviteCode }`
+to `POST /api/v1/homebases/invite-status` with their bearer token. It returns
+`{ status: "current", homebaseId }` for an existing membership,
+`{ status: "other" }` for a valid invitation to another island, or `404`
+for an unknown code. Invitation checks have a separate 30-per-IP limit
+per 15 minutes and return `429` when it is reached.
 
 A guest sees the island without joining activities or receiving domain event
 deliveries. Upgrading retains the same user ID, token, memberships, and avatars.

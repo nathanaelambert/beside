@@ -157,9 +157,14 @@ it("opens the editor only from the caller's avatar, including as a guest", async
   expect(screen.navigation.navigate).not.toHaveBeenCalled()
   expect(screen.queryByText("My avatar")).toBeNull()
   act(() => canvasProps().onTap!({ x: 0, y: 0, hit: { type: "avatar", id: "bob" } }))
-  expect(canvasProps().editAvatarAction).toBeUndefined()
+  expect(canvasProps().selectedKey).toBe("avatar-bob")
+  expect(canvasProps().editAvatarAction?.memberId).toBe("alice")
   act(() => canvasProps().onTap!({ x: 0, y: 0, hit: { type: "avatar", id: "alice" } }))
   expect(canvasProps().editAvatarAction?.memberId).toBe("alice")
+  act(() => canvasProps().editAvatarAction?.onToggle())
+  expect(canvasProps().selectedKey).toBeUndefined()
+  act(() => canvasProps().editAvatarAction?.onToggle())
+  expect(canvasProps().selectedKey).toBe("avatar-alice")
   act(() => canvasProps().editAvatarAction?.onPress())
   expect(screen.navigation.navigate).toHaveBeenCalledWith("AvatarEditor", {
     connectionId: base.id,

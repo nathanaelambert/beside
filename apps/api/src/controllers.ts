@@ -154,6 +154,7 @@ export class AuthController {
 export class DomainController {
   constructor(
     @Inject(DomainService) private readonly domain: DomainService,
+    @Inject(AuthService) private readonly auth: AuthService,
     @Inject(GardenService) private readonly garden: GardenService,
     @Inject(RewardsService) private readonly rewardPlans: RewardsService,
   ) {}
@@ -181,6 +182,29 @@ export class DomainController {
     return this.domain.homebases(
       request.actor.id,
       input.homebasesQuerySchema.parse(query).inviteCode,
+    );
+  }
+  @Post("homebases/invite-status")
+  @HttpCode(200)
+  @GuestAccess()
+  @ApiOperation({
+    summary: "Check an invitation without disclosing another island's details",
+  })
+  @ApiBody({ schema: ref("JoinHomebase") })
+  @ApiOkResponse({ schema: ref("InviteStatus") })
+  @ApiNotFoundResponse({
+    description: "Invite code not found",
+    schema: ref("Error"),
+  })
+  @ApiTooManyRequestsResponse({ schema: ref("Error") })
+  async inviteStatus(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    await this.auth.throttle(request.ip ?? "unknown", "invite");
+    return this.domain.inviteStatus(
+      request.actor.id,
+      input.joinHomebaseSchema.parse(body).inviteCode,
     );
   }
   @Put("homebases/:homebaseId/avatar")

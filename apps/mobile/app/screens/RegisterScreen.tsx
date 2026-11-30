@@ -27,12 +27,15 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
   function register() {
     const invite = inviteCode.trim()
     return submit(registerValidation(name, email, password), () =>
-      besideApi.register({
-        name: name.trim(),
-        email: email.trim(),
-        password,
-        ...(invite ? { inviteCode: invite } : {}),
-      }),
+      besideApi.register(
+        {
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          ...(invite ? { inviteCode: invite } : {}),
+        },
+        { activateSession: false },
+      ),
     )
   }
 
@@ -105,6 +108,7 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
         testID="go-to-login"
         prompt="Already have an account?"
         action="Log in"
+        disabled={busy}
         onPress={() => navigation.goBack()}
       />
     </AuthLayout>
