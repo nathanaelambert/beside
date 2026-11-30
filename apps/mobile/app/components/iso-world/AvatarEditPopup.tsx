@@ -48,7 +48,22 @@ const pencil: PixelArt = {
   ],
 }
 
-/** Keep the arrow on the avatar when the card is forced away from a viewport edge. */
+const footsteps: PixelArt = {
+  format: "pixel-art",
+  palette: { o: world.outline, g: world.leaf },
+  pixels: [
+    "....ooo.",
+    "...oggo.",
+    "...oggo.",
+    "oo..oo..",
+    "ogo.....",
+    "ogoo....",
+    ".ogo....",
+    "..oo....",
+  ],
+}
+
+/** Keep the arrow on its target when the card is forced away from a viewport edge. */
 export function avatarEditPopupPlacement(
   x: number,
   top: number,
@@ -79,21 +94,39 @@ export function avatarEditPopupPlacement(
 
 type Anchor = { x: number; top: number; bottom: number }
 type Viewport = { width: number; height: number }
+type Camera = SharedValue<{ x: number; y: number; zoom: number }>
 
-export function AvatarEditPopup({
+function useScreenAnchor(anchor: Anchor, camera: Camera, ratio: number) {
+  return useDerivedValue(() => {
+    const { x, y, zoom } = camera.value
+    const originX = Math.round(x * ratio) / ratio
+    const originY = Math.round(y * ratio) / ratio
+    return {
+      x: originX + anchor.x * zoom,
+      top: originY + anchor.top * zoom,
+      bottom: originY + anchor.bottom * zoom,
+    }
+  })
+}
+
+function IslandActionPopup({
   viewport,
   anchor,
-  editButton,
+  buttonRef,
+  action,
   onPress,
   onDismiss,
 }: {
   viewport: Viewport
   anchor: SharedValue<Anchor>
-  editButton: Ref<View>
+  buttonRef?: Ref<View>
+  action: "edit" | "walk"
   onPress: () => void
   onDismiss: () => void
 }) {
-  const [focused, setFocused] = useState<"edit" | "dismiss">()
+  const [focused, setFocused] = useState<"action" | "dismiss">()
+  const moving = action === "walk"
+  const label = moving ? "Move here" : "Edit avatar"
   const position = useDerivedValue(() => {
     const { x, top, bottom } = anchor.value
     return avatarEditPopupPlacement(x, top, bottom, viewport.width, viewport.height)
@@ -120,30 +153,33 @@ export function AvatarEditPopup({
     <Animated.View
       {...webKeyboard}
       pointerEvents="box-none"
-      testID="avatar-edit-popup"
+      testID={moving ? "lawn-walk-popup" : "avatar-edit-popup"}
       style={[styles.root, cardStyle]}
     >
       <Pressable
-        ref={editButton}
+        ref={buttonRef}
         accessible
         focusable
         accessibilityRole="button"
-        accessibilityLabel="Edit avatar"
-        testID="homebase-edit-avatar"
+        accessibilityLabel={label}
+        testID={moving ? "homebase-walk-here" : "homebase-edit-avatar"}
         onPress={onPress}
         onAccessibilityEscape={onDismiss}
-        onFocus={() => setFocused("edit")}
+        onFocus={() => setFocused("action")}
         onBlur={() => setFocused(undefined)}
-        style={({ pressed }) => [styles.button, (pressed || focused === "edit") && styles.pressed]}
+        style={({ pressed }) => [
+          styles.button,
+          (pressed || focused === "action") && styles.pressed,
+        ]}
       >
-        <PixelArtSprite art={pencil} scale={2} />
-        <Text text="Edit avatar" weight="semiBold" style={styles.label} />
+        <PixelArtSprite art={moving ? footsteps : pencil} scale={2} />
+        <Text text={label} weight="semiBold" style={styles.label} />
       </Pressable>
       <Pressable
         accessible
         focusable
         accessibilityRole="button"
-        accessibilityLabel="Close avatar options"
+        accessibilityLabel={moving ? "Cancel move" : "Close avatar options"}
         onPress={onDismiss}
         onAccessibilityEscape={onDismiss}
         onFocus={() => setFocused("dismiss")}
@@ -160,6 +196,33 @@ export function AvatarEditPopup({
         <PixelArtSprite art={tail} scale={1} />
       </Animated.View>
     </Animated.View>
+  )
+}
+
+export function LawnWalkPopup({
+  viewport,
+  anchor,
+  camera,
+  ratio,
+  onPress,
+  onDismiss,
+}: {
+  viewport: Viewport
+  anchor: Anchor
+  camera: Camera
+  ratio: number
+  onPress: () => void
+  onDismiss: () => void
+}) {
+  const screenAnchor = useScreenAnchor(anchor, camera, ratio)
+  return (
+    <IslandActionPopup
+      viewport={viewport}
+      anchor={screenAnchor}
+      action="walk"
+      onPress={onPress}
+      onDismiss={onDismiss}
+    />
   )
 }
 
@@ -180,7 +243,7 @@ export function AvatarEditControl({
 }: {
   viewport: Viewport
   anchor: Anchor
-  camera: SharedValue<{ x: number; y: number; zoom: number }>
+  camera: Camera
   ratio: number
   expanded: boolean
   onToggle: () => void
@@ -205,16 +268,7 @@ export function AvatarEditControl({
     return undefined
   }, [expanded])
 
-  const screenAnchor = useDerivedValue(() => {
-    const { x, y, zoom } = camera.value
-    const originX = Math.round(x * ratio) / ratio
-    const originY = Math.round(y * ratio) / ratio
-    return {
-      x: originX + anchor.x * zoom,
-      top: originY + anchor.top * zoom,
-      bottom: originY + anchor.bottom * zoom,
-    }
-  })
+  const screenAnchor = useScreenAnchor(anchor, camera, ratio)
   const triggerPosition = useAnimatedStyle(() => {
     const { x, top, bottom } = screenAnchor.value
     const targetWidth = Math.min(44, viewport.width)
@@ -232,7 +286,11 @@ export function AvatarEditControl({
   return (
     <>
       {/* Pointer gestures still go to the canvas. This control handles keyboard and assistive activation. */}
-      <Animated.View pointerEvents="none" style={[styles.trigger, triggerPosition]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.trigger, triggerPosition]}
+        testID="avatar-edit-trigger"
+      >
         <Pressable
           ref={trigger}
           accessible
@@ -250,10 +308,11 @@ export function AvatarEditControl({
         />
       </Animated.View>
       {expanded && (
-        <AvatarEditPopup
+        <IslandActionPopup
           viewport={viewport}
           anchor={screenAnchor}
-          editButton={editButton}
+          buttonRef={editButton}
+          action="edit"
           onPress={() => {
             navigating.current = true
             onEdit()

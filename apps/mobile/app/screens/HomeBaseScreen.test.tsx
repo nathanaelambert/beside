@@ -1,15 +1,17 @@
 import type { EffectCallback } from "react"
-import { AppState, type AppStateStatus } from "react-native"
+import { AppState, StyleSheet, View, type AppStateStatus } from "react-native"
 import { ApiError, type ApiHomebase, type ApiState, type HomebaseGarden } from "@beside/api-client"
 import { checkMeadowPlacement } from "@beside/api-client/garden"
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { useReducedMotion } from "react-native-reanimated"
 import { SafeAreaProvider } from "react-native-safe-area-context"
+import "react-native-gesture-handler/jestSetup"
 
 import { flowerFamilyArt } from "@/components/iso-world/flowerFamilyArt"
 import { plantableTiles, tileCentre } from "@/components/iso-world/homeWorld"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { isoToScreen } from "@/components/iso-world/projection"
+import { hitTest } from "@/components/iso-world/scene"
 import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
 import { useAuth, type AuthContextType } from "@/context/AuthContext"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
@@ -25,17 +27,29 @@ jest.mock("@react-navigation/native", () => ({
 }))
 jest.mock("react-native-reanimated", () => ({
   __esModule: true,
-  default: { View: jest.requireActual("react-native").View },
+  default: {
+    View: jest.requireActual("react-native").View,
+    createAnimatedComponent: (component: unknown) => component,
+  },
+  useEvent: jest.fn(),
   useReducedMotion: jest.fn(() => true),
-  useSharedValue: (value: number) => ({ value }),
+  useSharedValue: (value: unknown) => require("react").useState(() => ({ value }))[0],
+  useDerivedValue: (read: () => unknown) => ({
+    get value() {
+      return read()
+    },
+  }),
   useAnimatedStyle: (build: () => unknown) => build(),
   withTiming: (value: number) => value,
 }))
+jest.mock("@shopify/react-native-skia", () => ({
+  Canvas: jest.requireActual("react-native").View,
+  Group: () => null,
+  useImage: () => null,
+}))
+jest.mock("@/components/iso-world/skia", () => ({ bitmapImage: () => null }))
 jest.mock("@/components/iso-world/IsoWorldCanvas", () => ({
-  IsoWorldCanvas: jest.fn(({ accessibilityLabel }: { accessibilityLabel: string }) => {
-    const { View } = jest.requireActual("react-native")
-    return <View testID="world-canvas" accessibilityLabel={accessibilityLabel} />
-  }),
+  IsoWorldCanvas: jest.fn(),
 }))
 jest.mock("@/components/BesideMark", () => ({ PixelArtSprite: () => null }))
 jest.mock("@/components/RewardSprite", () => ({ RewardSprite: () => null }))
@@ -90,6 +104,11 @@ const roster = "Our garden, an island garden. 2 members: Alice Green, Bob Brown.
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest
+    .mocked(IsoWorldCanvas)
+    .mockImplementation(({ accessibilityLabel }) => (
+      <View testID="world-canvas" accessibilityLabel={accessibilityLabel} />
+    ))
   jest.mocked(useAuth).mockReturnValue({
     user: {
       id: "alice",
@@ -146,6 +165,167 @@ function openScreen(width = 390, linked?: { rewardId: string; place?: boolean })
 }
 
 const canvasProps = () => jest.mocked(IsoWorldCanvas).mock.calls.at(-1)![0]
+const avatarDrawable = (id: string) =>
+  canvasProps().drawables!.find((d) => d.key === `avatar-${id}`)!
+
+function tapTile(col: number, row: number) {
+  const { frame, islands, focusIslandKey, onTap } = canvasProps()
+  const island = islands?.find(({ key }) => key === focusIslandKey)
+  const point = isoToScreen(island?.frame ?? frame!, col + 0.5, row + 0.5)
+  act(() => onTap!({ ...point, islandKey: island?.key ?? "single" }))
+  return point
+}
+
+it("previews a move, jumps with reduced motion, and relocates avatar hit and edit controls", async () => {
+  // Render the real canvas interactions and overlays with Skia drawing mocked above.
+  const { IsoWorldCanvas: Canvas } = jest.requireActual<
+    typeof import("@/components/iso-world/IsoWorldCanvas")
+  >("@/components/iso-world/IsoWorldCanvas")
+  jest.mocked(IsoWorldCanvas).mockImplementation((props) => <Canvas {...props} />)
+  const screen = openScreen(900)
+  await screen.findByTestId("start-planting-oak")
+  // The Reanimated mock reads the camera's initial layout effect on the next render.
+  screen.layoutWorld()
+  const start = avatarDrawable("alice")
+  const friend = avatarDrawable("bob")
+  const triggerLeft = () =>
+    StyleSheet.flatten(screen.getByTestId("avatar-edit-trigger").props.style).left
+  const popupLeft = () =>
+    StyleSheet.flatten(screen.getByTestId("avatar-edit-popup").props.style).left
+  const startTrigger = triggerLeft()
+  fireEvent(screen.getByRole("button", { name: "Your avatar" }), "accessibilityTap")
+  const startPopup = popupLeft()
+
+  const point = tapTile(8, 5)
+  expect(canvasProps().previewTile).toEqual({ col: 8, row: 5 })
+  const movePopupLeft = StyleSheet.flatten(screen.getByTestId("lawn-walk-popup").props.style).left
+  expect(avatarDrawable("alice")).toBe(start)
+  fireEvent.press(screen.getByRole("button", { name: "Cancel move" }))
+  expect(canvasProps().previewTile).toBeUndefined()
+  tapTile(8, 5)
+  fireEvent.press(screen.getByRole("button", { name: "Move here" }))
+  expect(screen.queryByRole("button", { name: "Move here" })).toBeNull()
+  expect(canvasProps().previewTile).toBeUndefined()
+  expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y, depth: 14 })
+  expect(avatarDrawable("bob")).toBe(friend)
+
+  const drawables = canvasProps().drawables!
+  const oldHit = hitTest(drawables, start.baseX, start.baseY - 5, 0)
+  expect(oldHit).not.toEqual({ type: "avatar", id: "alice" })
+  const hit = hitTest(drawables, point.x, point.y - 5, 0)
+  expect(hit).toEqual({ type: "avatar", id: "alice" })
+  act(() => canvasProps().onTap!({ x: point.x, y: point.y - 5, hit }))
+  expect(canvasProps().selectedKey).toBe("avatar-alice")
+  expect(screen.getByRole("button", { name: "Your avatar", expanded: true })).toBeTruthy()
+  const shift = (point.x - start.baseX) * canvasProps().zoom
+  expect(triggerLeft()).toBe(startTrigger + shift)
+  expect(popupLeft()).toBe(startPopup + shift)
+  expect(popupLeft()).toBe(movePopupLeft)
+  fireEvent.press(screen.getByRole("button", { name: "Edit avatar" }))
+  expect(screen.navigation.navigate).toHaveBeenCalledWith("AvatarEditor", {
+    connectionId: base.id,
+    homebaseName: base.name,
+    appearance: undefined,
+  })
+
+  const picnic = tapTile(8, 8)
+  fireEvent.press(screen.getByRole("button", { name: "Move here" }))
+  expect(avatarDrawable("alice")).toMatchObject({ baseX: picnic.x, baseY: picnic.y })
+})
+
+it("lets guests walk locally without an account prompt or a garden write", async () => {
+  const auth = jest.mocked(useAuth).getMockImplementation()!()
+  jest
+    .mocked(useAuth)
+    .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
+  const screen = openScreen()
+  await screen.findByTestId("start-planting-oak")
+  const point = tapTile(8, 5)
+  expect(canvasProps().previewTile).toEqual({ col: 8, row: 5 })
+  act(() => canvasProps().walkAction!.onPress())
+  expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y })
+  expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
+  expect(besideApi.homebaseGarden).toHaveBeenCalledTimes(1)
+  expect(besideApi.placeReward).not.toHaveBeenCalled()
+  expect(besideApi.plantStarterOak).not.toHaveBeenCalled()
+})
+
+it("ignores meadow cells occupied by a friend, scenery, the starter oak or a reward", async () => {
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+    ...plantedGarden,
+    rewards: [rewardPlacement(tileCentre(7, 5))],
+  })
+  const screen = openScreen()
+  await screen.findByTestId("homebase-starter-oak")
+  for (const [col, row] of [
+    [9, 8], // Bob
+    [3, 5], // Original meadow oak
+    [6, 6], // Starter oak
+    [7, 5], // Placed reward
+  ] as const) {
+    tapTile(8, 5)
+    expect(canvasProps().walkAction).toBeDefined()
+    tapTile(col, row)
+    expect(canvasProps().walkAction).toBeUndefined()
+    expect(canvasProps().previewTile).toBeUndefined()
+  }
+})
+
+it("updates the avatar position and depth during a walk and ignores new movement taps", async () => {
+  jest.mocked(useReducedMotion).mockReturnValue(false)
+  const screen = openScreen()
+  await screen.findByTestId("start-planting-oak")
+  jest.useFakeTimers()
+  try {
+    const start = avatarDrawable("alice")
+    const point = tapTile(8, 5)
+    act(() => canvasProps().walkAction!.onPress())
+    expect(avatarDrawable("alice")).toBe(start)
+    expect(canvasProps().previewTile).toBeUndefined()
+    act(() => jest.advanceTimersByTime(160))
+    const midWalk = avatarDrawable("alice")
+    expect(midWalk.depth).toBeLessThan(start.depth)
+    expect(midWalk.depth).toBeGreaterThan(14)
+    expect(midWalk.baseY).not.toBe(point.y)
+    const depths = canvasProps().drawables!.map((d) => d.depth)
+    expect(depths).toEqual([...depths].sort((a, b) => a - b))
+    tapTile(8, 8)
+    expect(canvasProps().walkAction).toBeUndefined()
+    act(() => jest.advanceTimersByTime(2000))
+    expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y, depth: 14 })
+    tapTile(8, 8)
+    expect(canvasProps().previewTile).toEqual({ col: 8, row: 8 })
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it("clears a walk target on a hit and reserves the walked tile for oak and reward placement", async () => {
+  jest.mocked(besideApi.state).mockResolvedValue(earnedState)
+  const screen = openScreen()
+  await screen.findByTestId("start-planting-oak")
+  tapTile(8, 5)
+  act(() => canvasProps().onTap!({ x: 0, y: 0, hit: { type: "avatar", id: "bob" } }))
+  expect(canvasProps().walkAction).toBeUndefined()
+  expect(canvasProps().selectedKey).toBe("avatar-bob")
+  tapTile(8, 5)
+  act(() => canvasProps().walkAction!.onPress())
+  const occupied = { col: 8, row: 5 }
+  expect(plantableTiles()).toContainEqual(occupied)
+  tapTile(8, 8)
+  fireEvent.press(screen.getByTestId("start-planting-oak"))
+  expect(canvasProps().walkAction).toBeUndefined()
+  expect(canvasProps().guideTiles).not.toContainEqual(occupied)
+  tapTile(occupied.col, occupied.row)
+  expect(canvasProps().previewTile).toBeUndefined()
+  expect(screen.getByText("That spot is occupied.")).toBeTruthy()
+  fireEvent.press(screen.getByRole("button", { name: "Cancel" }))
+  tapTile(8, 8)
+  fireEvent.press(screen.getByTestId("homebase-place-reward"))
+  expect(canvasProps().walkAction).toBeUndefined()
+  expect(canvasProps().guideTiles).not.toContainEqual(occupied)
+  expect(canvasProps().previewTile).not.toEqual(occupied)
+})
 
 it("opens the island QR sheet from the dock for a member", async () => {
   const screen = openScreen()
@@ -631,6 +811,40 @@ function mockArchipelago() {
     .mocked(besideApi.homebaseGarden)
     .mockImplementation(async (id) => (id === base.id ? plantedGarden : { oak: null, rewards: [] }))
 }
+
+it("clears the local move preview while sailing and on arrival", async () => {
+  mockArchipelago()
+  const screen = openScreen()
+  await screen.findByTestId("homebase-place-reward")
+  const focusedAvatar = () =>
+    canvasProps()
+      .islands!.find((i) => i.key === canvasProps().focusIslandKey)!
+      .drawables.find((d) => d.key === "avatar-alice")
+  const start = focusedAvatar()
+  const walked = tapTile(8, 5)
+  act(() => canvasProps().walkAction!.onPress())
+  expect(focusedAvatar()).toMatchObject({ baseX: walked.x, baseY: walked.y })
+
+  jest.mocked(useReducedMotion).mockReturnValue(false)
+  const point = tapTile(8, 8)
+  expect(canvasProps().previewTile).toEqual({ col: 8, row: 8 })
+  act(() => canvasProps().onTap!({ islandKey: secondBase.id, x: 0, y: 0 }))
+  expect(canvasProps().voyage).toBeDefined()
+  expect(canvasProps().previewTile).toBeUndefined()
+  expect(canvasProps().walkAction).toBeUndefined()
+  act(() => canvasProps().onTap!({ ...point, islandKey: base.id }))
+  expect(canvasProps().walkAction).toBeUndefined()
+  act(() => canvasProps().onArrival!())
+  screen.layoutWorld()
+  expect(canvasProps().focusIslandKey).toBe(secondBase.id)
+  expect(canvasProps().previewTile).toBeUndefined()
+  expect(canvasProps().walkAction).toBeUndefined()
+  act(() => canvasProps().onTap!({ islandKey: base.id, x: 0, y: 0 }))
+  act(() => canvasProps().onArrival!())
+  screen.layoutWorld()
+  expect(canvasProps().focusIslandKey).toBe(base.id)
+  expect(focusedAvatar()).toBe(start)
+})
 
 it("accepts the canvas's single-island key when selecting and planting", async () => {
   const screen = openScreen()

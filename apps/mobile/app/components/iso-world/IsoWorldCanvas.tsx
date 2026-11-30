@@ -35,7 +35,7 @@ import {
   type SeaProp,
 } from "./archipelago"
 import { buoy, seaRock } from "./archipelagoProps"
-import { AvatarEditControl } from "./AvatarEditPopup"
+import { AvatarEditControl, LawnWalkPopup } from "./AvatarEditPopup"
 import type { Bitmap } from "./bitmap"
 import { FoliageSprite } from "./FoliageSprite"
 import { recolor } from "./islandPalettes"
@@ -351,6 +351,7 @@ export type IsoWorldCanvasProps = SceneProps & {
   resetCamera?: number
   selectedKey?: string
   editAvatarAction?: { memberId: string; onToggle: () => void; onPress: () => void }
+  walkAction?: { onPress: () => void; onDismiss: () => void }
   guideTiles?: { col: number; row: number }[]
   /** Opt-in detailed open-water artwork, boats and buoys. */
   detailedSea?: boolean
@@ -582,6 +583,7 @@ export function IsoWorldCanvas({
   resetCamera = 0,
   selectedKey,
   editAvatarAction,
+  walkAction,
   guideTiles,
   detailedSea = false,
   previewTile,
@@ -736,6 +738,10 @@ export function IsoWorldCanvas({
     enabled && editAvatarAction
       ? focused.drawables.find((drawable) => drawable.key === `avatar-${editAvatarAction.memberId}`)
       : undefined
+  const walkAnchor =
+    enabled && walkAction && previewTile
+      ? islandPoint(focused, previewTile.col + 0.5, previewTile.row + 0.5)
+      : undefined
   const pan = Gesture.Pan()
     .minDistance(8)
     .enabled(enabled)
@@ -832,6 +838,16 @@ export function IsoWorldCanvas({
           expanded={selectedKey === avatarForEdit.key}
           onToggle={editAvatarAction.onToggle}
           onEdit={editAvatarAction.onPress}
+        />
+      )}
+      {walkAction && walkAnchor && (
+        <LawnWalkPopup
+          viewport={{ width, height }}
+          anchor={{ x: walkAnchor.x, top: walkAnchor.y, bottom: walkAnchor.y }}
+          camera={camera}
+          ratio={ratio}
+          onPress={walkAction.onPress}
+          onDismiss={walkAction.onDismiss}
         />
       )}
     </GestureHandlerRootView>
