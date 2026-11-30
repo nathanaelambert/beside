@@ -157,7 +157,9 @@ it(
       for (const [key, table, currentColumns] of tables) {
         const columns: string[] = currentColumns.filter(
           (column) =>
-            !column.startsWith("upgrade") && column !== "buildReadyAt",
+            !column.startsWith("upgrade") &&
+            column !== "buildReadyAt" &&
+            column !== "avatarAppearance",
         );
         if (key === "connections" || key === "activities")
           columns.push("personalOwnerId");
@@ -259,7 +261,22 @@ it(
       assert.deepEqual(placement.rows, [
         { x: 104, y: 104, upgrade_count: 0, build_ready_at: null },
       ]);
-      const upgraded = parseDatabase(await loadDatabase(client));
+      await client.query(
+        await readFile(
+          new URL(
+            "../src/db/migrations/011_homebase_avatars_and_guests.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const snapshot = await loadDatabase(client);
+      assert.ok(
+        snapshot.memberships.every(
+          (member) => !Object.hasOwn(member, "avatarAppearance"),
+        ),
+      );
+      const upgraded = parseDatabase(snapshot);
       for (const key of Object.keys(seed) as (keyof typeof seed)[]) {
         if (key !== "logShares")
           assert.deepEqual(upgraded[key], seed[key], `Preserve ${key}`);

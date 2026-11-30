@@ -1,5 +1,7 @@
+import type { ApiState, AvatarAppearance } from "@beside/api-client"
 import type { PixelArt } from "@beside/rewards"
 
+import { customAvatarFrames } from "./avatarCreatorArt"
 import { GROUP_BLANKET } from "./terrain"
 
 // Hand-placed 16 × 20 chibi avatars. Same format as reward artifacts; "o" is the warm outline.
@@ -259,16 +261,35 @@ export function avatarForMember(name: string, index: number): Avatar {
   return { ...art, name, phase: index * 5 + 1 }
 }
 
-export function avatarsForMembers(members: { id: string; name: string }[]): Avatar[] {
-  return members.map((member, index) => ({
-    ...avatarForMember(member.name, index),
-    key: member.id,
-    x:
-      (GROUP_BLANKET.x0 + GROUP_BLANKET.x1) / 2 -
-      ((Math.min(4, members.length - Math.floor(index / 4) * 4) - 1) * 17) / 2 +
-      (index % 4) * 17,
-    y: 147 + Math.floor(index / 4) * 24,
-  }))
+export function memberAvatarAppearances(
+  memberships: ApiState["memberships"],
+  homebaseId: string | undefined,
+) {
+  const appearances = new Map<string, AvatarAppearance>()
+  for (const { connectionId, userId, avatarAppearance } of memberships) {
+    if (connectionId === homebaseId && avatarAppearance) appearances.set(userId, avatarAppearance)
+  }
+  return appearances
+}
+
+export function avatarsForMembers(
+  members: { id: string; name: string }[],
+  appearances?: ReadonlyMap<string, AvatarAppearance>,
+): Avatar[] {
+  return members.map((member, index) => {
+    const avatar = avatarForMember(member.name, index)
+    const appearance = appearances?.get(member.id)
+    return {
+      ...avatar,
+      frames: appearance ? customAvatarFrames(appearance) : avatar.frames,
+      key: member.id,
+      x:
+        (GROUP_BLANKET.x0 + GROUP_BLANKET.x1) / 2 -
+        ((Math.min(4, members.length - Math.floor(index / 4) * 4) - 1) * 17) / 2 +
+        (index % 4) * 17,
+      y: 147 + Math.floor(index / 4) * 24,
+    }
+  })
 }
 
 export function firstNamesLabel(members: { name: string }[]): string {

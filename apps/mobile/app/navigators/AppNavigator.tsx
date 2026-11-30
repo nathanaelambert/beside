@@ -18,7 +18,9 @@ import { useAuth } from "@/context/AuthContext"
 import { ActivitiesScreen } from "@/screens/ActivitiesScreen"
 import { ActivityCreateScreen } from "@/screens/ActivityCreateScreen"
 import { ActivityDetailScreen } from "@/screens/ActivityDetailScreen"
+import { AvatarEditorScreen } from "@/screens/AvatarEditorScreen"
 import { ErrorBoundary } from "@/screens/ErrorScreen/ErrorBoundary"
+import { GuestJoinScreen } from "@/screens/GuestJoinScreen"
 import { HomeBaseScreen } from "@/screens/HomeBaseScreen"
 import { LoginScreen } from "@/screens/LoginScreen"
 import { PixelWorldScreen } from "@/screens/PixelWorldScreen"
@@ -41,11 +43,59 @@ const exitRoutes = Config.exitRoutes
 const Stack = createNativeStackNavigator<AppStackParamList>()
 
 const AppStack = () => {
-  const { isAuthenticated, isRestoring, restoreError, retryRestore } = useAuth()
+  const { isAuthenticated } = useAuth()
 
   const {
     theme: { colors },
   } = useAppTheme()
+
+  return (
+    <Stack.Navigator
+      screenOptions={{
+        headerShown: false,
+        navigationBarColor: colors.background,
+        contentStyle: {
+          backgroundColor: colors.background,
+        },
+      }}
+      initialRouteName={isAuthenticated ? "HomeBase" : "Login"}
+    >
+      {isAuthenticated ? (
+        <Stack.Group navigationKey="signed-in">
+          <Stack.Screen name="HomeBase" component={HomeBaseScreen} />
+          <Stack.Screen name="AvatarEditor" component={AvatarEditorScreen} />
+          <Stack.Screen name="Activities" component={ActivitiesScreen} />
+          <Stack.Screen name="ActivityCreate" component={ActivityCreateScreen} />
+          <Stack.Screen name="ActivityDetail" component={ActivityDetailScreen} />
+          <Stack.Screen name="Welcome" component={WelcomeScreen} />
+
+          <Stack.Screen name="Demo" component={DemoNavigator} />
+        </Stack.Group>
+      ) : (
+        <Stack.Group navigationKey="signed-out">
+          <Stack.Screen name="Login" component={LoginScreen} />
+          <Stack.Screen name="Register" component={RegisterScreen} />
+        </Stack.Group>
+      )}
+
+      {/* Keep invitation links mounted through sign-in so the invited island can open. */}
+      <Stack.Screen name="GuestJoin" component={GuestJoinScreen} />
+      {/** 🔥 Your screens go here */}
+      <Stack.Screen name="RewardItems" component={RewardItemsScreen} />
+      <Stack.Screen name="PixelWorld" component={PixelWorldScreen} />
+      {/* IGNITE_GENERATOR_ANCHOR_APP_STACK_SCREENS */}
+    </Stack.Navigator>
+  )
+}
+
+export const AppNavigator = (props: NavigationProps) => {
+  const { isRestoring, restoreError, retryRestore } = useAuth()
+  const {
+    navigationTheme,
+    theme: { colors },
+  } = useAppTheme()
+
+  useBackButtonHandler((routeName) => exitRoutes.includes(routeName))
 
   useEffect(() => {
     if (!isRestoring) SplashScreen.hideAsync().catch(() => undefined)
@@ -68,48 +118,6 @@ const AppStack = () => {
       </View>
     )
   }
-
-  return (
-    <Stack.Navigator
-      key={isAuthenticated ? "signed-in" : "signed-out"}
-      screenOptions={{
-        headerShown: false,
-        navigationBarColor: colors.background,
-        contentStyle: {
-          backgroundColor: colors.background,
-        },
-      }}
-      initialRouteName={isAuthenticated ? "HomeBase" : "Login"}
-    >
-      {isAuthenticated ? (
-        <>
-          <Stack.Screen name="HomeBase" component={HomeBaseScreen} />
-          <Stack.Screen name="Activities" component={ActivitiesScreen} />
-          <Stack.Screen name="ActivityCreate" component={ActivityCreateScreen} />
-          <Stack.Screen name="ActivityDetail" component={ActivityDetailScreen} />
-          <Stack.Screen name="Welcome" component={WelcomeScreen} />
-
-          <Stack.Screen name="Demo" component={DemoNavigator} />
-        </>
-      ) : (
-        <>
-          <Stack.Screen name="Login" component={LoginScreen} />
-          <Stack.Screen name="Register" component={RegisterScreen} />
-        </>
-      )}
-
-      {/** 🔥 Your screens go here */}
-      <Stack.Screen name="RewardItems" component={RewardItemsScreen} />
-      <Stack.Screen name="PixelWorld" component={PixelWorldScreen} />
-      {/* IGNITE_GENERATOR_ANCHOR_APP_STACK_SCREENS */}
-    </Stack.Navigator>
-  )
-}
-
-export const AppNavigator = (props: NavigationProps) => {
-  const { navigationTheme } = useAppTheme()
-
-  useBackButtonHandler((routeName) => exitRoutes.includes(routeName))
 
   return (
     <NavigationContainer ref={navigationRef} theme={navigationTheme} {...props}>

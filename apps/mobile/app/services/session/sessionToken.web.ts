@@ -1,4 +1,5 @@
 const SESSION_KEY = "beside.session-token"
+const REVOCATIONS_KEY = "beside.pending-revocations"
 
 /**
  * Web: expo-secure-store has no browser implementation, so the token lives in
@@ -22,5 +23,16 @@ export const sessionToken = {
     } catch {
       // Nothing stored, nothing to clear.
     }
+  },
+  getRevocations: async (): Promise<string[]> => {
+    try {
+      return JSON.parse(window.localStorage.getItem(REVOCATIONS_KEY) ?? "[]")
+    } catch {
+      return []
+    }
+  },
+  setRevocations: async (tokens: string[]) => {
+    if (tokens.length) window.localStorage.setItem(REVOCATIONS_KEY, JSON.stringify(tokens))
+    else window.localStorage.removeItem(REVOCATIONS_KEY)
   },
 }

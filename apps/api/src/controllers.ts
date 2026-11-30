@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
@@ -16,16 +17,25 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
+  ApiConflictResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
+  ApiTooManyRequestsResponse,
   ApiTags,
 } from "@nestjs/swagger";
 import type { Request } from "express";
 import * as input from "@beside/domain/api";
-import { AuthGuard, AuthService, type AuthenticatedRequest } from "./auth.ts";
+import { avatarAppearanceSchema } from "@beside/domain/avatar";
+import {
+  AuthGuard,
+  AuthService,
+  GuestAccess,
+  type AuthenticatedRequest,
+} from "./auth.ts";
 import { DatabaseService } from "./db/database.service.ts";
 import { DomainService } from "./domain.service.ts";
 import { GardenService } from "./garden.service.ts";
@@ -71,6 +81,44 @@ export class AuthController {
     await this.auth.throttle(request.ip ?? "unknown");
     return this.auth.register(data);
   }
+  @Post("guest")
+  @ApiOperation({
+    summary: "Visit an invited home base with a 30-day guest session",
+  })
+  @ApiBody({ schema: ref("JoinAsGuest") })
+  @ApiCreatedResponse({ schema: ref("Session") })
+  @ApiNotFoundResponse({
+    description: "Invite code not found",
+    schema: ref("Error"),
+  })
+  @ApiTooManyRequestsResponse({ schema: ref("Error") })
+  async joinAsGuest(@Body() body: unknown, @Req() request: Request) {
+    await this.auth.throttle(request.ip ?? "unknown", "guest");
+    return this.auth.joinAsGuest(input.joinAsGuestSchema.parse(body));
+  }
+  @Post("upgrade")
+  @HttpCode(200)
+  @UseGuards(AuthGuard)
+  @GuestAccess()
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Save the signed-in guest account and enroll in its home base activities",
+  })
+  @ApiBody({ schema: ref("UpgradeGuestAccount") })
+  @ApiOkResponse({ schema: ref("User") })
+  @ApiConflictResponse({
+    description: "Email in use or account already saved",
+    schema: ref("Error"),
+  })
+  @ApiTooManyRequestsResponse({ schema: ref("Error") })
+  async upgrade(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    await this.auth.throttle(request.ip ?? "unknown", "upgrade");
+    return this.auth.upgradeGuestAccount(
+      request.actor,
+      input.upgradeGuestAccountSchema.parse(body),
+    );
+  }
   @Post("login")
   @HttpCode(200)
   @ApiBody({ schema: ref("Login") })
@@ -81,6 +129,7 @@ export class AuthController {
     return this.auth.login(data);
   }
   @Get("me")
+  @GuestAccess()
   @UseGuards(AuthGuard)
   @ApiBearerAuth()
   @ApiOkResponse({ schema: ref("User") })
@@ -88,6 +137,7 @@ export class AuthController {
     return request.actor;
   }
   @Post("logout")
+  @GuestAccess()
   @HttpCode(204)
   @UseGuards(AuthGuard)
   @ApiBearerAuth()
@@ -104,25 +154,82 @@ export class AuthController {
 export class DomainController {
   constructor(
     @Inject(DomainService) private readonly domain: DomainService,
+    @Inject(AuthService) private readonly auth: AuthService,
     @Inject(GardenService) private readonly garden: GardenService,
     @Inject(RewardsService) private readonly rewardPlans: RewardsService,
   ) {}
   @Get("state")
+  @GuestAccess()
   @ApiOkResponse({ schema: ref("State") })
   @ApiOperation({
     summary: "Read the current user's visible model",
     description:
-      "An audience-filtered projection, not an importable database backup. Profiles omit email. Data belonging exclusively to unrelated users and home bases is excluded.",
+      "An audience-filtered projection. Profiles omit email. Guests see their island, active members, and earned rewards.",
   })
   state(@Req() request: AuthenticatedRequest) {
-    return this.domain.state(request.actor.id);
+    return this.domain.state(request.actor.id, request.actor.isGuest);
   }
   @Get("homebases")
+  @GuestAccess()
+  @ApiQuery({
+    name: "inviteCode",
+    required: false,
+    description: "Filter your memberships by a known invitation code",
+    schema: { type: "string", minLength: 20, maxLength: 100 },
+  })
   @ApiOkResponse({ schema: list("Homebase") })
-  homebases(@Req() request: AuthenticatedRequest) {
-    return this.domain.homebases(request.actor.id);
+  homebases(@Req() request: AuthenticatedRequest, @Query() query: unknown) {
+    return this.domain.homebases(
+      request.actor.id,
+      input.homebasesQuerySchema.parse(query).inviteCode,
+    );
+  }
+  @Post("homebases/invite-status")
+  @HttpCode(200)
+  @GuestAccess()
+  @ApiOperation({
+    summary: "Check an invitation without disclosing another island's details",
+  })
+  @ApiBody({ schema: ref("JoinHomebase") })
+  @ApiOkResponse({ schema: ref("InviteStatus") })
+  @ApiNotFoundResponse({
+    description: "Invite code not found",
+    schema: ref("Error"),
+  })
+  @ApiTooManyRequestsResponse({ schema: ref("Error") })
+  async inviteStatus(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    await this.auth.throttle(request.ip ?? "unknown", "invite");
+    return this.domain.inviteStatus(
+      request.actor.id,
+      input.joinHomebaseSchema.parse(body).inviteCode,
+    );
+  }
+  @Put("homebases/:homebaseId/avatar")
+  @GuestAccess()
+  @ApiOperation({ summary: "Save your avatar appearance for this home base" })
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiBody({ schema: ref("AvatarAppearance") })
+  @ApiOkResponse({ schema: ref("AvatarAppearance") })
+  @ApiNotFoundResponse({
+    description: "Home base membership not found",
+    schema: ref("Error"),
+  })
+  saveAvatar(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") homebaseId: string,
+    @Body() body: unknown,
+  ) {
+    return this.domain.saveAvatar(
+      request.actor.id,
+      homebaseId,
+      avatarAppearanceSchema.parse(body),
+    );
   }
   @Get("homebases/:homebaseId/garden")
+  @GuestAccess()
   @ApiParam({ name: "homebaseId", type: String })
   @ApiOkResponse({ schema: ref("HomebaseGarden") })
   getGarden(

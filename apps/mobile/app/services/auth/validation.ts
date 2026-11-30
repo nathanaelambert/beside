@@ -23,3 +23,10 @@ export function registerValidation(name: string, email: string, password: string
     return `Use at most ${MAX_PASSWORD_LENGTH} characters for your password.`
   return ""
 }
+
+export function guestJoinValidation(name: string, inviteCode: string): string {
+  if (!name.trim()) return "Enter your display name."
+  const length = inviteCode.trim().length
+  if (length < 20 || length > 100) return "Enter a valid invite code."
+  return ""
+}

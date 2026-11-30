@@ -12,6 +12,7 @@ import Animated, {
 } from "react-native-reanimated"
 
 import type { Avatar } from "@/components/pixel-world/avatars"
+import { avatarThumbnailScale } from "@/components/pixel-world/detailedAvatars"
 import { footprint } from "@/components/pixel-world/scene"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import { firstName, namesLabel, type RewardStatus } from "@/utils/rewardChoice"
@@ -152,7 +153,10 @@ export function MilestoneReward({
                 }`}
               >
                 <View style={!done && $faded}>
-                  <PixelArtSprite art={member.frames.idle} scale={2} />
+                  <PixelArtSprite
+                    art={member.frames.idle}
+                    scale={avatarThumbnailScale(member, 2)}
+                  />
                 </View>
                 <Text
                   text={

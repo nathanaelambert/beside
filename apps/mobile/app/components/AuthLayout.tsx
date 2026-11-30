@@ -1,6 +1,6 @@
 import { forwardRef, ReactNode, Ref, useMemo, useState } from "react"
 // eslint-disable-next-line no-restricted-imports
-import { ActivityIndicator, TextInput, TextStyle, View, ViewStyle } from "react-native"
+import { ActivityIndicator, Pressable, TextInput, TextStyle, View, ViewStyle } from "react-native"
 
 import { Button } from "@/components/Button"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
@@ -136,16 +136,35 @@ interface AuthSwitchLinkProps {
   prompt: string
   action: string
   onPress: () => void
+  disabled?: boolean
 }
 
 /** "New to Beside? Create an account"-style link between the signed-out screens. */
-export function AuthSwitchLink({ testID, prompt, action, onPress }: AuthSwitchLinkProps) {
+export function AuthSwitchLink({
+  testID,
+  prompt,
+  action,
+  onPress,
+  disabled = false,
+}: AuthSwitchLinkProps) {
   const { themed } = useAppTheme()
   return (
-    <Text testID={testID} accessibilityRole="button" onPress={onPress} style={themed($switch)}>
-      <Text text={`${prompt} `} style={themed($muted)} />
-      <Text text={action} weight="bold" style={$link} />
-    </Text>
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={`${prompt} ${action}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={() => {
+        if (!disabled) onPress()
+      }}
+      style={themed($switch)}
+    >
+      <Text style={$switchText}>
+        <Text text={`${prompt} `} style={themed($muted)} />
+        <Text text={action} weight="bold" style={$link} />
+      </Text>
+    </Pressable>
   )
 }
 
@@ -216,9 +235,9 @@ const $error: ThemedStyle<TextStyle> = ({ spacing }) => ({
   marginBottom: spacing.sm,
 })
 const $progress: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginLeft: spacing.xs })
-const $switch: ThemedStyle<TextStyle> = ({ spacing }) => ({
+const $switch: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   marginTop: spacing.md,
   paddingVertical: spacing.xs,
-  textAlign: "center",
 })
+const $switchText: TextStyle = { textAlign: "center" }
 const $link: TextStyle = { color: world.forest }

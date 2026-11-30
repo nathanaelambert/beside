@@ -15,18 +15,18 @@ export function useAuthForm() {
   // `busy` state lags a render behind, so two submits in the same tick (a double tap, or
   // Android firing onSubmitEditing twice for a hardware Enter) would both pass it.
   const inFlight = useRef(false)
-  const { completeSignIn } = useAuth()
+  const { beginSignIn, completeSignIn } = useAuth()
 
   async function submit(validation: string, request: () => Promise<Session>) {
     if (inFlight.current) return false
     setError(validation)
     if (validation) return false
     inFlight.current = true
+    const attempt = beginSignIn()
     Keyboard.dismiss()
     setBusy(true)
     try {
-      await completeSignIn(await request())
-      return true
+      return await completeSignIn(await request(), attempt)
     } catch (cause) {
       setError(
         cause instanceof Error && cause.name !== "AbortError"

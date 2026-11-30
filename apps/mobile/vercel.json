@@ -5,5 +5,11 @@
   "buildCommand": "pnpm run bundle:web",
   "outputDirectory": "dist",
   "devCommand": "pnpm run web",
+  "headers": [
+    {
+      "source": "/.well-known/apple-app-site-association",
+      "headers": [{ "key": "Content-Type", "value": "application/json" }]
+    }
+  ],
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
 }

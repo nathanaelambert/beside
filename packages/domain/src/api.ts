@@ -12,10 +12,14 @@ import {
 const id = z.string().min(1).max(200);
 const name = z.string().trim().min(1).max(200);
 const email = z
-  .email()
+  .string()
+  .trim()
+  .toLowerCase()
   .max(254)
-  .transform((value) => value.toLowerCase());
+  .pipe(z.email())
+  .meta({ format: "email", maxLength: 254 });
 const password = z.string().min(12).max(128);
+const inviteCode = z.string().trim().min(20).max(100);
 export const registerSchema = z.strictObject({
   name,
   email,
@@ -23,6 +27,12 @@ export const registerSchema = z.strictObject({
   inviteCode: z.string().trim().max(100).optional(),
 });
 export const loginSchema = z.strictObject({ email, password });
+export const joinAsGuestSchema = z.strictObject({ name, inviteCode });
+export const upgradeGuestAccountSchema = z.strictObject({
+  email,
+  password,
+  name: name.optional(),
+});
 export const createHomebaseSchema = z.strictObject({ name });
 export const plantStarterOakSchema = z.strictObject({
   x: z
@@ -84,7 +94,14 @@ export const updateMilestoneSchema = z
   .superRefine(checkMilestoneRewardChoice)
   .meta({ not: milestoneRewardConflict });
 export const joinHomebaseSchema = z.strictObject({
-  inviteCode: z.string().min(20).max(100),
+  inviteCode,
+});
+export const inviteStatusSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("current"), homebaseId: id }),
+  z.strictObject({ status: z.literal("other") }),
+]);
+export const homebasesQuerySchema = z.strictObject({
+  inviteCode: inviteCode.optional(),
 });
 export const createSubjectSchema = z.strictObject({
   templateId: id,
@@ -120,21 +137,26 @@ export const shareLogSchema = z.strictObject({
 export const publicUserSchema = databaseSchema.shape.users.element.omit({
   email: true,
 });
+export const authUserSchema = databaseSchema.shape.users.element.extend({
+  isGuest: z.boolean(),
+});
 export const sessionSchema = z.object({
   token: z.string(),
   expiresAt: z.iso.datetime(),
-  user: databaseSchema.shape.users.element,
+  user: authUserSchema,
 });
 export const mutationSchema = z.object({
   entityId: id,
   duplicate: z.boolean(),
 });
 export const homebaseSchema = databaseSchema.shape.connections.element.extend({
-  inviteCode: z.string(),
+  inviteCode: z.string().nullable(),
   memberIds: z.array(id),
 });
 export const stateSchema = databaseSchema.extend({
   users: z.array(publicUserSchema),
+  subjectTemplates: z.array(databaseSchema.shape.subjectTemplates.element),
+  activityTemplates: z.array(databaseSchema.shape.activityTemplates.element),
   serverTime: z.iso
     .datetime()
     .optional()
@@ -149,8 +171,10 @@ export const errorSchema = z.object({
 });
 export type ApiState = z.infer<typeof stateSchema>;
 export type Session = z.infer<typeof sessionSchema>;
+export type AuthUser = z.infer<typeof authUserSchema>;
 export type MutationResult = z.infer<typeof mutationSchema>;
 export type ApiHomebase = z.infer<typeof homebaseSchema>;
+export type InviteStatus = z.infer<typeof inviteStatusSchema>;
 export type HomebaseGarden = z.infer<typeof homebaseGardenSchema>;
 export type PlantStarterOakInput = z.input<typeof plantStarterOakSchema>;
 export type PlaceRewardInput = z.input<typeof placeRewardSchema>;
@@ -158,6 +182,10 @@ export type RewardPlacement = z.infer<typeof rewardPlacementSchema>;
 export type RewardAgreement = z.infer<typeof rewardAgreementSchema>;
 export type RegisterInput = z.input<typeof registerSchema>;
 export type LoginInput = z.input<typeof loginSchema>;
+export type JoinAsGuestInput = z.input<typeof joinAsGuestSchema>;
+export type UpgradeGuestAccountInput = z.input<
+  typeof upgradeGuestAccountSchema
+>;
 export type CreateSubjectInput = z.input<typeof createSubjectSchema>;
 export type CreateActivityInput = z.input<typeof createActivitySchema>;
 export type CreateMilestoneInput = z.input<typeof createMilestoneSchema>;

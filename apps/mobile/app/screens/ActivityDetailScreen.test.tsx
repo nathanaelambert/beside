@@ -1,7 +1,7 @@
 import type { EffectCallback } from "react"
 import type { ApiState } from "@beside/api-client"
 import { rewardItems } from "@beside/rewards"
-import { fireEvent, render, waitFor } from "@testing-library/react-native"
+import { fireEvent, render, waitFor, within } from "@testing-library/react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
@@ -136,6 +136,22 @@ function openActivity() {
     </SafeAreaProvider>,
   )
 }
+
+it("leaves island visitors out of the activity attendee list", async () => {
+  jest.mocked(besideApi.state).mockResolvedValue({
+    ...snapshot,
+    users: [...snapshot.users, { id: "guest", name: "Sage", color: "rose" }],
+    memberships: [
+      ...snapshot.memberships,
+      { id: "guest-member", userId: "guest", connectionId: "island" },
+    ],
+  })
+  const screen = openActivity()
+  const members = within(await screen.findByTestId("activity-members-section"))
+  expect(members.getByLabelText("Alice")).toBeTruthy()
+  expect(members.getByLabelText("Bob")).toBeTruthy()
+  expect(members.queryByLabelText("Sage")).toBeNull()
+})
 
 it.each([
   { itemId: null, upgradeRewardId: "cottage" },

@@ -21,6 +21,9 @@ const bases: ApiHomebase[] = [
   { id: "crew", name: "Climbing crew", memberIds: ["you", "sam", "lee"], inviteCode: "unused" },
 ]
 const state = {
+  memberships: bases.flatMap((base) =>
+    base.memberIds.map((userId) => ({ id: `${base.id}-${userId}`, connectionId: base.id, userId })),
+  ),
   users: [
     { id: "you", name: "Mosaab" },
     { id: "sam", name: "Sam" },

@@ -207,3 +207,147 @@ it("plans a reward upgrade through the milestone API", async () => {
     ],
   );
 });
+
+it("keeps the bearer token when upgrading the guest and saving island avatar art", async () => {
+  const guest = {
+    id: "user_1",
+    name: "Rowan",
+    email: null,
+    isGuest: true,
+    color: "moss",
+  };
+  const member = { ...guest, email: "rowan@example.test", isGuest: false };
+  const appearance = {
+    version: 1,
+    skin: "deep",
+    hair: "ponytail",
+    hairColor: "chestnut",
+    glasses: "round",
+    outfit: "sage-tunic",
+  } as const;
+  const requests: {
+    path: string;
+    authorization: string | null;
+    body: unknown;
+    method?: string;
+  }[] = [];
+  const client = new BesideClient(
+    "https://api.example.test",
+    async (url, init) => {
+      const parsed = new URL(String(url));
+      const path = parsed.pathname + parsed.search;
+      requests.push({
+        path,
+        authorization: new Headers(init?.headers).get("Authorization"),
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        method: init?.method,
+      });
+      switch (parsed.pathname) {
+        case "/api/v1/auth/guest":
+          return Response.json(
+            {
+              token: "guest-token",
+              user: guest,
+              expiresAt: "2030-01-01T00:00:00Z",
+            },
+            { status: 201 },
+          );
+        case "/api/v1/auth/upgrade":
+          return Response.json(member);
+        case "/api/v1/homebases":
+          return Response.json([]);
+        default:
+          return Response.json(appearance);
+      }
+    },
+  );
+  const join = { name: guest.name, inviteCode: "invite/code" };
+  const upgrade = { email: member.email, password: "my-long-test-password" };
+  assert.deepEqual((await client.joinAsGuest(join)).user, guest);
+  await client.homebases(join.inviteCode);
+  assert.deepEqual(await client.upgradeGuestAccount(upgrade), member);
+  assert.deepEqual(
+    await client.saveHomebaseAvatar("island/1", appearance),
+    appearance,
+  );
+  assert.deepEqual(requests, [
+    {
+      method: "POST",
+      path: "/api/v1/auth/guest",
+      authorization: null,
+      body: join,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/homebases?inviteCode=invite%2Fcode",
+      authorization: "Bearer guest-token",
+      body: undefined,
+    },
+    {
+      method: "POST",
+      path: "/api/v1/auth/upgrade",
+      authorization: "Bearer guest-token",
+      body: upgrade,
+    },
+    {
+      method: "PUT",
+      path: "/api/v1/homebases/island%2F1/avatar",
+      authorization: "Bearer guest-token",
+      body: appearance,
+    },
+  ]);
+});
+
+it("defers activation and revokes an earlier session without changing the current bearer", async () => {
+  const session = { token: "older-guest" };
+  const calls: [string, string | null, unknown][] = [];
+  const client = new BesideClient(
+    "https://api.example.test",
+    async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      calls.push([
+        path,
+        new Headers(init?.headers).get("Authorization"),
+        init?.body && JSON.parse(String(init.body)),
+      ]);
+      if (path.endsWith("/logout")) return new Response(null, { status: 204 });
+      if (path.endsWith("/invite-status"))
+        return Response.json({ status: "other" });
+      return Response.json(session);
+    },
+  );
+  const inviteCode = "another-island-invitation";
+  client.setToken("newer-member");
+  await client.joinAsGuest(
+    { name: "Sage", inviteCode },
+    { activateSession: false },
+  );
+  await client.revokeSession(session.token);
+  assert.deepEqual(await client.inviteStatus(inviteCode), { status: "other" });
+  assert.deepEqual(calls, [
+    ["/api/v1/auth/guest", "Bearer newer-member", { name: "Sage", inviteCode }],
+    ["/api/v1/auth/logout", "Bearer older-guest", undefined],
+    ["/api/v1/homebases/invite-status", "Bearer newer-member", { inviteCode }],
+  ]);
+});
+
+it("propagates a lost upgrade response body after the successful HTTP headers", async () => {
+  const timeout = new DOMException(
+    "Timed out reading the response",
+    "AbortError",
+  );
+  const client = new BesideClient(
+    "https://api.example.test",
+    async () =>
+      new Response(
+        new ReadableStream({ start: (stream) => stream.error(timeout) }),
+      ),
+  );
+  await assert.rejects(
+    client.upgradeGuestAccount({
+      email: "sage@example.test",
+      password: "a-long-test-password",
+    }),
+    (error) => error === timeout,
+  );
+});

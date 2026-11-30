@@ -35,6 +35,7 @@ import {
   type SeaProp,
 } from "./archipelago"
 import { buoy, seaRock } from "./archipelagoProps"
+import { AvatarEditControl } from "./AvatarEditPopup"
 import type { Bitmap } from "./bitmap"
 import { FoliageSprite } from "./FoliageSprite"
 import { recolor } from "./islandPalettes"
@@ -349,6 +350,7 @@ export type IsoWorldCanvasProps = SceneProps & {
   focusIslandKey?: string
   resetCamera?: number
   selectedKey?: string
+  editAvatarAction?: { memberId: string; onToggle: () => void; onPress: () => void }
   guideTiles?: { col: number; row: number }[]
   /** Opt-in detailed open-water artwork, boats and buoys. */
   detailedSea?: boolean
@@ -579,6 +581,7 @@ export function IsoWorldCanvas({
   focusIslandKey,
   resetCamera = 0,
   selectedKey,
+  editAvatarAction,
   guideTiles,
   detailedSea = false,
   previewTile,
@@ -729,6 +732,10 @@ export function IsoWorldCanvas({
   })
   const signs = useDerivedValue<number>(() => (camera.value.zoom <= 1 ? 1 : 0))
   const enabled = interactive && !voyage
+  const avatarForEdit =
+    enabled && editAvatarAction
+      ? focused.drawables.find((drawable) => drawable.key === `avatar-${editAvatarAction.memberId}`)
+      : undefined
   const pan = Gesture.Pan()
     .minDistance(8)
     .enabled(enabled)
@@ -812,6 +819,21 @@ export function IsoWorldCanvas({
           </Group>
         </Canvas>
       </GestureDetector>
+      {editAvatarAction && avatarForEdit && (
+        <AvatarEditControl
+          viewport={{ width, height }}
+          anchor={{
+            x: focused.offset.x + avatarForEdit.baseX,
+            top: focused.offset.y + avatarForEdit.y,
+            bottom: focused.offset.y + avatarForEdit.y + avatarForEdit.height,
+          }}
+          camera={camera}
+          ratio={ratio}
+          expanded={selectedKey === avatarForEdit.key}
+          onToggle={editAvatarAction.onToggle}
+          onEdit={editAvatarAction.onPress}
+        />
+      )}
     </GestureHandlerRootView>
   )
 }

@@ -14,25 +14,28 @@ import { besideApi } from "@/services/api/beside"
 import { useAuthForm } from "@/services/auth/useAuthForm"
 import { MIN_PASSWORD_LENGTH, registerValidation } from "@/services/auth/validation"
 
-export function RegisterScreen({ navigation }: AppStackScreenProps<"Register">) {
+export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Register">) {
   const emailInput = useRef<TextInput>(null)
   const passwordInput = useRef<TextInput>(null)
   const inviteInput = useRef<TextInput>(null)
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [inviteCode, setInviteCode] = useState("")
+  const [inviteCode, setInviteCode] = useState(route?.params?.inviteCode ?? "")
   const { busy, error, submit } = useAuthForm()
 
   function register() {
     const invite = inviteCode.trim()
     return submit(registerValidation(name, email, password), () =>
-      besideApi.register({
-        name: name.trim(),
-        email: email.trim(),
-        password,
-        ...(invite ? { inviteCode: invite } : {}),
-      }),
+      besideApi.register(
+        {
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          ...(invite ? { inviteCode: invite } : {}),
+        },
+        { activateSession: false },
+      ),
     )
   }
 
@@ -105,6 +108,7 @@ export function RegisterScreen({ navigation }: AppStackScreenProps<"Register">) 
         testID="go-to-login"
         prompt="Already have an account?"
         action="Log in"
+        disabled={busy}
         onPress={() => navigation.goBack()}
       />
     </AuthLayout>

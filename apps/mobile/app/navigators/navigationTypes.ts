@@ -1,4 +1,5 @@
 import { ComponentProps } from "react"
+import type { AvatarAppearance } from "@beside/api-client"
 import { BottomTabScreenProps } from "@react-navigation/bottom-tabs"
 import {
   CompositeScreenProps,
@@ -18,8 +19,10 @@ export type DemoTabParamList = {
 // App Stack Navigator types
 export type AppStackParamList = {
   Welcome: undefined
-  Login: undefined
-  Register: undefined
+  Login: { inviteCode?: string } | undefined
+  Register: { inviteCode?: string } | undefined
+  GuestJoin: { inviteCode?: string } | undefined
+  AvatarEditor: { connectionId: string; homebaseName: string; appearance?: AvatarAppearance }
   /** `rewardId` focuses an earned reward; with `place`, starts placing it. */
   HomeBase: { connectionId?: string; rewardId?: string; place?: boolean } | undefined
   Activities: { connectionId: string }
