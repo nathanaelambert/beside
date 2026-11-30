@@ -404,10 +404,14 @@ export function opaqueAt(d: Drawable, x: number, y: number) {
   const { source } = d
   if (source.type === "bitmap")
     return source.bitmap.rgba[(py * source.bitmap.width + px) * 4 + 3] !== 0
-  const art = source.type === "art" ? source.art : source.avatar.frames.idle
   // Detailed portraits draw more native texels into the same world rectangle.
-  const row = art.pixels[Math.floor((py * art.pixels.length) / d.height)]
-  return !!row && (row[Math.floor((px * row.length) / d.width)] ?? ".") !== "."
+  const coversPixel = (art: PixelArt) => {
+    const row = art.pixels[Math.floor((py * art.pixels.length) / d.height)]
+    return !!row && (row[Math.floor((px * row.length) / d.width)] ?? ".") !== "."
+  }
+  if (source.type === "art") return coversPixel(source.art)
+  const { idle, blink, breathe } = source.avatar.frames
+  return coversPixel(idle) || coversPixel(blink) || coversPixel(breathe)
 }
 
 /**

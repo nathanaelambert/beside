@@ -93,3 +93,46 @@ it("returns to the exact home seat when two of twelve picnic seats share a cell"
   })
   expect(lawnWalk(lawnAccess(map, [cell], picnic), frame, start, tap)).toBeUndefined()
 })
+
+it("can leave and return to a boxed-in seat in a 16-member picnic", () => {
+  const map = meadowTileMap()
+  const frame = mapFrame(map.cols, map.rows)
+  const seat = { x: 134, y: 147 }
+  const members = [135, 147, 159, 171].flatMap((y) =>
+    [117, 134, 151, 168]
+      .filter((x) => x !== seat.x || y !== seat.y)
+      .map((x) => meadowCell({ x, y })),
+  )
+  const picnic = { seat, members }
+  const access = lawnAccess(map, [], picnic)
+  const lawn = tileCentre(8, 5)
+  const tap = (col: number, row: number) => isoToScreen(frame, col + 0.5, row + 0.5)
+  const out = lawnWalk(access, frame, seat, tap(8, 5))
+  const back = lawnWalk(access, frame, lawn, tap(8, 9))
+  expect(out?.route).toEqual([seat, tileCentre(8, 8), tileCentre(8, 7), tileCentre(8, 6), lawn])
+  expect(back?.route).toEqual([...out!.route].reverse())
+  expect(lawnWalk(access, frame, lawn, tap(8, 8))).toBeUndefined()
+
+  // Blocking every blanket exit leaves an occupied grass/path row, which may never be crossed.
+  const blocked = [
+    { col: 7, row: 9 },
+    { col: 9, row: 9 },
+    { col: 8, row: 8 },
+  ]
+  expect(lawnWalk(lawnAccess(map, blocked, picnic), frame, seat, tap(8, 12))).toBeUndefined()
+})
+
+it("prefers an open detour to cutting across a seated member's blanket cell", () => {
+  const map = tileMapFromRows(["bbb", "ggg"])
+  const frame = mapFrame(map.cols, map.rows)
+  const seat = tileCentre(0, 0)
+  const access = lawnAccess(map, [], { seat, members: [{ col: 1, row: 0 }] })
+  const walk = lawnWalk(access, frame, seat, isoToScreen(frame, 2.5, 0.5))
+  expect(walk?.route).toEqual([
+    seat,
+    tileCentre(0, 1),
+    tileCentre(1, 1),
+    tileCentre(2, 1),
+    tileCentre(2, 0),
+  ])
+})

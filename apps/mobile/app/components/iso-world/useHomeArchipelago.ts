@@ -62,6 +62,7 @@ export function useHomeArchipelago(
   const [data, setData] = useState<ArchipelagoData | null>(null)
   const [focusedId, setFocusedId] = useState<string>()
   const [busy, setBusy] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState("")
   const gardenRevisions = useRef(new Map<string, number>())
   const gardenRequests = useRef(new Map<string, number>())
@@ -101,6 +102,7 @@ export function useHomeArchipelago(
         if (!id) return
         const request = ++latestRefresh
         const revision = gardenRevisions.current.get(id)
+        setRefreshing(true)
         try {
           const [state, garden] = await Promise.all([besideApi.state(), loadGardenSnapshot(id)])
           if (!active || request !== latestRefresh) return
@@ -116,6 +118,8 @@ export function useHomeArchipelago(
           )
         } catch {
           // Keep the current island usable if the silent refresh fails.
+        } finally {
+          if (active && request === latestRefresh) setRefreshing(false)
         }
       }
       const subscription = AppState.addEventListener("change", (next) => {
@@ -126,6 +130,7 @@ export function useHomeArchipelago(
         else void refreshFocused()
       })
       setBusy(true)
+      setRefreshing(false)
       setError("")
       Promise.all([besideApi.homebases(), besideApi.state()])
         .then(async ([bases, state]) => {
@@ -318,6 +323,7 @@ export function useHomeArchipelago(
     focusIsland,
     beginGardenUpdate,
     busy,
+    refreshing,
     error,
     setError,
   }

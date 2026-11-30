@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   AppState,
@@ -148,6 +148,7 @@ function HomeIslandScreen({
     focusIsland,
     beginGardenUpdate,
     busy,
+    refreshing,
     error,
     setError,
   } = archipelago
@@ -170,12 +171,6 @@ function HomeIslandScreen({
   const [appActive, setAppActive] = useState(
     () => AppState.currentState !== "inactive" && AppState.currentState !== "background",
   )
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) =>
-      setAppActive(state === "active"),
-    )
-    return () => subscription.remove()
-  }, [])
   const plantingLock = useRef(false)
   const viewSession = useRef<object | undefined>(undefined)
   // Follow reward links after this island’s garden has loaded.
@@ -214,7 +209,19 @@ function HomeIslandScreen({
         .map((avatar) => meadowCell(picnicFeet(avatar))),
     })
   }, [avatars, myAvatar, scene, worldItems])
-  const { feet, walking, walk } = useLawnWalk(lawn)
+  const walkActive = screenFocused && appActive && !refreshing
+  const { feet, walking, walk, stop } = useLawnWalk(lawn, walkActive)
+  useLayoutEffect(dismissWalk, [dismissWalk, lawn])
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        stop()
+        dismissWalk()
+      }
+      setAppActive(state === "active")
+    })
+    return () => subscription.remove()
+  }, [dismissWalk, stop])
   const multipleIslands = islands.length > 1
   const stops = useMemo(() => zoomStops(PixelRatio.get(), multipleIslands), [multipleIslands])
   // One island keeps main's integer zoom; snapping to pixel-aligned stops is only for the sea.
@@ -368,7 +375,7 @@ function HomeIslandScreen({
     userId,
     voyage,
   ])
-  const canWalk =
+  const canEditAvatar =
     screenFocused &&
     !walking &&
     !busy &&
@@ -377,6 +384,7 @@ function HomeIslandScreen({
     !planting &&
     !showInvite &&
     !accountAction
+  const canWalk = canEditAvatar && walkActive
 
   function findWalk(tap: ScreenPoint) {
     if (!canWalk || !lawn?.seat || !scene) return undefined
@@ -721,7 +729,7 @@ function HomeIslandScreen({
               resetCamera={cameraReset}
               selectedKey={editing ? undefined : selected ? `avatar-${selected.key}` : selectedKey}
               editAvatarAction={
-                myMembership && canWalk
+                myMembership && canEditAvatar
                   ? {
                       memberId: myMembership.userId,
                       onToggle: () => {

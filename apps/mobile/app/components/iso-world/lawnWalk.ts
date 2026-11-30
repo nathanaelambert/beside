@@ -37,12 +37,14 @@ export function lawnAccess(
     const kind = tileAt(map, col, row)?.kind
     return kind === "grass" || kind === "path" || kind === "blanket"
   }
-  function canEnter(cell: LawnCell, allowSharedSeat = false) {
+  function canEnter(cell: LawnCell, sharing?: "home" | "blanket") {
     const key = keyOf(cell)
     return (
       walkable(cell) &&
       !scenery.has(key) &&
-      (!members.has(key) || (allowSharedSeat && key === homeKey))
+      (!members.has(key) ||
+        (sharing === "home" && key === homeKey) ||
+        (sharing === "blanket" && tileAt(map, cell.col, cell.row)?.kind === "blanket"))
     )
   }
   return { seat: picnic?.seat, homeKey, walkable, canEnter }
@@ -50,6 +52,18 @@ export function lawnAccess(
 
 export type LawnAccess = ReturnType<typeof lawnAccess>
 export type LawnWalk = NonNullable<ReturnType<typeof lawnWalk>>
+
+export function canFollowWalk(
+  access: LawnAccess,
+  walk: LawnWalk,
+  point: MeadowPoint,
+  allowHome: boolean,
+) {
+  const cell = meadowCell(point)
+  const key = keyOf(cell)
+  if (allowHome && key === access.homeKey) return access.canEnter(cell, "home")
+  return access.canEnter(cell, walk.sharedBlanket?.has(key) ? "blanket" : undefined)
+}
 
 /** Find a shortest route through the meadow's edge-connected, unoccupied cells. */
 export function lawnWalk(
@@ -64,33 +78,42 @@ export function lawnWalk(
   const goalKey = keyOf(cell)
   const seat = goalKey === access.homeKey ? access.seat : undefined
   const returningHome = !!seat
-  if (!access.walkable(origin) || !access.canEnter(cell, returningHome)) return undefined
+  if (!access.walkable(origin) || !access.canEnter(cell, returningHome ? "home" : undefined))
+    return undefined
   if (originKey === goalKey) {
     if (!seat || (start.x === seat.x && start.y === seat.y)) return undefined
-    return { cell, route: [start, seat], returningHome }
+    return { cell, route: [start, seat], returningHome, sharedBlanket: undefined }
   }
 
-  // The avatar can leave its current cell even if another member shares it at the picnic.
-  const queue = [origin]
-  const parents = new Map<string, LawnCell>([[originKey, origin]])
-  for (let i = 0; i < queue.length && !parents.has(goalKey); i++) {
-    const here = queue[i]!
-    for (const [dc, dr] of neighbours) {
-      const next = { col: here.col + dc, row: here.row + dr }
-      const key = keyOf(next)
-      if (parents.has(key) || !access.canEnter(next, returningHome)) continue
-      parents.set(key, here)
-      queue.push(next)
+  function search(throughBlanket: boolean) {
+    const queue = [origin]
+    const parents = new Map<string, LawnCell>([[originKey, origin]])
+    for (let i = 0; i < queue.length; i++) {
+      const here = queue[i]!
+      for (const [dc, dr] of neighbours) {
+        const next = { col: here.col + dc, row: here.row + dr }
+        const key = keyOf(next)
+        if (key === goalKey) return { parent: here, parents }
+        if (parents.has(key) || !access.canEnter(next, throughBlanket ? "blanket" : undefined))
+          continue
+        parents.set(key, here)
+        queue.push(next)
+      }
     }
+    return undefined
   }
-  if (!parents.has(goalKey)) return undefined
 
-  const parent = parents.get(goalKey)!
+  const openPath = search(false)
+  const path = openPath ?? search(true)
+  if (!path) return undefined
+  // Allow only the shared blanket cells that were needed when the route was chosen.
+  const sharedBlanket = openPath ? undefined : new Set<string>()
   const route = [seat ?? tileCentre(cell.col, cell.row)]
-  for (let at = parent; at !== origin; at = parents.get(keyOf(at))!) {
+  for (let at = path.parent; at !== origin; at = path.parents.get(keyOf(at))!) {
     route.push(tileCentre(at.col, at.row))
+    if (sharedBlanket && !access.canEnter(at)) sharedBlanket.add(keyOf(at))
   }
   // Start at the actual feet, including when a walk was interrupted between tile centres.
   route.push(start)
-  return { cell, route: route.reverse(), returningHome }
+  return { cell, route: route.reverse(), returningHome, sharedBlanket }
 }

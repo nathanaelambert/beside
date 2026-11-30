@@ -10,7 +10,7 @@ import { paintGround } from "./paint"
 import { isoToScreen, mapFrame, screenToIso } from "./projection"
 import { house } from "./props"
 import { isConstructionVisible } from "./rewardClockArt"
-import { buildGatheringScene, buildHomeScene, hitTest, homeFrame } from "./scene"
+import { avatarDrawable, buildGatheringScene, buildHomeScene, hitTest, homeFrame } from "./scene"
 import { meadowTileMap, tileAt } from "./tilemap"
 import { avatarsForMembers } from "../pixel-world/avatars"
 
@@ -124,6 +124,15 @@ describe("home scene", () => {
       id: "reward-r1",
       itemId: "sunflower",
     })
+  })
+
+  it("selects a friend on a breathing-frame-only pixel without hit padding", () => {
+    const idle = { ...avatars[0]!.frames.idle, pixels: ["..", ".."] }
+    const breathe = { ...idle, pixels: ["x.", ".."], palette: { x: "#fff" } }
+    const friend = { ...avatars[0]!, frames: { idle, blink: idle, breathe } }
+    const drawable = avatarDrawable(scene.frame, scene.map, friend, 8.5, 8.5)
+    expect(hitTest([drawable], drawable.x + 1, drawable.y + 1)).toEqual(drawable.hit)
+    expect(hitTest([drawable], drawable.x + drawable.width - 1, drawable.y + 1)).toBeUndefined()
   })
 
   it("maps a planting tap to the centre of the tapped tile", () => {

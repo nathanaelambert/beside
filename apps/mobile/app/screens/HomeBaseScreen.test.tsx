@@ -14,6 +14,7 @@ import { plantableTiles, tileCentre } from "@/components/iso-world/homeWorld"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { isoToScreen, type ScreenPoint } from "@/components/iso-world/projection"
 import { hitTest } from "@/components/iso-world/scene"
+import * as homeArchipelago from "@/components/iso-world/useHomeArchipelago"
 import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
 import { useAuth, type AuthContextType } from "@/context/AuthContext"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
@@ -383,6 +384,32 @@ it("updates the avatar position and depth during a walk and ignores new movement
   }
 })
 
+it("animates through the crowded blanket and settles back on the exact home seat", async () => {
+  mockPicnicRoster(16, 5)
+  jest.mocked(useReducedMotion).mockReturnValue(false)
+  const screen = openScreen()
+  await screen.findByTestId("start-planting-oak")
+  jest.useFakeTimers()
+  try {
+    const seat = avatarDrawable("alice")
+    const destination = tapTile(8, 5)
+    act(() => canvasProps().walkAction!.onPress())
+    act(() => jest.advanceTimersByTime(160))
+    expect(avatarDrawable("alice").baseY).not.toBe(seat.baseY)
+    expect(canvasProps().editAvatarAction).toBeUndefined()
+    act(() => jest.advanceTimersByTime(2000))
+    expect(avatarDrawable("alice")).toMatchObject({ baseX: destination.x, baseY: destination.y })
+
+    tapTile(8, 9)
+    act(() => canvasProps().walkAction!.onPress())
+    act(() => jest.advanceTimersByTime(2000))
+    expect(avatarDrawable("alice")).toBe(seat)
+  } finally {
+    screen.unmount()
+    jest.useRealTimers()
+  }
+})
+
 it("clears a walk target on a hit and reserves the walked tile for oak and reward placement", async () => {
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
   const screen = openScreen()
@@ -736,6 +763,85 @@ function mockAppState() {
     })
   return { changeAppState, restore: () => subscribe.mockImplementation(originalSubscribe) }
 }
+
+it("dismisses a still-reachable preview when a garden update relocates the avatar", async () => {
+  const useActualArchipelago = homeArchipelago.useHomeArchipelago
+  let beginGardenUpdate: ReturnType<typeof useActualArchipelago>["beginGardenUpdate"]
+  const spy = jest
+    .spyOn(homeArchipelago, "useHomeArchipelago")
+    .mockImplementation(function useObservedArchipelago(...args) {
+      const archipelago = useActualArchipelago(...args)
+      beginGardenUpdate = archipelago.beginGardenUpdate
+      return archipelago
+    })
+  const screen = openScreen()
+  try {
+    await screen.findByTestId("start-planting-oak")
+    const seat = avatarDrawable("alice")
+    tapTile(8, 5)
+    act(() => canvasProps().walkAction!.onPress())
+    tapTile(7, 5)
+    expect(canvasProps().previewTile).toEqual({ col: 7, row: 5 })
+
+    // Publish a garden snapshot while the app stays active and the popup is open.
+    act(() => {
+      beginGardenUpdate(base.id)({ oak: null, rewards: [rewardPlacement(tileCentre(8, 5))] })
+    })
+    expect(avatarDrawable("alice")).toMatchObject({ baseX: seat.baseX, baseY: seat.baseY })
+    expect(canvasProps().previewTile).toBeUndefined()
+    expect(canvasProps().walkAction).toBeUndefined()
+    tapTile(7, 5)
+    expect(canvasProps().previewTile).toEqual({ col: 7, row: 5 })
+  } finally {
+    screen.unmount()
+    spy.mockRestore()
+  }
+})
+
+it("cancels a walk at backgrounding and waits for the foreground garden refresh before allowing a new walk", async () => {
+  const { changeAppState, restore } = mockAppState()
+  jest.mocked(useReducedMotion).mockReturnValue(false)
+  const screen = openScreen()
+  try {
+    await screen.findByTestId("start-planting-oak")
+    jest.useFakeTimers()
+    const seat = avatarDrawable("alice")
+    const destination = tapTile(8, 5)
+    act(() => canvasProps().walkAction!.onPress())
+    act(() => jest.advanceTimersByTime(80))
+    const stoppedAt = avatarDrawable("alice")
+    expect(stoppedAt.baseY).not.toBe(seat.baseY)
+    expect(stoppedAt.baseY).not.toBe(destination.y)
+
+    await changeAppState("background")
+    let resolveGarden!: (garden: HomebaseGarden) => void
+    jest.mocked(besideApi.homebaseGarden).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveGarden = resolve
+      }),
+    )
+    await changeAppState("active")
+    expect(besideApi.homebaseGarden).toHaveBeenCalledTimes(2)
+    act(() => jest.advanceTimersByTime(10_000))
+    expect(avatarDrawable("alice").baseY).toBe(stoppedAt.baseY)
+    tapTile(8, 5)
+    expect(canvasProps().walkAction).toBeUndefined()
+
+    await act(async () =>
+      resolveGarden({ oak: null, rewards: [rewardPlacement(tileCentre(8, 6))] }),
+    )
+    expect(avatarDrawable("alice").baseY).toBe(stoppedAt.baseY)
+    expect(canvasProps().walkAction).toBeUndefined()
+    tapTile(8, 6)
+    expect(canvasProps().walkAction).toBeUndefined()
+    tapTile(8, 5)
+    expect(canvasProps().previewTile).toEqual({ col: 8, row: 5 })
+  } finally {
+    screen.unmount()
+    restore()
+    jest.useRealTimers()
+  }
+})
 
 it("clears a walked position when a new member takes a seat on that tile", async () => {
   const { changeAppState, restore } = mockAppState()
