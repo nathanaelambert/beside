@@ -13,6 +13,7 @@ import type { MeadowPoint } from "@beside/api-client/garden"
 import { useFocusEffect } from "@react-navigation/native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
+import { AccountUpgradeSheet } from "@/components/AccountUpgradeSheet"
 import {
   focusedIslandLayers,
   snapZoom,
@@ -115,7 +116,13 @@ function HomeIslandScreen({
   archipelago: ReturnType<typeof useHomeArchipelago>
   retry: () => void
 }) {
-  const { logout } = useAuth()
+  const { user, logout } = useAuth()
+  const [accountAction, setAccountAction] = useState<{ run?: () => void } | null>(null)
+
+  function requireAccount(action: () => void) {
+    if (user?.isGuest) setAccountAction({ run: action })
+    else action()
+  }
   const {
     data: shared,
     focused,
@@ -209,6 +216,21 @@ function HomeIslandScreen({
     travel(id)
   }
   const selected = avatars.find((avatar) => avatar.key === selectedKey)
+  const myMembership = shared?.state.memberships.find(
+    (member) => member.connectionId === homebase?.id && member.userId === userId,
+  )
+  const selectedOwnAvatar = !!selected && selected.key === myMembership?.userId
+  const selectedFriend = selectedOwnAvatar ? undefined : selected
+
+  function editAvatar() {
+    if (!homebase || !myMembership) return
+    setSelectedKey(undefined)
+    navigation.navigate("AvatarEditor", {
+      connectionId: homebase.id,
+      homebaseName: homebase.name,
+      appearance: myMembership.avatarAppearance,
+    })
+  }
   const oak = data?.garden?.oak
   const placements = useMemo(() => placedRewards(data?.garden), [data?.garden])
   const placedIds = useMemo(() => new Set(placements.map((p) => p.rewardId)), [placements])
@@ -349,8 +371,9 @@ function HomeIslandScreen({
     consumedLink.current = rewardId
     navigation.setParams({ rewardId: undefined, place: undefined })
     const placed = placedRewards(garden).find((p) => p.rewardId === rewardId)
-    if (place && !placed) startPlacingReward(homebaseId, reward.id, reward.itemId, garden)
-    else if (placed) {
+    if (place && !placed) {
+      requireAccount(() => startPlacingReward(homebaseId, reward.id, reward.itemId, garden))
+    } else if (placed) {
       setSelectedKey(rewardKey(rewardId))
       setFocus(placed)
       setCameraReset((value) => value + 1)
@@ -386,7 +409,10 @@ function HomeIslandScreen({
       return
     }
     if (!editing || !homebase || !target) {
-      setSelectedKey(hit?.id)
+      // Tapping your own avatar is a temporary way to edit it until profile settings exist.
+      setSelectedKey(
+        hit?.type === "avatar" && selectedOwnAvatar && hit.id === selectedKey ? undefined : hit?.id,
+      )
       return
     }
     const { point, rejection } = plantingTap(scene!.frame, x, y, occupied)
@@ -611,6 +637,11 @@ function HomeIslandScreen({
               }
               resetCamera={cameraReset}
               selectedKey={editing ? undefined : selected ? `avatar-${selected.key}` : selectedKey}
+              editAvatarAction={
+                selectedOwnAvatar && selected && !busy && !editing
+                  ? { memberId: selected.key, onPress: editAvatar }
+                  : undefined
+              }
               guideTiles={editing ? guideTiles : undefined}
               previewTile={
                 position ? { col: (position.x - 8) / 16, row: (position.y - 8) / 16 } : undefined
@@ -618,7 +649,7 @@ function HomeIslandScreen({
               onTap={tapWorld}
               onPinch={changeZoom}
               detailedSea
-              accessibilityLabel={`${homebase.name}, an island garden. ${members.length} members: ${members.map((member) => member.name).join(", ")}. ${multipleIslands ? "Use the island buttons or tap another island to sail there. " : ""}${editing ? `Tap a marked lawn tile to preview the ${placingItem?.name ?? "oak"}, or use Suggest spot.` : "Drag to explore, pinch to zoom. Tap a friend or reward to learn about it."}`}
+              accessibilityLabel={`${homebase.name}, an island garden. ${members.length} members: ${members.map((member) => member.name).join(", ")}. ${multipleIslands ? "Use the island buttons or tap another island to sail there. " : ""}${editing ? `Tap a marked lawn tile to preview the ${placingItem?.name ?? "oak"}, or use Suggest spot.` : "Drag to explore, pinch to zoom. Tap your avatar to edit it or a friend or reward to learn about it."}`}
             />
             <View
               pointerEvents="none"
@@ -721,7 +752,7 @@ function HomeIslandScreen({
                 accessibilityRole="button"
                 accessibilityState={{ expanded: editing }}
                 style={styles.secondary}
-                onPress={startPlanting}
+                onPress={() => requireAccount(startPlanting)}
               >
                 <Text text="Plant a tree" weight="medium" style={styles.secondaryText} />
               </Pressable>
@@ -789,11 +820,13 @@ function HomeIslandScreen({
                 accessibilityRole="button"
                 style={styles.logout}
                 onPress={() =>
-                  startPlacingReward(
-                    homebase.id,
-                    selectedPlacement.rewardId,
-                    selectedPlacement.itemId,
-                    data.garden!,
+                  requireAccount(() =>
+                    startPlacingReward(
+                      homebase.id,
+                      selectedPlacement.rewardId,
+                      selectedPlacement.itemId,
+                      data.garden!,
+                    ),
                   )
                 }
               >
@@ -824,7 +857,7 @@ function HomeIslandScreen({
               {growthLabel}
             </View>
           </View>
-        ) : !selected && nextUp && nextUpItem && !editing ? (
+        ) : !selectedFriend && nextUp && nextUpItem && !editing ? (
           <View style={[styles.detail, styles.waiting]} testID="homebase-reward-waiting">
             <View style={styles.thumbnail}>
               <RewardSprite item={nextUpItem} scale={1.5} />
@@ -846,9 +879,12 @@ function HomeIslandScreen({
               accessibilityRole="button"
               style={styles.placeButton}
               onPress={() =>
-                homebase &&
-                data?.garden &&
-                startPlacingReward(homebase.id, nextUp.id, nextUp.itemId, data.garden)
+                requireAccount(
+                  () =>
+                    homebase &&
+                    data?.garden &&
+                    startPlacingReward(homebase.id, nextUp.id, nextUp.itemId, data.garden),
+                )
               }
             >
               <Text text="Place" weight="medium" style={styles.primaryText} />
@@ -856,30 +892,32 @@ function HomeIslandScreen({
           </View>
         ) : (
           <View style={styles.detail}>
-            {selected && (
+            {selectedFriend && (
               <View style={styles.thumbnail}>
                 <RewardSprite
                   item={{
-                    id: selected.key,
-                    name: selected.name,
+                    id: selectedFriend.key,
+                    name: selectedFriend.name,
                     category: "Friends",
-                    artifact: selected.frames.idle,
+                    artifact: selectedFriend.frames.idle,
                   }}
-                  scale={avatarThumbnailScale(selected, 3)}
+                  scale={avatarThumbnailScale(selectedFriend, 3)}
                 />
               </View>
             )}
             <View style={styles.detailText}>
               <Text
                 testID="homebase-selected-member"
-                text={selected?.name ?? "Your people, together"}
+                text={selectedFriend?.name ?? "Your people, together"}
                 weight="semiBold"
                 style={styles.sectionTitle}
                 accessibilityLiveRegion="polite"
               />
               <Text
                 text={
-                  selected ? "Part of your home base." : "Tap a friend or reward on the island."
+                  selectedFriend
+                    ? "Part of your home base."
+                    : "Tap a friend or reward on the island."
                 }
                 style={styles.description}
               />
@@ -900,7 +938,9 @@ function HomeIslandScreen({
             disabled={!homebase || !!voyage}
             style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
             onPress={() =>
-              homebase && navigation.navigate("ActivityCreate", { connectionId: homebase.id })
+              requireAccount(() => {
+                if (homebase) navigation.navigate("ActivityCreate", { connectionId: homebase.id })
+              })
             }
           >
             <Text text="New activity" weight="medium" style={styles.primaryText} />
@@ -911,13 +951,35 @@ function HomeIslandScreen({
             disabled={!homebase || !!voyage}
             style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
             onPress={() =>
-              homebase && navigation.navigate("Activities", { connectionId: homebase.id })
+              requireAccount(() => {
+                if (homebase) navigation.navigate("Activities", { connectionId: homebase.id })
+              })
             }
           >
             <Text text="Activities" weight="medium" style={styles.secondaryText} />
           </Pressable>
         </View>
+        {user?.isGuest && (
+          <Pressable
+            accessibilityRole="button"
+            testID="homebase-save-account"
+            style={styles.logout}
+            onPress={() => setAccountAction({})}
+          >
+            <Text text="Save account" style={styles.smallText} />
+          </Pressable>
+        )}
       </View>
+      {accountAction && (
+        <AccountUpgradeSheet
+          onCancel={() => setAccountAction(null)}
+          onSaved={() => {
+            setAccountAction(null)
+            retry()
+            accountAction.run?.()
+          }}
+        />
+      )}
       {editing && target?.kind === "reward" && placingItem && data && (
         <PlaceRewardPanel
           item={placingItem}

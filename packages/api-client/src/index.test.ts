@@ -207,3 +207,93 @@ it("plans a reward upgrade through the milestone API", async () => {
     ],
   );
 });
+
+it("keeps the bearer token when upgrading the guest and saving island avatar art", async () => {
+  const guest = {
+    id: "user_1",
+    name: "Rowan",
+    email: null,
+    isGuest: true,
+    color: "moss",
+  };
+  const member = { ...guest, email: "rowan@example.test", isGuest: false };
+  const appearance = {
+    version: 1,
+    skin: "deep",
+    hair: "ponytail",
+    hairColor: "chestnut",
+    glasses: "round",
+    outfit: "sage-tunic",
+  } as const;
+  const requests: {
+    path: string;
+    authorization: string | null;
+    body: unknown;
+    method?: string;
+  }[] = [];
+  const client = new BesideClient(
+    "https://api.example.test",
+    async (url, init) => {
+      const parsed = new URL(String(url));
+      const path = parsed.pathname + parsed.search;
+      requests.push({
+        path,
+        authorization: new Headers(init?.headers).get("Authorization"),
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        method: init?.method,
+      });
+      switch (parsed.pathname) {
+        case "/api/v1/auth/guest":
+          return Response.json(
+            {
+              token: "guest-token",
+              user: guest,
+              expiresAt: "2030-01-01T00:00:00Z",
+            },
+            { status: 201 },
+          );
+        case "/api/v1/auth/upgrade":
+          return Response.json(member);
+        case "/api/v1/homebases":
+          return Response.json([]);
+        default:
+          return Response.json(appearance);
+      }
+    },
+  );
+  const join = { name: guest.name, inviteCode: "invite/code" };
+  const upgrade = { email: member.email, password: "my-long-test-password" };
+  assert.deepEqual((await client.joinAsGuest(join)).user, guest);
+  await client.homebases(join.inviteCode);
+  assert.deepEqual(await client.upgradeGuestAccount(upgrade), member);
+  assert.deepEqual(
+    await client.saveHomebaseAvatar("island/1", appearance),
+    appearance,
+  );
+  assert.deepEqual(requests, [
+    {
+      method: "POST",
+      path: "/api/v1/auth/guest",
+      authorization: null,
+      body: join,
+    },
+    {
+      method: "GET",
+      path: "/api/v1/homebases?inviteCode=invite%2Fcode",
+      authorization: "Bearer guest-token",
+      body: undefined,
+    },
+    {
+      method: "POST",
+      path: "/api/v1/auth/upgrade",
+      authorization: "Bearer guest-token",
+      body: upgrade,
+    },
+    {
+      method: "PUT",
+      path: "/api/v1/homebases/island%2F1/avatar",
+      authorization: "Bearer guest-token",
+      body: appearance,
+    },
+  ]);
+});

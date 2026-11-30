@@ -22,6 +22,7 @@ The migration seeds templates and the eight reward items, with no demo accounts.
 Register without an invitation code to create an ordinary, inviteable home base.
 Pass optional `inviteCode` during registration to join an existing home base instead;
 no extra base is created. An invalid code rolls back the account so signup can be retried.
+Invited signups and new invitation joins start with a randomly selected avatar.
 The migrator can be run again safely and uses a transaction and migration lock.
 
 - API: `http://localhost:3001/api/v1`
@@ -35,6 +36,36 @@ Docs and liveness work before database configuration. Data routes require a
 configured, migrated database. `PORT` defaults to 3001.
 
 ## Use the API
+
+### Guest visits and saved accounts
+
+| Request | Input and result |
+| --- | --- |
+| `POST /api/v1/auth/guest` | Send `{ name, inviteCode }`. Returns `201` with `{ token, expiresAt, user }` and a 30-day bearer session. The profile has `email: null` and `isGuest: true`. An invalid invitation returns `404` and rolls back the visit. |
+| `POST /api/v1/auth/upgrade` | Send `{ email, password, name? }` with the guest bearer token. Returns `200` with the same user's upgraded profile and `isGuest: false`. An existing account or occupied email returns `409`. |
+| `PUT /api/v1/homebases/:homebaseId/avatar` | Send a version 1 appearance with `skin`, `hair`, `hairColor`, `glasses`, and `outfit`. Returns `200` with the saved appearance. The bearer session identifies the member whose avatar changes. Missing membership returns `404`. |
+
+These request bodies reject unknown fields. Display names are trimmed and must
+contain 1–200 characters. Guest invitation codes are trimmed and must contain
+20–100 characters. Upgrade uses the registration email rules and a 12–128
+character password. Guest joins and upgrades each allow 30 attempts per IP
+per 15 minutes and return `429` when the limit is reached.
+
+Guests can read `GET /auth/me`, `GET /state`, `GET /homebases`, and
+`GET /homebases/:homebaseId/garden`. They can save their own island avatar,
+upgrade their account, and revoke the session with `POST /auth/logout`.
+Other bearer-protected routes return `403`. A guest snapshot includes the
+invited island, active members and their avatars, and earned rewards. Guest
+reads leave expired milestone settlement to account reads or scheduled jobs.
+Guest Home Base listings return `inviteCode: null`. Pass a known code as
+`GET /homebases?inviteCode=…` to check whether it matches an existing membership.
+
+A guest sees the island without joining activities or receiving domain event
+deliveries. Upgrading retains the same user ID, token, memberships, and avatars.
+It records a milestone-zero join for each existing Home Base activity and
+preserves the rosters on saved rewards. Revoked or expired guest sessions hide
+the guest from the active roster. Migration 011 adds the optional appearance
+on `homebase_member` and allows a null email on `app_user`.
 
 ### Shared starter oak
 
@@ -95,13 +126,13 @@ await api.recordLog({
 ```
 
 Every home base, including the one created during signup, has an invitation code
-available immediately from `client.homebases()`. Give a friend that code to pass as
+available immediately to credentialed members from `client.homebases()`. Give a friend that code to pass as
 `inviteCode` in `client.register({ name, email, password, inviteCode })`, or to join
 later through `joinHomebase`. Joining initializes
 participation in existing activities without changing previously saved reward
 rosters. To require both people for a reward, have both join before planning it.
-Invitation codes grant membership to anyone who has them; members can retrieve
-their space's code through `GET /homebases`.
+Invitation codes grant membership to anyone who has them. A friend can also
+visit through `client.joinAsGuest({ name, inviteCode })`.
 
 Registration/login returns a 30-day opaque bearer token. Send
 `Authorization: Bearer <token>`; `logout()` revokes it. Tokens are stored hashed
@@ -122,8 +153,8 @@ your computer's LAN address instead of localhost.
 All data routes are under `/api/v1` and require a bearer session. See the served
 OpenAPI document for request fields, response schemas, and HTTP status codes.
 
-- Auth: register, login, current user, logout.
-- Home bases: list, create, join with invitation code, rename, delete.
+- Auth: register, login, guest join, account upgrade, current user, logout.
+- Home bases: list, create, join with invitation code, rename, delete, save own avatar.
 - Read: state, templates, catalog, subjects, activities, milestones, logs,
   rewards, events.
 - Write: create subjects/activities/milestones, link subjects, change personal
@@ -136,7 +167,7 @@ OpenAPI document for request fields, response schemas, and HTTP status codes.
   [the design note](../../docs/experiments/rewards-equal-value.md). For a local demo, run
   `scripts/seed-equal-rewards-demo.ts` (it wipes the local database it is given).
 
-Every home-base member can edit and delete its records; there are no owner/admin
+Every credentialed home-base member can edit and delete its records. There are no owner/admin
 roles in this first pass. The playground exposes inline Edit/Delete controls, with
 a separate confirmation describing the deletion scope.
 

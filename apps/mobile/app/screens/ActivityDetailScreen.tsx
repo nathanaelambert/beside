@@ -20,7 +20,7 @@ import { PixelArtSprite } from "@/components/BesideMark"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { buildGatheringScene } from "@/components/iso-world/scene"
 import { MilestoneReward, RewardLanded } from "@/components/MilestoneReward"
-import { avatarsForMembers } from "@/components/pixel-world/avatars"
+import { avatarsForMembers, memberAvatarAppearances } from "@/components/pixel-world/avatars"
 import { avatarThumbnailScale, detailedAvatar } from "@/components/pixel-world/detailedAvatars"
 import { catalogue } from "@/components/pixel-world/scene"
 import {
@@ -136,14 +136,18 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     }, []),
   )
   const activity = data?.activities.find((a) => a.id === activityId)
+  const participants = data?.participations.filter((row) => row.activityId === activityId) ?? []
+  const participantIds = new Set(participants.map((row) => row.userId))
   const homebaseMemberIds =
     data?.memberships
       .filter((membership) => membership.connectionId === activity?.connectionId)
       .map((membership) => membership.userId) ?? []
   const members = homebaseMemberIds
+    .filter((id) => participantIds.has(id))
     .map((id) => data?.users.find((user) => user.id === id))
     .filter((member) => member !== undefined)
-  const memberAvatars = avatarsForMembers(members).map(detailedAvatar)
+  const appearances = memberAvatarAppearances(data?.memberships ?? [], activity?.connectionId)
+  const memberAvatars = avatarsForMembers(members, appearances).map(detailedAvatar)
   const timeZone = schedules[0]?.configuration.timeZone ?? "America/Toronto"
   const snapshotTime = Date.parse(data?.serverTime ?? "")
   const now = Number.isFinite(snapshotTime)
@@ -156,10 +160,9 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
   const currentAttendance = attendanceMembers(data?.logs ?? [], currentOccurrence?.id)
   const itemFor = (itemId: string): RewardItem | undefined =>
     data?.rewardItems.find((item) => item.id === itemId) ?? catalogue.get(itemId)
-  const activeRoster =
-    data?.participations
-      .filter((p) => p.activityId === activityId && p.status === "active")
-      .map((p) => p.userId) ?? []
+  const activeRoster = participants
+    .filter((row) => row.status === "active")
+    .map((row) => row.userId)
   const activeIds = new Set(activeRoster)
   const activeNames = members
     .filter((member) => activeIds.has(member.id))
@@ -354,6 +357,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       reward.requiredUserIds.map(
         (id) => data.users.find((u) => u.id === id) ?? { id, name: "Member" },
       ),
+      appearances,
     )
     if (!open) {
       const detail =

@@ -23,7 +23,7 @@ import {
 } from "./scene"
 import { worldArtAssets } from "./worldArtAssets"
 import { detailedSpriteBitmap } from "./worldDetailArt"
-import { avatarsForMembers } from "../pixel-world/avatars"
+import { avatarsForMembers, memberAvatarAppearances } from "../pixel-world/avatars"
 import { detailedAvatar } from "../pixel-world/detailedAvatars"
 import { oakAt } from "../pixel-world/starterOak"
 
@@ -233,11 +233,14 @@ export function useHomeArchipelago(
     return data.order.flatMap((id) => {
       const homebase = data.bases.find((base) => base.id === id)
       if (!homebase) return []
-      const members = homebase.memberIds.map(
-        (memberId) =>
-          data.state.users.find((u) => u.id === memberId) ?? { id: memberId, name: "Member" },
-      )
-      const avatars = avatarsForMembers(members).map(detailedAvatar)
+      const members = data.state.memberships
+        .filter((member) => member.connectionId === id)
+        .map(
+          ({ userId }) =>
+            data.state.users.find((user) => user.id === userId) ?? { id: userId, name: "Member" },
+        )
+      const appearances = memberAvatarAppearances(data.state.memberships, id)
+      const avatars = avatarsForMembers(members, appearances).map(detailedAvatar)
       const snapshot = data.gardens[id]
       const garden = snapshot?.garden
       const serverTime = Date.parse(garden?.serverTime ?? "")

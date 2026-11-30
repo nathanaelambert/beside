@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NotFoundException } from "@nestjs/common";
 import type { PoolClient } from "pg";
+import type { AvatarAppearance } from "@beside/domain/avatar";
 import { execute, id } from "@beside/domain/model";
 import { loadDatabase, persistChanges } from "./db/storage.ts";
 
@@ -31,6 +32,13 @@ export async function joinHomebase(
   client: PoolClient,
   userId: string,
   inviteCode: string,
+  {
+    avatarAppearance,
+    enrollInActivities = true,
+  }: {
+    avatarAppearance?: AvatarAppearance;
+    enrollInActivities?: boolean;
+  } = {},
 ) {
   const invite = await client.query(
     "SELECT homebase_id FROM homebase_invite WHERE code = $1",
@@ -41,24 +49,46 @@ export async function joinHomebase(
       "Invitation code was not found. Check the code and try again.",
     );
   const homebaseId = invite.rows[0].homebase_id as string;
+  const membership = await client.query(
+    `INSERT INTO homebase_member(id, connection_id, user_id, avatar_appearance)
+     VALUES ($1, $2, $3, $4) ON CONFLICT (connection_id, user_id) DO NOTHING`,
+    [id("member"), homebaseId, userId, avatarAppearance],
+  );
+  if (!membership.rowCount) return { entityId: homebaseId, duplicate: true };
+  if (enrollInActivities)
+    await enrollHomebaseMemberInActivities(client, userId, homebaseId);
+  return { entityId: homebaseId, duplicate: false };
+}
+
+/** Run inside the caller's locked transaction after membership or credentials are saved. */
+export async function enrollHomebaseMemberInActivities(
+  client: PoolClient,
+  userId: string,
+  homebaseId?: string,
+) {
   const before = await loadDatabase(client);
-  if (
-    before.memberships.some(
-      (member) =>
-        member.connectionId === homebaseId && member.userId === userId,
-    )
-  )
-    return { entityId: homebaseId, duplicate: true };
+  const bases = new Set(
+    before.memberships
+      .filter(
+        (member) =>
+          member.userId === userId &&
+          (!homebaseId || member.connectionId === homebaseId),
+      )
+      .map((member) => member.connectionId),
+  );
+  const enrolled = new Set(
+    before.participations
+      .filter((row) => row.userId === userId)
+      .map((row) => row.activityId),
+  );
+  const activities = before.activities.filter(
+    (activity) =>
+      bases.has(activity.connectionId) && !enrolled.has(activity.id),
+  );
+  if (!activities.length) return;
   let after = structuredClone(before);
-  after.memberships.push({
-    id: id("member"),
-    connectionId: homebaseId,
-    userId,
-  });
   const now = new Date().toISOString();
-  for (const activity of after.activities.filter(
-    (activity) => activity.connectionId === homebaseId,
-  )) {
+  for (const activity of activities) {
     const root = after.milestones.find(
       (milestone) =>
         milestone.activityId === activity.id && milestone.kind === "join",
@@ -91,5 +121,4 @@ export async function joinHomebase(
     ).db;
   }
   await persistChanges(client, before, after);
-  return { entityId: homebaseId, duplicate: false };
 }

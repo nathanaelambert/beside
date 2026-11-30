@@ -45,6 +45,32 @@ describe("public API contract without a database", () => {
         .security,
     );
     assert.ok(body.paths["/api/v1/auth/register"].post);
+    const guest = body.paths["/api/v1/auth/guest"].post;
+    assert.deepEqual(body.components.schemas.JoinAsGuest.required, [
+      "name",
+      "inviteCode",
+    ]);
+    assert.equal(
+      body.components.schemas.JoinAsGuest.additionalProperties,
+      false,
+    );
+    assert.ok(guest.responses[201]);
+    assert.ok(guest.responses[404]);
+    assert.ok(guest.responses[429]);
+    const upgrade = body.paths["/api/v1/auth/upgrade"].post;
+    assert.ok(upgrade.security);
+    assert.ok(upgrade.responses[200]);
+    assert.ok(upgrade.responses[409]);
+    assert.ok(upgrade.responses[429]);
+    assert.equal(
+      body.components.schemas.UpgradeGuestAccount.properties.password.minLength,
+      12,
+    );
+    assert.ok(body.paths["/api/v1/homebases/{homebaseId}/avatar"].put.security);
+    assert.equal(
+      body.components.schemas.AvatarAppearance.additionalProperties,
+      false,
+    );
     assert.equal(body.components.schemas.CreateLog.additionalProperties, false);
     assert.ok(
       !body.components.schemas.CreateLog.required.includes("occurredAt"),
@@ -284,6 +310,7 @@ describe(
         ).rowCount,
         0,
       );
+      assert.ok(alice.user.email);
       const { body } = await request(app.getHttpServer())
         .post("/api/v1/auth/login")
         .send({ email: alice.user.email.toUpperCase(), password })

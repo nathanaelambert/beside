@@ -10,7 +10,7 @@
   },
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/*.test.ts"
+    "test": "node --conditions=source --experimental-strip-types --test src/*.test.ts"
   },
   "dependencies": {
     "@beside/domain": "workspace:*"

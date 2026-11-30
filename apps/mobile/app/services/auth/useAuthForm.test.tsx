@@ -9,7 +9,13 @@ jest.mock("@/context/AuthContext", () => ({
 }))
 
 const session: Session = {
-  user: { id: "user1", name: "Example Member", email: "member@example.com", color: "blue" },
+  user: {
+    id: "user1",
+    name: "Example Member",
+    email: "member@example.com",
+    color: "blue",
+    isGuest: false,
+  },
   token: "test-session",
   expiresAt: "2030-01-01T00:00:00Z",
 }

@@ -25,6 +25,7 @@ import * as SplashScreen from "expo-splash-screen"
 import { KeyboardProvider } from "react-native-keyboard-controller"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 
+import inviteLinks from "../invite-links.json"
 import { AuthProvider } from "./context/AuthContext"
 import { initI18n } from "./i18n"
 import { AppNavigator } from "./navigators/AppNavigator"
@@ -43,6 +44,8 @@ const config = {
     Login: {
       path: "",
     },
+    HomeBase: "home",
+    GuestJoin: "join/:inviteCode?",
     Welcome: "welcome",
     RewardItems: "rewards",
     PixelWorld: "world",
@@ -95,7 +98,7 @@ export function App() {
   }
 
   const linking = {
-    prefixes: [prefix],
+    prefixes: [prefix, "beside://", `https://${inviteLinks.host}`],
     config,
   }
 

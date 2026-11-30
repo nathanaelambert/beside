@@ -7,13 +7,11 @@ import {
   useEffect,
   useState,
 } from "react"
-import type { Session } from "@beside/api-client"
+import type { AuthUser, Session, UpgradeGuestAccountInput } from "@beside/api-client"
 
 import { besideApi } from "@/services/api/beside"
 import { sessionToken } from "@/services/session/sessionToken"
 import { remove } from "@/utils/storage"
-
-type AuthUser = Session["user"]
 
 export type AuthContextType = {
   isAuthenticated: boolean
@@ -21,6 +19,7 @@ export type AuthContextType = {
   restoreError: string
   user: AuthUser | null
   completeSignIn: (session: Session) => Promise<void>
+  upgradeGuestAccount: (input: UpgradeGuestAccountInput) => Promise<AuthUser>
   retryRestore: () => void
   logout: () => Promise<void>
 }
@@ -92,6 +91,12 @@ export const AuthProvider: FC<PropsWithChildren> = ({ children }) => {
     remove("NAVIGATION_STATE")
   }, [])
 
+  const upgradeGuestAccount = useCallback(async (input: UpgradeGuestAccountInput) => {
+    const upgraded = await besideApi.upgradeGuestAccount(input)
+    setUser((current) => (current?.id === upgraded.id ? upgraded : current))
+    return upgraded
+  }, [])
+
   return (
     <AuthContext.Provider
       value={{
@@ -100,6 +105,7 @@ export const AuthProvider: FC<PropsWithChildren> = ({ children }) => {
         restoreError,
         user,
         completeSignIn,
+        upgradeGuestAccount,
         retryRestore: () => setRestoreAttempt((attempt) => attempt + 1),
         logout,
       }}

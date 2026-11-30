@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { avatarAppearanceSchema } from "./avatar.ts";
 import type { Database } from "./types.ts";
 import {
   migrateDemoIdentity,
@@ -156,12 +157,19 @@ export const databaseSchema = z.object({
     z.object({
       id: key,
       name: key,
-      email: z.email(),
+      email: z.email().nullable(),
       color: z.enum(["blue", "rose", "moss"]),
     }),
   ).min(1),
   connections: rows(z.object({ id: key, name: key })),
-  memberships: rows(z.object({ id: key, connectionId: key, userId: key })),
+  memberships: rows(
+    z.object({
+      id: key,
+      connectionId: key,
+      userId: key,
+      avatarAppearance: avatarAppearanceSchema.optional(),
+    }),
+  ),
   subjectTemplates: rows(
     z.object({ id: key, name: key, category, fields: z.array(key), unit: key }),
   ).min(1),
@@ -324,7 +332,7 @@ export function parseDatabase(input: unknown): Database {
       (m) => m.connectionId === connectionId && m.userId === userId,
     );
   unique(
-    db.users.map((u) => u.email),
+    db.users.map((u) => u.email).filter((email) => email !== null),
     "user email",
   );
   for (const m of db.memberships) {

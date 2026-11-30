@@ -13,7 +13,12 @@ jest.mock("expo-secure-store", () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: "device-only",
 }))
 jest.mock("@/services/api/beside", () => ({
-  besideApi: { setToken: jest.fn(), me: jest.fn(), logout: jest.fn() },
+  besideApi: {
+    setToken: jest.fn(),
+    me: jest.fn(),
+    logout: jest.fn(),
+    upgradeGuestAccount: jest.fn(),
+  },
 }))
 jest.mock("@/utils/storage", () => ({ remove: jest.fn() }))
 
@@ -22,6 +27,7 @@ const profile: Session["user"] = {
   name: "Example Member",
   email: "member@example.com",
   color: "blue",
+  isGuest: false,
 }
 const session: Session = { user: profile, token: "test-session", expiresAt: "2030-01-01T00:00:00Z" }
 
@@ -87,4 +93,22 @@ it("does not sign in when secure storage fails", async () => {
   })
   expect(besideApi.logout).toHaveBeenCalled()
   expect(result.current.isAuthenticated).toBe(false)
+})
+
+it("upgrades the current profile in place and keeps the saved token", async () => {
+  const guest = { ...profile, email: null, isGuest: true }
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(session.token)
+  jest.mocked(besideApi.me).mockResolvedValue(guest)
+  jest.mocked(besideApi.upgradeGuestAccount).mockResolvedValue(profile)
+  const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider })
+  await waitFor(() => expect(result.current.user).toEqual(guest))
+  const payload = { email: profile.email!, password: "my-long-test-password", name: profile.name }
+  await act(async () => {
+    await result.current.upgradeGuestAccount(payload)
+  })
+  expect(result.current.user).toEqual(profile)
+  expect(besideApi.upgradeGuestAccount).toHaveBeenCalledWith(payload)
+  expect(besideApi.setToken).toHaveBeenCalledTimes(1)
+  expect(SecureStore.setItemAsync).not.toHaveBeenCalled()
+  expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled()
 })

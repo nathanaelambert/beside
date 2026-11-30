@@ -9,11 +9,13 @@ export type {
 import type {
   ApiHomebase,
   ApiState,
+  AuthUser,
   CreateActivityInput,
   CreateLogInput,
   CreateMilestoneInput,
   CreateSubjectInput,
   HomebaseGarden,
+  JoinAsGuestInput,
   LoginInput,
   MutationResult,
   RegisterInput,
@@ -23,9 +25,15 @@ import type {
   RewardAgreement,
   UpdateActivityInput,
   UpdateMilestoneInput,
+  UpgradeGuestAccountInput,
 } from "@beside/domain/api";
-import type { User } from "@beside/domain/types";
+import type { AvatarAppearance } from "@beside/domain/avatar";
 export type * from "@beside/domain/api";
+export type { AvatarAppearance } from "@beside/domain/avatar";
+export {
+  avatarOptions,
+  randomStarterAvatarAppearance,
+} from "@beside/domain/avatar-options";
 
 /** A newly earned reward starts at level one. Legacy responses may omit the count. */
 export const rewardLevel = (upgradeCount = 0) => upgradeCount + 1;
@@ -109,18 +117,36 @@ export class BesideClient {
     this.setToken(session.token);
     return session;
   }
+  async joinAsGuest(input: JoinAsGuestInput) {
+    const session = await this.request<Session>("/auth/guest", "POST", input);
+    this.setToken(session.token);
+    return session;
+  }
+  upgradeGuestAccount(input: UpgradeGuestAccountInput) {
+    return this.request<AuthUser>("/auth/upgrade", "POST", input);
+  }
   async logout() {
     await this.request<void>("/auth/logout", "POST");
     this.setToken(null);
   }
   me() {
-    return this.request<User>("/auth/me");
+    return this.request<AuthUser>("/auth/me");
   }
   state() {
     return this.request<ApiState>("/state");
   }
-  homebases() {
-    return this.request<ApiHomebase[]>("/homebases");
+  homebases(inviteCode?: string) {
+    const query = inviteCode
+      ? `?inviteCode=${encodeURIComponent(inviteCode)}`
+      : "";
+    return this.request<ApiHomebase[]>(`/homebases${query}`);
+  }
+  saveHomebaseAvatar(homebaseId: string, appearance: AvatarAppearance) {
+    return this.request<AvatarAppearance>(
+      `/homebases/${encodeURIComponent(homebaseId)}/avatar`,
+      "PUT",
+      appearance,
+    );
   }
   homebaseGarden(homebaseId: string) {
     return this.request<HomebaseGarden>(

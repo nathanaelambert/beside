@@ -1,4 +1,5 @@
 import type { RewardItem } from "@beside/rewards";
+import type { AvatarAppearance } from "./avatar.ts";
 export type { PixelArt, RewardItem } from "@beside/rewards";
 
 export type Category =
@@ -14,7 +15,7 @@ export type ProgressMode = "position" | "sum" | "sessions";
 export interface User {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   color: "blue" | "rose" | "moss";
 }
 // Connection rows are home bases. Membership is identical for every base.
@@ -51,6 +52,7 @@ export interface Reward {
   buildReadyAt: string | null;
 }
 export interface Membership {
+  avatarAppearance?: AvatarAppearance;
   id: string;
   connectionId: string;
   userId: string;

@@ -14,7 +14,7 @@ import { besideApi } from "@/services/api/beside"
 import { useAuthForm } from "@/services/auth/useAuthForm"
 import { loginValidation } from "@/services/auth/validation"
 
-export function LoginScreen({ navigation }: AppStackScreenProps<"Login">) {
+export function LoginScreen({ navigation, route }: AppStackScreenProps<"Login">) {
   const passwordInput = useRef<TextInput>(null)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -68,7 +68,13 @@ export function LoginScreen({ navigation }: AppStackScreenProps<"Login">) {
         testID="go-to-register"
         prompt="New to Beside?"
         action="Create an account"
-        onPress={() => navigation.navigate("Register")}
+        onPress={() => navigation.navigate("Register", route?.params)}
+      />
+      <AuthSwitchLink
+        testID="go-to-guest-join"
+        prompt="Have an invitation?"
+        action="Join as a guest"
+        onPress={() => navigation.navigate("GuestJoin", route?.params)}
       />
     </AuthLayout>
   )

@@ -8,6 +8,8 @@ import { ExpoConfig, ConfigContext } from "@expo/config"
  */
 import "tsx/cjs"
 
+import inviteLinks from "./invite-links.json"
+
 /**
  * @param config ExpoConfig coming from the static config app.json if it exists
  *
@@ -19,8 +21,21 @@ module.exports = ({ config }: ConfigContext): Partial<ExpoConfig> => {
 
   return {
     ...config,
+    android: {
+      ...config.android,
+      intentFilters: [
+        ...(config.android?.intentFilters ?? []),
+        {
+          action: "VIEW",
+          autoVerify: true,
+          data: [{ scheme: "https", host: inviteLinks.host, pathPrefix: "/join/" }],
+          category: ["BROWSABLE", "DEFAULT"],
+        },
+      ],
+    },
     ios: {
       ...config.ios,
+      associatedDomains: [...(config.ios?.associatedDomains ?? []), `applinks:${inviteLinks.host}`],
       // This privacyManifests is to get you started.
       // See Expo's guide on apple privacy manifests here:
       // https://docs.expo.dev/guides/apple-privacy/

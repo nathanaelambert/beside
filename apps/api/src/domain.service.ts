@@ -1,4 +1,11 @@
-import { BadRequestException, Inject, Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import type { AvatarAppearance } from "@beside/domain/avatar";
+import { randomStarterAvatarAppearance } from "@beside/domain/avatar-options";
 import { execute } from "@beside/domain/model";
 import { settleExpiredMilestones } from "@beside/domain/expiry";
 import { stateForUser } from "@beside/domain/view";
@@ -14,16 +21,35 @@ export class DomainService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
   ) {}
-  state(userId: string) {
+  state(userId: string, isGuest = false) {
     // Hobby cron runs daily. Settle on reads too so an opened workspace reflects
     // expired windows immediately, even between scheduled invocations.
-    return this.database.transaction(true, async (client) => {
-      const before = await loadDatabase(client);
+    return this.database.transaction(!isGuest, async (client) => {
+      let db = await loadDatabase(client);
       const serverTime = new Date().toISOString();
-      const settled = settleExpiredMilestones(before, serverTime);
-      if (settled.failuresRecorded)
-        await persistChanges(client, before, settled.db);
-      return { ...stateForUser(settled.db, userId), serverTime };
+      if (!isGuest) {
+        const settled = settleExpiredMilestones(db, serverTime);
+        if (settled.failuresRecorded)
+          await persistChanges(client, db, settled.db);
+        db = settled.db;
+      }
+      const guests = new Set(
+        db.users.filter((user) => user.email === null).map((user) => user.id),
+      );
+      if (guests.size) {
+        const { rows } = await client.query<{ user_id: string }>(
+          "SELECT DISTINCT user_id FROM auth_session WHERE user_id = ANY($1::text[]) AND expires_at > now()",
+          [[...guests]],
+        );
+        const active = new Set(rows.map((row) => row.user_id));
+        db = {
+          ...db,
+          memberships: db.memberships.filter(
+            (member) => !guests.has(member.userId) || active.has(member.userId),
+          ),
+        };
+      }
+      return { ...stateForUser(db, userId), serverTime };
     });
   }
   command(command: Command) {
@@ -64,17 +90,38 @@ export class DomainService {
       return { entityId: result.entityId, duplicate: result.duplicate };
     });
   }
-  homebases(userId: string) {
+  homebases(userId: string, inviteCode?: string) {
     return this.database.transaction(false, async (client) => {
       const result = await client.query(
-        `SELECT h.id, h.name, i.code AS "inviteCode",
-          (SELECT json_agg(m.user_id ORDER BY m.row_order) FROM homebase_member m WHERE m.connection_id = h.id) AS "memberIds"
-         FROM homebase h LEFT JOIN homebase_invite i ON i.homebase_id = h.id
+        `SELECT h.id, h.name, CASE WHEN viewer.email IS NOT NULL THEN i.code END AS "inviteCode",
+          COALESCE((SELECT json_agg(m.user_id ORDER BY m.row_order)
+           FROM homebase_member m JOIN app_user u ON u.id = m.user_id
+           WHERE m.connection_id = h.id AND (
+             u.email IS NOT NULL OR EXISTS (
+               SELECT 1 FROM auth_session s WHERE s.user_id = u.id AND s.expires_at > now()
+             )
+           )), '[]'::json) AS "memberIds"
+         FROM homebase h JOIN app_user viewer ON viewer.id = $1
+         LEFT JOIN homebase_invite i ON i.homebase_id = h.id
          WHERE EXISTS (SELECT 1 FROM homebase_member m WHERE m.connection_id = h.id AND m.user_id = $1)
+         AND ($2::text IS NULL OR i.code = $2)
          ORDER BY h.row_order`,
-        [userId],
+        [userId, inviteCode],
       );
       return result.rows;
+    });
+  }
+  saveAvatar(userId: string, homebaseId: string, appearance: AvatarAppearance) {
+    return this.database.transaction(true, async (client) => {
+      const { rows } = await client.query<{
+        avatar_appearance: AvatarAppearance;
+      }>(
+        `UPDATE homebase_member SET avatar_appearance = $3
+         WHERE connection_id = $1 AND user_id = $2 RETURNING avatar_appearance`,
+        [homebaseId, userId, appearance],
+      );
+      if (!rows[0]) throw new NotFoundException("Home base not found.");
+      return rows[0].avatar_appearance;
     });
   }
   createHomebase(userId: string, name: string) {
@@ -84,7 +131,9 @@ export class DomainService {
   }
   joinHomebase(userId: string, inviteCode: string) {
     return this.database.transaction(true, (client) =>
-      joinHomebase(client, userId, inviteCode),
+      joinHomebase(client, userId, inviteCode, {
+        avatarAppearance: randomStarterAvatarAppearance(),
+      }),
     );
   }
 }

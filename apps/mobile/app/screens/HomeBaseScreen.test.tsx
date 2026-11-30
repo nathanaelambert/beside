@@ -11,6 +11,7 @@ import { plantableTiles, tileCentre } from "@/components/iso-world/homeWorld"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { isoToScreen } from "@/components/iso-world/projection"
 import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
+import { useAuth, type AuthContextType } from "@/context/AuthContext"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { ThemeProvider } from "@/theme/context"
@@ -38,9 +39,8 @@ jest.mock("@/components/iso-world/IsoWorldCanvas", () => ({
 }))
 jest.mock("@/components/BesideMark", () => ({ PixelArtSprite: () => null }))
 jest.mock("@/components/RewardSprite", () => ({ RewardSprite: () => null }))
-jest.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "alice" }, logout: jest.fn() }),
-}))
+jest.mock("@/components/Screen", () => ({ Screen: jest.requireActual("react-native").View }))
+jest.mock("@/context/AuthContext", () => ({ useAuth: jest.fn() }))
 jest.mock("@/utils/storage", () => ({ loadString: () => null, saveString: jest.fn() }))
 jest.mock("@/services/api/beside", () => ({
   besideApi: {
@@ -65,7 +65,11 @@ const state: ApiState = {
     { id: "bob", name: "Bob Brown", color: "blue" },
   ],
   connections: [{ id: base.id, name: base.name }],
-  memberships: [],
+  memberships: base.memberIds.map((userId) => ({
+    id: `member-${userId}`,
+    connectionId: base.id,
+    userId,
+  })),
   subjectTemplates: [],
   activityTemplates: [],
   subjects: [],
@@ -86,6 +90,16 @@ const roster = "Our garden, an island garden. 2 members: Alice Green, Bob Brown.
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(useAuth).mockReturnValue({
+    user: {
+      id: "alice",
+      name: "Alice Green",
+      isGuest: false,
+      email: "alice@example.test",
+      color: "moss",
+    },
+    logout: jest.fn(),
+  } as unknown as AuthContextType)
   jest.mocked(useReducedMotion).mockReturnValue(true)
   jest.mocked(besideApi.homebases).mockResolvedValue([base])
   jest.mocked(besideApi.state).mockResolvedValue(state)
@@ -132,6 +146,70 @@ function openScreen(width = 390, linked?: { rewardId: string; place?: boolean })
 }
 
 const canvasProps = () => jest.mocked(IsoWorldCanvas).mock.calls.at(-1)![0]
+
+it("opens the editor only from the caller's avatar, including as a guest", async () => {
+  const auth = jest.mocked(useAuth).getMockImplementation()!()
+  jest
+    .mocked(useAuth)
+    .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
+  const screen = openScreen()
+  await screen.findByTestId("start-planting-oak")
+  expect(screen.navigation.navigate).not.toHaveBeenCalled()
+  expect(screen.queryByText("My avatar")).toBeNull()
+  act(() => canvasProps().onTap!({ x: 0, y: 0, hit: { type: "avatar", id: "bob" } }))
+  expect(canvasProps().editAvatarAction).toBeUndefined()
+  act(() => canvasProps().onTap!({ x: 0, y: 0, hit: { type: "avatar", id: "alice" } }))
+  expect(canvasProps().editAvatarAction?.memberId).toBe("alice")
+  act(() => canvasProps().editAvatarAction?.onPress())
+  expect(screen.navigation.navigate).toHaveBeenCalledWith("AvatarEditor", {
+    connectionId: base.id,
+    homebaseName: base.name,
+    appearance: undefined,
+  })
+  expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
+})
+
+it("keeps account actions visible and continues the requested action after saving", async () => {
+  const auth = jest.mocked(useAuth).getMockImplementation()!()
+  const upgradeGuestAccount = jest.fn(async () => {
+    jest.mocked(useAuth).mockReturnValue(auth)
+    return auth.user!
+  })
+  jest.mocked(useAuth).mockReturnValue({
+    ...auth,
+    user: { ...auth.user!, email: null, isGuest: true },
+    upgradeGuestAccount,
+  })
+  const screen = openScreen()
+  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  expect(screen.getByTestId("account-upgrade-sheet")).toBeTruthy()
+  expect(screen.queryByTestId("plant-oak-panel")).toBeNull()
+  expect(besideApi.plantStarterOak).not.toHaveBeenCalled()
+  fireEvent.press(screen.getByTestId("upgrade-cancel"))
+  fireEvent.press(screen.getByTestId("homebase-create-activity"))
+  expect(screen.navigation.navigate).not.toHaveBeenCalled()
+  expect(screen.getByTestId("upgrade-name")).toHaveDisplayValue("Alice Green")
+  fireEvent.changeText(screen.getByTestId("upgrade-name"), " Alice Grove ")
+  fireEvent.changeText(screen.getByTestId("upgrade-email"), "alice@example.test")
+  fireEvent.changeText(screen.getByTestId("upgrade-password"), "short")
+  fireEvent.press(screen.getByTestId("upgrade-submit"))
+  expect(screen.getByTestId("upgrade-error")).toHaveTextContent(
+    "Use at least 12 characters for your password.",
+  )
+  expect(upgradeGuestAccount).not.toHaveBeenCalled()
+  fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
+  fireEvent.press(screen.getByTestId("upgrade-submit"))
+  await waitFor(() => expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull())
+  expect(upgradeGuestAccount).toHaveBeenCalledWith({
+    name: "Alice Grove",
+    email: "alice@example.test",
+    password: "a-long-test-password",
+  })
+  expect(screen.navigation.navigate).toHaveBeenCalledWith("ActivityCreate", {
+    connectionId: base.id,
+  })
+  expect(besideApi.homebases).toHaveBeenCalledTimes(2)
+})
 
 it.each([390, 900])("preserves the roster and normal framing at width %i", async (width) => {
   const screen = openScreen(width)

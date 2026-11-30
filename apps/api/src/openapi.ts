@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { OpenAPIObject } from "@nestjs/swagger";
 import { databaseSchema } from "@beside/domain/validation";
+import { avatarAppearanceSchema } from "@beside/domain/avatar";
 import { createScheduleSchema, scheduleSchema } from "@beside/domain/schedules";
 import * as api from "@beside/domain/api";
 
@@ -8,9 +9,12 @@ export const schemas = {
   CreateSchedule: createScheduleSchema,
   MilestoneSchedule: scheduleSchema,
   Register: api.registerSchema,
+  JoinAsGuest: api.joinAsGuestSchema,
+  UpgradeGuestAccount: api.upgradeGuestAccountSchema,
+  AvatarAppearance: avatarAppearanceSchema,
   Login: api.loginSchema,
   Session: api.sessionSchema,
-  User: databaseSchema.shape.users.element,
+  User: api.authUserSchema,
   PublicUser: api.publicUserSchema,
   CreateHomebase: api.createHomebaseSchema,
   UpdateHomebase: api.updateHomebaseSchema,

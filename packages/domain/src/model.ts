@@ -106,7 +106,11 @@ function emit(
     createdAt: new Date().toISOString(),
   };
   db.events.push(event);
-  for (const recipientUserId of new Set(recipients))
+  const guests = new Set(
+    db.users.filter((user) => user.email === null).map((user) => user.id),
+  );
+  for (const recipientUserId of new Set(recipients)) {
+    if (guests.has(recipientUserId)) continue;
     db.deliveries.push({
       id: id("delivery"),
       eventId: event.id,
@@ -114,6 +118,7 @@ function emit(
       connectionId,
       kind,
     });
+  }
 }
 function shareLog(
   db: Database,
@@ -791,7 +796,12 @@ export function execute(
           activityId: entityId,
           subjectId,
         });
-      const participants = members(db, command.connectionId);
+      const guests = new Set(
+        db.users.filter((user) => user.email === null).map((user) => user.id),
+      );
+      const participants = members(db, command.connectionId).filter(
+        (userId) => !guests.has(userId),
+      );
       for (const userId of participants)
         db.participations.push({
           id: id("participation"),

@@ -6,7 +6,13 @@ A milestone is the smallest loggable achievement in an activity: one chapter, on
 
 ## Home bases and items
 
-The existing playground `connections` rows serve as home bases, with `memberships` as the user/home-base map. This keeps existing experiment references stable. Every activity uses its home base’s `connectionId`; membership grants access uniformly, regardless of how many people belong. Signup with an invitation code joins that base; signup without a code initializes an ordinary inviteable base. Invalid codes leave no account behind. The ERDs and SQL call these models `homebase` and `homebase_member`.
+The existing playground `connections` rows serve as home bases, with `memberships` as the user/home-base map. This keeps existing experiment references stable. Every activity uses its home base’s `connectionId`. Credentialed members have equal activity access regardless of how many people belong. Signup with an invitation code joins that base. Signup without a code initializes an ordinary inviteable base. Invalid codes leave no account behind. The ERDs and SQL call these models `homebase` and `homebase_member`.
+
+`Membership.avatarAppearance` optionally stores a version 1 appearance for one user on one island. A missing appearance keeps the legacy avatar. Invitation joins start from a neutral set of hairstyles and outfits, and members can edit their own appearance in each Home Base.
+
+A guest has a regular `User` row with `email: null` and a membership tied to the invited island. V3 snapshots still accept legacy users and memberships, allow multiple null emails, and require unique non-null emails. A guest can view the island, active members, and earned rewards, and edit their own avatar. Guests do not enter activity or reward rosters and do not receive event deliveries. The API filters expired and revoked guest sessions out of the active roster while storing the memberships and artwork.
+
+Saving a guest account adds credentials to the same user and joins their existing Home Base activities through milestone zero. The upgrade preserves the session, memberships, appearances, and previously saved reward rosters. Migration 011 applies these fields to the existing PostgreSQL tables.
 
 An item is the reusable `@beside/rewards` catalog definition, including its pixel-art artifact. A reward is a separate record referencing `itemId` and `homebaseId`, plus `obtainedAt` and a saved `requiredUserIds` roster. A milestone optionally references that reward. Its ownership belongs to the whole home base, with no per-user duplicate items or generic currency. Temporary catalog placement remains a preview, independent of earned rewards.
 

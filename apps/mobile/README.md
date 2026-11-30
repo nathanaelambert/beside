@@ -137,6 +137,22 @@ The world and reward previews use local demo data. When using backend-connected
 features, set `EXPO_PUBLIC_BESIDE_API_URL` to the shared HTTPS API before building
 and include the mobile site's origin in the API's `CORS_ORIGINS` setting.
 
+### Island invitation links
+
+A QR code or direct link can use `https://beside-mobile.vercel.app/join/<code>`
+or `beside://join/<code>`. The HTTPS link opens the join form in the browser
+when the native app is unavailable. Signed-in members join or focus the island.
+A guest who opens a different invitation can save their account before joining.
+
+For HTTPS links to open the installed native app, set `BESIDE_IOS_TEAM_ID` to
+the Apple Developer Team ID and `BESIDE_ANDROID_APP_LINK_FINGERPRINTS` to the
+comma-separated SHA-256 fingerprints of the Android app-signing certificates in
+the web deployment environment. The web build publishes the matching files under
+`/.well-known/`. Rebuild signed native apps after configuring the associated
+domain. The host is configured in `invite-links.json`. See the Expo guides on
+[iOS Universal Links](https://docs.expo.dev/linking/ios-universal-links/) and
+[Android App Links](https://docs.expo.dev/linking/android-app-links/).
+
 Validation commands:
 
 ```sh

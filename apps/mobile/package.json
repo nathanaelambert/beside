@@ -12,7 +12,7 @@
     "android": "expo run:android",
     "ios": "node scripts/ios.mjs",
     "web": "setup-skia-web public && expo start --web",
-    "bundle:web": "setup-skia-web public && expo export --platform web",
+    "bundle:web": "setup-skia-web public && expo export --platform web && node scripts/write-app-links.mjs",
     "serve:web": "npx serve dist",
     "prebuild:clean": "npx expo prebuild --clean",
     "compile": "tsc --noEmit -p . --pretty",
