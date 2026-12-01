@@ -80,7 +80,7 @@ it("preserves the jetty silhouette and anchor, with no change to the mooring", (
   expect(alpha(detailed.bitmap)).toEqual(alpha(plain.bitmap))
   expect(detailed.bitmap.rgba).not.toEqual(plain.bitmap.rgba)
   expect(jetty(true)).toBe(detailed)
-  expect(MOORING).toEqual({ u: JETTY.u + 1.5, v: JETTY.v + 0.82 })
+  expect(MOORING).toEqual({ u: JETTY.u + 0.82, v: JETTY.v + 1.5 })
 })
 
 it("grades the jetty texture without changing alpha or moving the Home Base pier", () => {

@@ -271,233 +271,284 @@ function drawLighthouse(beaconFrame: 0 | 1): Sprite {
 
 // --- Bulletin board --------------------------------------------------------------------------
 
+/** Projects local art pixels to a sprite, on the world's true 2:1 iso grid. */
+function isoAt(ox: number, oy: number): Project {
+  return (u, v, h) => [ox + u - v, oy + (u + v) / 2 - h]
+}
+
+/** Paints the parallelogram o + s·e1 + t·e2 (s, t in 0…1), shading by (s, t). */
+function fillQuad(
+  bitmap: Bitmap,
+  o: Point,
+  a: Point,
+  b: Point,
+  color: (s: number, t: number) => string,
+) {
+  const e1: Point = [a[0] - o[0], a[1] - o[1]]
+  const e2: Point = [b[0] - o[0], b[1] - o[1]]
+  const det = e1[0] * e2[1] - e1[1] * e2[0]
+  if (Math.abs(det) < 1e-9) return
+  const clamp = (n: number) => Math.max(0, Math.min(1, n))
+  fillPolygon(bitmap, [o, a, [a[0] + e2[0], a[1] + e2[1]], b], (x, y) => {
+    const dx = x + 0.5 - o[0]
+    const dy = y + 0.5 - o[1]
+    return color(clamp((dx * e2[1] - dy * e2[0]) / det), clamp((e1[0] * dy - e1[1] * dx) / det))
+  })
+}
+
+/** Shared bulletin-board layout (art px), matched by bay-art/fixtures/bulletin-*.png. */
+const BOARD = {
+  W: 32,
+  H: 40,
+  ax: 16,
+  ay: 33,
+  frame: { u0: -11, u1: 11, v0: -0.4, v1: 1.6, h0: 7, h1: 19 },
+  roof: { u0: -12, u1: 12, ridgeV: 0.6, ridgeH: 24, eaveV: 3.2, eaveH: 20.5 },
+  posts: [
+    [-8.8, -7.2],
+    [7.2, 8.8],
+  ],
+  corkV: 1.15,
+} as const
+
 /**
- * The village notice board for milestones: two timber posts, a framed cork board raked
- * gently towards the viewer, and a little clay shingle roof. Anchor = ground between the posts.
+ * The village notice board for milestones, square to the iso grid: two timber posts on stone
+ * footings, a framed cork board facing south-west (+v) with its right (+u) end in shade, and a
+ * pitched clay gable roof. Anchor = ground between the posts.
  */
 export function bulletinBoardSprite(hasPinnedNotes = true): Sprite {
   return cached(`bulletin-${hasPinnedNotes}`, () => drawBulletinBoard(hasPinnedNotes))
 }
 
 function drawBulletinBoard(hasPinnedNotes: boolean): Sprite {
-  const W = 28
-  const H = 34
+  const { W, H, ax, ay, frame: F, roof: R, posts, corkV } = BOARD
   const bitmap = createBitmap(W, H)
-  const ox = 2
-  const oy = 1
-  // Draw on a flat local grid; every five columns step one pixel down for a gentle rake.
-  const drop = (lx: number) => Math.floor((lx + 2) / 5)
-  const at = (lx: number, ly: number, color: string) =>
-    put(bitmap, ox + lx, oy + ly + drop(lx), color)
-  const ground = 26
+  const P = isoAt(ax, ay)
+  const origin: Point = [ax, ay]
 
-  // Posts and their stone footings.
-  for (const [left, right] of [
-    [1, 2],
-    [21, 22],
-  ] as const) {
-    for (let ly = 18; ly <= ground; ly++) {
-      at(left, ly, ly % 4 === 0 ? harborTimber.pale : harborTimber.light)
-      at(right, ly, harborTimber.shade)
-    }
-    at(left - 1, ground, stone[1])
-    at(left - 1, ground - 1, stone[0])
-    at(right + 1, ground, stone[3])
-    at(right + 1, ground - 1, stone[2])
+  for (const [a, b] of posts) {
+    drawBox(bitmap, origin, [a - 0.9, b + 0.9, -1.5, 1.5, 0, 1.5], {
+      left: (_, h) => (h > 1 ? stone[0] : stone[1]),
+      right: () => stone[3],
+      top: (s) => (s < 0.5 ? stone[0] : moss[1]),
+    })
+  }
+  for (const [a, b] of posts) {
+    drawBox(bitmap, origin, [a, b, -0.8, 0.8, 1.5, R.eaveH - 0.5], {
+      left: (s) => (s < 0.5 ? harborTimber.pale : harborTimber.light),
+      right: () => harborTimber.shade,
+      top: () => harborTimber.light,
+    })
   }
 
-  // Frame box, with its depth showing down the right-hand side.
-  for (let ly = 6; ly <= 19; ly++)
-    for (let lx = 1; lx <= 23; lx++) {
-      let color: string
-      if (lx === 23) color = harborTimber.dark
-      else if (ly === 6) color = harborTimber.dark
-      else if (ly === 7) color = harborTimber.mid
-      else if (ly === 18) color = harborTimber.edge
-      else if (ly === 19) color = harborTimber.shade
-      else if (lx === 1) color = harborTimber.pale
-      else if (lx === 2) color = harborTimber.mid
-      else if (lx === 21) color = harborTimber.mid
-      else if (lx === 22) color = harborTimber.shade
-      else if (ly === 8 || lx === 3) color = "#9c6b40"
-      else {
-        const grain = hash(lx, ly, 41)
-        color = grain > 0.86 ? "#d6a86f" : grain < 0.12 ? "#a87645" : "#c2905a"
-      }
-      at(lx, ly, color)
-    }
-  // Corner pegs.
-  at(2, 7, harborTimber.dark)
-  at(21, 7, harborTimber.dark)
-  at(2, 18, harborTimber.shade)
-  at(21, 18, harborTimber.shade)
+  // Frame box: the shaded +u end, then the sunlit face around a recessed cork panel.
+  drawBox(bitmap, origin, [F.u0, F.u1, F.v0, F.v1, F.h0, F.h1], {
+    left: (s, h) => {
+      const u = s * (F.u1 - F.u0)
+      const inner = Math.min(u, F.u1 - F.u0 - u, h, F.h1 - F.h0 - h)
+      if (inner < 0.6) return h > F.h1 - F.h0 - 1 ? harborTimber.mid : harborTimber.edge
+      return inner < 1.5 ? harborTimber.pale : harborTimber.shade
+    },
+    right: (s) => (s > 0.85 ? harborTimber.dark : harborTimber.shade),
+    top: () => harborTimber.mid,
+  })
+  const cu0 = F.u0 + 2
+  const cu1 = F.u1 - 2
+  const ch0 = F.h0 + 2
+  const ch1 = F.h1 - 2
+  fillQuad(bitmap, P(cu0, corkV, ch0), P(cu1, corkV, ch0), P(cu0, corkV, ch1), (s, t) => {
+    if (s < 0.04 || t > 0.86) return "#8e5f38"
+    return hash(Math.floor(s * 40), Math.floor(t * 20), 41) > 0.8 ? "#a87645" : "#c2905a"
+  })
 
-  // Clay shingle roof, hipped at both ends, with a sunlit eave lip.
-  for (let ly = 0; ly <= 5; ly++) {
-    const from = ly === 5 ? -1 : 3 - ly
-    const to = ly === 5 ? 24 : 20 + ly
-    for (let lx = from; lx <= to; lx++) {
-      let color: string
-      if (ly === 0) color = lx % 3 === 0 ? clay[3] : clay[2]
-      else if (ly === 5) color = lx >= to - 1 ? clay[2] : clay[0]
-      else if (lx >= to - 1) color = clay[3]
-      else if (lx === from) color = clay[0]
-      else if ((lx + (ly % 2) * 2) % 4 === 0) color = clay[3]
-      else color = ly % 2 === 1 ? clay[1] : clay[2]
-      at(lx, ly, color)
-    }
-  }
-
-  // Notes: [left, top, width, height, paper, shade, tack, ink rows].
-  type Note = readonly [number, number, number, number, string, string, string, readonly number[]]
+  // Notes: [u0, u1, bottom, top, paper, shade, tack, ink rows].
+  type Note = readonly [number, number, number, number, string, string, string, number]
   const notes: readonly Note[] = hasPinnedNotes
     ? [
-        [4, 9, 5, 5, "#f3e6c4", "#dccaa0", tack.red, [11, 12]],
-        [10, 8, 4, 5, "#b9cf98", "#93ad76", tack.brass, [10, 11]],
-        [15, 9, 5, 4, "#f6df8e", "#ddbf68", tack.red, [11]],
-        [8, 14, 5, 4, "#f2b9b0", "#d8968f", tack.brass, [16]],
+        [-8.6, -3.4, 11.6, 16.3, parchment.light, parchment.shade, tack.brass, 2],
+        [-2.6, 1.6, 12.1, 16.6, "#b9cf98", "#93ad76", tack.red, 1],
+        [2.8, 8.2, 11.4, 15.9, "#f6df8e", "#ddbf68", tack.red, 2],
+        [-1.2, 3.6, 9.1, 12.0, "#f2b9b0", "#d8968f", tack.brass, 1],
       ]
-    : [[9, 10, 6, 5, "#f3e6c4", "#dccaa0", tack.red, []]]
-  for (const [left, top, width, height, paper, shade, pin, lines] of notes) {
-    for (let ly = top; ly < top + height; ly++)
-      for (let lx = left; lx < left + width; lx++)
-        at(lx, ly, ly === top + height - 1 || lx === left + width - 1 ? shade : paper)
-    // Cast shadow on the cork, down and to the right.
-    for (let lx = left + 1; lx <= left + width; lx++) at(lx, top + height, "#8e5f38")
-    for (let ly = top + 1; ly < top + height; ly++) at(left + width, ly, "#8e5f38")
-    for (const ly of lines)
-      for (let lx = left + 1; lx < left + width - 1 - (ly % 2); lx++) at(lx, ly, ink)
-    at(left + Math.floor(width / 2), top, pin)
+    : [[-2.8, 2.8, 10.3, 15.6, parchment.light, parchment.shade, tack.red, 0]]
+  for (const [u0, u1, bottom, top, paper, edge, pin, rows] of notes) {
+    fillQuad(bitmap, P(u0, corkV, bottom), P(u1, corkV, bottom), P(u0, corkV, top), (s, t) => {
+      if (s > 0.86 || t < 0.14) return edge
+      for (let r = 0; r < rows; r++)
+        if (Math.abs(t - (0.62 - r * 0.24)) < 0.1 && s > 0.15) return ink
+      return paper
+    })
+    const [tx, ty] = P((u0 + u1) / 2, corkV, top - 0.5)
+    put(bitmap, Math.round(tx), Math.round(ty), pin)
   }
   if (!hasPinnedNotes) {
-    // A tiny heart on the welcome note.
-    at(11, 12, ribbon.mid)
-    at(13, 12, ribbon.mid)
-    at(11, 13, ribbon.mid)
-    at(12, 13, ribbon.mid)
-    at(13, 13, ribbon.mid)
-    at(12, 12, ribbon.light)
+    const [hx, hy] = P(0, corkV, 13.4)
+    put(bitmap, Math.round(hx) - 1, Math.round(hy), ribbon.mid)
+    put(bitmap, Math.round(hx) + 1, Math.round(hy) + 1, ribbon.mid)
+    put(bitmap, Math.round(hx), Math.round(hy) + 1, ribbon.light)
   }
 
-  tuft(bitmap, ox + 4, oy + ground + drop(4), true)
-  tuft(bitmap, ox + 24, oy + ground + drop(24))
+  // Pitched clay roof: three tile rows on the sunny slope, a shaded gable at +u, an eave lip.
+  const gu = R.u1 - 0.6
+  fillPolygon(
+    bitmap,
+    [
+      P(gu, -1.2, R.eaveH + 0.4),
+      P(gu, R.ridgeV, R.ridgeH - 0.3),
+      P(gu, R.eaveV - 0.8, R.eaveH + 0.4),
+    ],
+    () => harborTimber.shade,
+  )
+  fillQuad(
+    bitmap,
+    P(R.u0, R.ridgeV, R.ridgeH),
+    P(R.u1, R.ridgeV, R.ridgeH),
+    P(R.u0, R.eaveV, R.eaveH),
+    (s, t) => {
+      const row = Math.min(2, Math.floor(t * 3))
+      const within = t * 3 - row
+      const column = (s * 10 + (row % 2) * 0.5) % 1
+      if (within > 0.72) return clay[3]
+      if (column < 0.14) return clay[2]
+      return row === 0 && within < 0.3 ? clay[0] : clay[1]
+    },
+  )
+  for (let u = R.u0; u <= R.u1; u += 0.5) {
+    const [ex, ey] = P(u, R.eaveV, R.eaveH)
+    put(bitmap, Math.round(ex), Math.round(ey), clay[3])
+    const [rx, ry] = P(u, R.ridgeV, R.ridgeH + 0.5)
+    put(bitmap, Math.round(rx), Math.round(ry), clay[2])
+  }
+
+  // A clay pot of flowers at the left post, and grass round the feet.
+  const [px, py] = P(-10.3, 1.9, 0)
+  const potX = Math.round(px)
+  const potY = Math.round(py)
+  for (let dy = 0; dy < 3; dy++) {
+    put(bitmap, potX - 1, potY - dy, clay[1])
+    put(bitmap, potX, potY - dy, clay[2])
+    put(bitmap, potX + 1, potY - dy, clay[3])
+  }
+  put(bitmap, potX - 1, potY - 3, ribbon.light)
+  put(bitmap, potX + 1, potY - 4, "#f6df8e")
+  put(bitmap, potX, potY - 3, moss[2])
+  for (const [u, v, tall] of [
+    [-6.3, 2.0, false],
+    [-3.2, 3.0, true],
+    [10.4, 1.8, false],
+    [5.6, 2.2, false],
+  ] as const) {
+    const [x, y] = P(u, v, 0)
+    tuft(bitmap, Math.round(x), Math.round(y), tall)
+  }
   outline(bitmap, OUTLINE)
-  return { bitmap, anchorX: ox + 12, anchorY: oy + ground + drop(12) }
+  return { bitmap, anchorX: ax, anchorY: ay }
 }
 
 // --- Mailbox ---------------------------------------------------------------------------------
 
+/** Shared mailbox layout (art px), matched by bay-art/fixtures/mailbox.png. */
+const MAILBOX = { W: 20, H: 26, ax: 9, ay: 21, base: 11, wall: 15, r: 3, u: 3, v: 3.5 } as const
+
 /**
- * A teal mailbox for inviting friends, its length running along the iso v axis: a domed lid,
- * a cream envelope poking out of the front slot and a raised clay flag. Anchor = foot of the post.
+ * A slate-teal village mailbox for inviting friends, its barrel running along the iso v axis:
+ * a domed lid, a cream letter peeking from the sunny +v door, a raised clay flag on the shaded
+ * flank, and a timber post with a brace on a flat stone pad. Anchor = foot of the post.
  */
 export function mailboxSprite(): Sprite {
   return cached("mailbox", drawMailbox)
 }
 
 function drawMailbox(): Sprite {
-  const W = 18
-  const H = 25
+  const { W, H, ax, ay, base, wall, r, u: hu, v: hv } = MAILBOX
   const bitmap = createBitmap(W, H)
-  const ox = 8
-  const oy = 19
-  const P = (u: number, v: number, h: number): Point => [ox + u - v, oy + (u + v) / 2 - h]
-  const width = 6
-  const length = 7
-  const base = 11
-  const rise = 4
+  const origin: Point = [ax, ay]
+  const P = isoAt(ax, ay)
 
-  // Post, with a diagonal bracket under the front of the box.
-  const [px, py] = P(3, 4, 0)
-  const postX = Math.round(px)
-  for (let y = Math.round(py) - base - 3; y <= Math.round(py); y++) {
-    put(bitmap, postX - 1, y, harborTimber.pale)
-    put(bitmap, postX, y, y % 4 === 1 ? harborTimber.mid : harborTimber.light)
-    put(bitmap, postX + 1, y, harborTimber.shade)
-  }
+  drawBox(bitmap, origin, [-2.6, 2.6, -2.6, 2.6, 0, 0.9], {
+    left: () => stone[1],
+    right: () => stone[3],
+    top: (s, t) => (s + t < 0.8 ? stone[0] : stone[1]),
+  })
+  drawBox(bitmap, origin, [-0.8, 0.8, -0.8, 0.8, 0.9, base], {
+    left: (s, h) =>
+      s < 0.5 ? harborTimber.pale : Math.round(h) % 4 === 1 ? harborTimber.mid : harborTimber.light,
+    right: () => harborTimber.shade,
+    top: () => harborTimber.light,
+  })
   for (let i = 0; i < 3; i++) {
-    put(bitmap, postX - 2 - i, Math.round(py) - 6 - i, harborTimber.light)
-    put(bitmap, postX - 2 - i, Math.round(py) - 5 - i, harborTimber.shade)
+    const [bx, by] = P(0, 1 + i * 0.8, 6 + i * 1.6)
+    put(bitmap, Math.round(bx), Math.round(by), harborTimber.light)
+    put(bitmap, Math.round(bx), Math.round(by) + 1, harborTimber.shade)
   }
 
   // Long side (facing +u, in shade).
-  fillPolygon(
-    bitmap,
-    [
-      P(width, 0, base),
-      P(width, length, base),
-      P(width, length, base + rise),
-      P(width, 0, base + rise),
-    ],
-    (x, y) => {
-      const v = width - (x + 0.5 - ox)
-      const h = oy + (width + v) / 2 - (y + 0.5)
-      return h < base + 0.9 ? roofColors.teal[0] : teal.shade
-    },
-  )
-  // Domed lid, in strips from the sunny crown round to the shaded flank.
-  const steps = 6
-  for (let i = 0; i < steps; i++) {
-    const a0 = (i / steps) * Math.PI
-    const a1 = ((i + 1) / steps) * Math.PI
+  drawBox(bitmap, origin, [-hu, hu, -hv, hv, base, wall], {
+    left: () => teal.lit,
+    right: (_, h) => (h < 0.9 ? roofColors.teal[0] : teal.shade),
+    top: () => teal.mid,
+  })
+  // Domed lid, in strips from the far side round to the sunny crown and shaded flank.
+  const steps = 8
+  for (let i = steps; i > 0; i--) {
+    const a0 = ((i - 1) / steps) * Math.PI
+    const a1 = (i / steps) * Math.PI
     const mid = (a0 + a1) / 2
-    if (Math.cos(mid) + Math.sin(mid) <= 0) continue
-    const r = width / 2
-    const arc = (a: number, v: number) => P(r + r * Math.cos(a), v, base + rise + r * Math.sin(a))
+    const arc = (a: number, v: number) => P(r * Math.cos(a), v, wall + r * Math.sin(a))
     const color = mid < Math.PI / 4 ? teal.mid : mid < Math.PI / 2 ? teal.lit : teal.light
-    fillPolygon(bitmap, [arc(a0, 0), arc(a1, 0), arc(a1, length), arc(a0, length)], () => color)
+    fillPolygon(bitmap, [arc(a0, -hv), arc(a1, -hv), arc(a1, hv), arc(a0, hv)], () => color)
   }
-  // Front door (facing +v, in sun), with a rim, slot and latch.
-  const door: Point[] = [P(0, length, base), P(width, length, base)]
+  // Front door (facing +v, in sun), with a rim.
+  const door: Point[] = [P(-hu, hv, base), P(hu, hv, base)]
   for (let i = 0; i <= 8; i++) {
     const a = (i / 8) * Math.PI
-    door.push(
-      P(width / 2 + (width / 2) * Math.cos(a), length, base + rise + (width / 2) * Math.sin(a)),
-    )
+    door.push(P(r * Math.cos(a), hv, wall + r * Math.sin(a)))
   }
   fillPolygon(bitmap, door, (x, y) => {
-    const u = x + 0.5 - ox + length
-    const h = oy + (u + length) / 2 - (y + 0.5)
-    const r = Math.hypot(u - width / 2, Math.max(0, h - base - rise))
-    if (h > base + rise && r > width / 2 - 0.9) return teal.light
-    if (u > width - 0.9 || h < base + 0.9) return teal.mid
+    const u = x + 0.5 - ax + hv
+    const h = ay + (u + hv) / 2 - (y + 0.5)
+    const rim = Math.hypot(u, Math.max(0, h - wall))
+    if (h > wall && rim > r - 0.9) return teal.light
+    if (u > hu - 0.9 || h < base + 0.9) return teal.mid
     return teal.lit
   })
-  // Dark slot, an envelope sliding out of it towards the viewer, and the brass latch.
-  const [sx, sy] = P(1.2, length, base + 4)
+  // Dark slot, a letter peeking out towards the viewer, and the brass latch.
+  const [sx, sy] = P(-1.6, hv, 16.4)
   const slotX = Math.round(sx)
   const slotY = Math.round(sy)
-  for (let i = 0; i < 4; i++) put(bitmap, slotX + i, slotY - 1 + (i >> 1), roofColors.teal[0])
-  const envelope = ["aab.", "abcb", "bbcc", ".bcc"]
+  for (let i = 0; i < 4; i++) put(bitmap, slotX + i, slotY + 1 + (i >> 1), roofColors.teal[0])
+  const envelope = ["aab.", "abcb", "bbcc"]
   const paper: Record<string, string> = { a: parchment.light, b: parchment.mid, c: parchment.shade }
   envelope.forEach((row, dy) =>
     [...row].forEach((key, dx) => {
       const color = paper[key]
-      if (color) put(bitmap, slotX - 1 + dx, slotY + dy, color)
+      if (color) put(bitmap, slotX + dx, slotY - 2 + dy + (dx >> 1), color)
     }),
   )
-  put(bitmap, slotX + 1, slotY + 2, ribbon.mid)
-  const [lx, ly] = P(4.6, length, base + 1.4)
+  put(bitmap, slotX + 1, slotY, ribbon.mid)
+  const [lx, ly] = P(2, hv, base + 1.6)
   put(bitmap, Math.round(lx), Math.round(ly), brass.light)
 
   // Raised flag on the shaded flank: pole, then a clay pennant pointing back.
-  const [fx, fy] = P(width + 0.4, 2, base + 1)
+  const [fx, fy] = P(hu + 0.35, -0.6, 12)
   const poleX = Math.round(fx)
-  const flagTop = Math.round(fy) - 11
+  const flagTop = Math.round(fy) - 8
   for (let y = flagTop; y <= Math.round(fy); y++) put(bitmap, poleX, y, iron.dark)
-  for (let i = 1; i <= 3; i++) {
-    const lift = i >> 1
-    put(bitmap, poleX + i, flagTop - lift, clay[1])
-    put(bitmap, poleX + i, flagTop + 1 - lift, clay[2])
-    put(bitmap, poleX + i, flagTop + 2 - lift, i === 3 ? clay[3] : clay[2])
-    put(bitmap, poleX + i, flagTop + 3 - lift, clay[3])
+  for (let i = 1; i <= 2; i++) {
+    put(bitmap, poleX + i, flagTop - (i >> 1), clay[1])
+    put(bitmap, poleX + i, flagTop + 1 - (i >> 1), clay[2])
   }
   put(bitmap, poleX, flagTop - 1, brass.light)
 
-  tuft(bitmap, postX - 2, Math.round(py))
-  tuft(bitmap, postX + 2, Math.round(py), true)
+  for (const [u, v, tall] of [
+    [-2.4, 2.9, false],
+    [2.9, 1.2, true],
+  ] as const) {
+    const [x, y] = P(u, v, 0)
+    tuft(bitmap, Math.round(x), Math.round(y), tall)
+  }
   outline(bitmap, OUTLINE)
-  return { bitmap, anchorX: postX, anchorY: Math.round(py) }
+  return { bitmap, anchorX: ax, anchorY: ay }
 }
 
 // --- Delivery crate --------------------------------------------------------------------------
@@ -679,40 +730,185 @@ function drawCrate(kind: CrateKind, more: boolean): Sprite {
 
 // --- Alert badge -----------------------------------------------------------------------------
 
-/** A small clay "!" speech badge that bobs above any fixture needing attention. */
+/**
+ * A terracotta storybook tag with a bold cream "!" and a pointed tab, bobbing above a fixture
+ * that needs you. Clay on dark outline so it pops over both the lawn and the sandstone cliff.
+ */
 export const fixtureAlertBadgeArt: PixelArt = {
   format: "pixel-art",
   palette: {
     O: OUTLINE,
-    c: "#c8573a",
-    d: "#a8432a",
-    h: "#f0a06a",
-    W: "#fff4cf",
+    b: "#c9583c",
+    h: "#e08264",
+    d: "#9e3c26",
+    W: "#fff9ed",
   },
   pixels: [
-    "..OOOOO..",
-    ".OhhhhcO.",
-    "OhcWWWcdO",
-    "OhcWWWcdO",
-    "OcccWccdO",
-    "OcccWccdO",
-    "OcccccddO",
-    "OcccWccdO",
-    ".OdddddO.",
-    "..OOdOO..",
-    "...OdO...",
+    ".OOOOOOO.",
+    "OhhhhhhhO",
+    "ObbbWbbbO",
+    "ObbbWbbbO",
+    "ObbbWbbbO",
+    "ObbbdbbbO",
+    "ObbbWbbbO",
+    "OdddddddO",
+    ".OOOdOOO.",
     "....O....",
   ],
 }
 
 const shadowWidths: Record<FixtureKind, number> = {
   lighthouse: 28,
-  bulletin: 24,
-  mailbox: 14,
+  bulletin: 26,
+  mailbox: 12,
   crate: 20,
 }
 
 /** Width in art pixels of the soft ground shadow under each fixture. */
 export function fixtureShadowWidth(kind: FixtureKind): number {
   return shadowWidths[kind]
+}
+
+// --- Contact shadows -------------------------------------------------------------------------
+
+/** One-pixel rows filling convex iso footprints, as an SVG path in sprite-local pixels. */
+function footprintPath(polygons: readonly (readonly Point[])[]): string {
+  const rows = new Map<number, [number, number][]>()
+  for (const polygon of polygons) {
+    const ys = polygon.map(([, y]) => y)
+    for (let y = Math.floor(Math.min(...ys)); y <= Math.ceil(Math.max(...ys)); y++) {
+      const cy = y + 0.5
+      const xs: number[] = []
+      polygon.forEach(([ax, ay], i) => {
+        const [bx, by] = polygon[(i + 1) % polygon.length]!
+        if ((ay <= cy && cy < by) || (by <= cy && cy < ay))
+          xs.push(ax + ((cy - ay) * (bx - ax)) / (by - ay))
+      })
+      if (xs.length < 2) continue
+      const x0 = Math.round(Math.min(...xs))
+      const x1 = Math.round(Math.max(...xs))
+      if (x1 > x0) rows.set(y, [...(rows.get(y) ?? []), [x0, x1]])
+    }
+  }
+  let d = ""
+  for (const y of [...rows.keys()].sort((a, b) => a - b)) {
+    // Merge overlapping spans so translucent rows never double up.
+    const spans = rows.get(y)!.sort((a, b) => a[0] - b[0])
+    const merged: [number, number][] = []
+    for (const [a, b] of spans) {
+      const last = merged[merged.length - 1]
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b)
+      else merged.push([a, b])
+    }
+    for (const [a, b] of merged) d += `M${a} ${y}h${b - a}v1h${a - b}z`
+  }
+  return d
+}
+
+/** An iso rectangle on the ground, nudged down-right away from the top-left sun. */
+function groundRect(P: Project, u0: number, u1: number, v0: number, v1: number): Point[] {
+  return [P(u0 + 0.6, v0, 0), P(u1 + 0.6, v0, 0), P(u1 + 0.6, v1, 0), P(u0 + 0.6, v1, 0)]
+}
+
+const contactShadows: Record<FixtureKind, () => string> = {
+  lighthouse: () => {
+    const { cx, capY, plinthR, plinthH } = LIGHTHOUSE
+    const r = plinthR + 0.8
+    const octagon = Array.from({ length: 8 }, (_, k): Point => {
+      const a = ((22.5 + 45 * k) * Math.PI) / 180
+      return [cx + 1 + r * Math.cos(a), capY + plinthH + r * 0.5 * Math.sin(a)]
+    })
+    return footprintPath([octagon])
+  },
+  bulletin: () => {
+    const P = isoAt(BOARD.ax, BOARD.ay)
+    return footprintPath([
+      ...BOARD.posts.map(([a, b]) => groundRect(P, a - 1.2, b + 1.2, -1.8, 1.8)),
+      // The board's own shade, a thin band along the ground between the posts.
+      groundRect(P, BOARD.posts[0][1], BOARD.posts[1][0], 0.6, 2.4),
+    ])
+  },
+  mailbox: () => footprintPath([groundRect(isoAt(MAILBOX.ax, MAILBOX.ay), -3, 3, -3, 3)]),
+  crate: () => {
+    const { ox, oy, size } = CRATE
+    return footprintPath([groundRect(isoAt(ox, oy), -0.4, size + 0.4, -0.4, size + 0.6)])
+  },
+}
+const contactShadowCache = new Map<FixtureKind, string>()
+
+/**
+ * A crisp, pixel-stepped 2:1 iso contact shadow under each fixture, as an SVG path in the
+ * sprite's local pixels (for `Drawable.contactShadow`). Footprints follow the plinth, footings,
+ * pad or crate base, so landmarks sit on the grass and jetty planks instead of floating.
+ */
+export function fixtureContactShadow(kind: FixtureKind): string {
+  let d = contactShadowCache.get(kind)
+  if (d === undefined) {
+    d = contactShadows[kind]()
+    contactShadowCache.set(kind, d)
+  }
+  return d
+}
+
+// --- 3x illustrations ------------------------------------------------------------------------
+
+/**
+ * Hand-finished 3x textures, drawn over the procedural sprites above (which stay as the exact
+ * same-size fallback and the pixel hit mask). Each PNG is exactly 3x its sprite's size.
+ */
+const fixtureAssets = {
+  lighthouse: [
+    require("@assets/images/bay-art/fixtures/lighthouse-0.png") as number,
+    require("@assets/images/bay-art/fixtures/lighthouse-1.png") as number,
+  ],
+  bulletin: {
+    notes: require("@assets/images/bay-art/fixtures/bulletin-notes.png") as number,
+    empty: require("@assets/images/bay-art/fixtures/bulletin-empty.png") as number,
+  },
+  mailbox: require("@assets/images/bay-art/fixtures/mailbox.png") as number,
+  crate: {
+    oak: [
+      require("@assets/images/bay-art/fixtures/crate-oak-1.png") as number,
+      require("@assets/images/bay-art/fixtures/crate-oak-2.png") as number,
+    ],
+    reward: [
+      require("@assets/images/bay-art/fixtures/crate-reward-1.png") as number,
+      require("@assets/images/bay-art/fixtures/crate-reward-2.png") as number,
+    ],
+  },
+  alertBadge: require("@assets/images/bay-art/fixtures/alert-badge.png") as number,
+}
+
+export interface FixtureArtVariant {
+  /** Lighthouse beacon frame. */
+  beaconFrame?: 0 | 1
+  /** Bulletin board: notes pinned, or just the welcome note. */
+  hasPinnedNotes?: boolean
+  crateKind?: CrateKind
+  /** Crate count; anything above one shows the tucked companion package. */
+  count?: number
+}
+
+/** The 3x lighthouse texture for a beacon frame (`lighthouseSprite(frame)` is its fallback). */
+export function lighthouseAsset(beaconFrame: 0 | 1 = 0): number {
+  return fixtureAssets.lighthouse[beaconFrame]
+}
+
+/** The 3x alert tag texture (`fixtureAlertBadgeArt` is its fallback). */
+export const fixtureAlertBadgeAsset = fixtureAssets.alertBadge
+
+/** The 3x texture for a landmark in a given state, fitted over the same-size procedural sprite. */
+export function fixtureArtAsset(kind: FixtureKind, variant: FixtureArtVariant = {}): number {
+  switch (kind) {
+    case "lighthouse":
+      return lighthouseAsset(variant.beaconFrame ?? 0)
+    case "bulletin":
+      return variant.hasPinnedNotes === false
+        ? fixtureAssets.bulletin.empty
+        : fixtureAssets.bulletin.notes
+    case "mailbox":
+      return fixtureAssets.mailbox
+    case "crate":
+      return fixtureAssets.crate[variant.crateKind ?? "oak"][(variant.count ?? 1) > 1 ? 1 : 0]
+  }
 }

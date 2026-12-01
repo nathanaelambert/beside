@@ -1,11 +1,20 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+import { jetty } from "./archipelagoProps"
 import { isSet, type Bitmap } from "./bitmap"
 import {
   bulletinBoardSprite,
   deliveryCrateSprite,
   fixtureAlertBadgeArt,
+  fixtureAlertBadgeAsset,
+  fixtureArtAsset,
+  fixtureContactShadow,
   fixtureShadowWidth,
+  lighthouseAsset,
   lighthouseSprite,
   mailboxSprite,
+  type FixtureKind,
 } from "./islandFixturesArt"
 import type { Sprite } from "./props"
 
@@ -32,9 +41,9 @@ const alphaValues = (bitmap: Bitmap) => new Set(bitmap.rgba.filter((_, i) => i %
 const sprites: [string, () => Sprite, [number, number]][] = [
   ["lighthouse", () => lighthouseSprite(), [32, 56]],
   ["lit lighthouse", () => lighthouseSprite(1), [32, 56]],
-  ["bulletin board", () => bulletinBoardSprite(), [30, 34]],
-  ["empty bulletin board", () => bulletinBoardSprite(false), [30, 34]],
-  ["mailbox", () => mailboxSprite(), [18, 25]],
+  ["bulletin board", () => bulletinBoardSprite(), [32, 40]],
+  ["empty bulletin board", () => bulletinBoardSprite(false), [32, 40]],
+  ["mailbox", () => mailboxSprite(), [20, 26]],
   ["oak crate", () => deliveryCrateSprite("oak"), [24, 26]],
   ["reward crate", () => deliveryCrateSprite("reward"), [24, 26]],
   ["reward crates", () => deliveryCrateSprite("reward", 3), [24, 26]],
@@ -117,22 +126,123 @@ it("draws distinct oak, reward and multi-parcel crates on one anchor", () => {
 it("ships a well-formed alert badge", () => {
   const { format, palette, pixels } = fixtureAlertBadgeArt
   expect(format).toBe("pixel-art")
-  expect(pixels).toHaveLength(12)
+  expect(pixels).toHaveLength(10)
   expect(pixels.every((row) => row.length === 9)).toBe(true)
   const keys = new Set(pixels.join("").replace(/\./g, ""))
   expect([...keys].every((key) => /^#[0-9a-f]{6}$/.test(palette[key] ?? ""))).toBe(true)
-  expect(palette.W).toBe("#fff4cf")
+  // Terracotta body with a sunlit bevel and clay lip, under a cream "!".
+  expect(palette.b).toBe("#c9583c")
+  expect(palette.h).toBe("#e08264")
+  expect(palette.d).toBe("#9e3c26")
+  expect(palette.W).toBe("#fff9ed")
   expect(palette.O).toBe("#3b2a2e")
-  // Symmetric silhouette, so it bobs straight above a fixture.
+  // Symmetric silhouette with a pointed tab, so it bobs straight above a fixture.
   for (const row of pixels) {
     const mask = row.replace(/[^.]/g, "#")
     expect(mask).toBe([...mask].reverse().join(""))
   }
+  expect(pixels.at(-1)).toBe("....O....")
 })
 
 it("sizes ground shadows per fixture", () => {
   expect(fixtureShadowWidth("lighthouse")).toBe(28)
-  expect(fixtureShadowWidth("bulletin")).toBe(24)
-  expect(fixtureShadowWidth("mailbox")).toBe(14)
+  expect(fixtureShadowWidth("bulletin")).toBe(26)
+  expect(fixtureShadowWidth("mailbox")).toBe(12)
   expect(fixtureShadowWidth("crate")).toBe(20)
+})
+
+const kinds: FixtureKind[] = ["lighthouse", "bulletin", "mailbox", "crate"]
+const spriteFor: Record<FixtureKind, Sprite> = {
+  lighthouse: lighthouseSprite(),
+  bulletin: bulletinBoardSprite(),
+  mailbox: mailboxSprite(),
+  crate: deliveryCrateSprite("oak"),
+}
+
+describe.each(kinds)("%s contact shadow", (kind) => {
+  const path = fixtureContactShadow(kind)
+  const rows = [...path.matchAll(/M(-?\d+) (-?\d+)h(\d+)v1h-(\d+)z/g)].map(([, x, y, w, back]) => ({
+    x: Number(x),
+    y: Number(y),
+    w: Number(w),
+    back: Number(back),
+  }))
+
+  it("is a crisp run of one-pixel spans", () => {
+    expect(fixtureContactShadow(kind)).toBe(path)
+    expect(rows.length).toBeGreaterThan(2)
+    expect(rows.map(({ x, y, w, back }) => `M${x} ${y}h${w}v1h-${back}z`).join("")).toBe(path)
+    for (const { w, back } of rows) expect(w).toBe(back)
+  })
+
+  it("hugs the sprite's ground on the 2:1 iso grid", () => {
+    const { bitmap, anchorX, anchorY } = spriteFor[kind]
+    const top = Math.min(...rows.map(({ y }) => y))
+    const bottom = Math.max(...rows.map(({ y }) => y))
+    expect(top).toBeGreaterThanOrEqual(0)
+    expect(bottom).toBeLessThan(bitmap.height + 2)
+    expect(Math.abs(bottom - anchorY)).toBeLessThanOrEqual(9)
+    // Iso footprints are about twice as wide as they are tall, and sit under the anchor.
+    const left = Math.min(...rows.map(({ x }) => x))
+    const right = Math.max(...rows.map(({ x, w }) => x + w))
+    expect((right - left) / (bottom - top + 1)).toBeGreaterThan(1.5)
+    expect(left).toBeLessThan(anchorX)
+    expect(right).toBeGreaterThan(anchorX)
+  })
+})
+
+/** Width and height from a PNG's IHDR chunk. */
+function pngSize(file: string) {
+  const bytes = readFileSync(join(__dirname, "../../../assets/images/bay-art", file))
+  expect(bytes.subarray(1, 4).toString()).toBe("PNG")
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+}
+
+const textures: [string, Sprite][] = [
+  ["fixtures/lighthouse-0.png", lighthouseSprite(0)],
+  ["fixtures/lighthouse-1.png", lighthouseSprite(1)],
+  ["fixtures/bulletin-notes.png", bulletinBoardSprite(true)],
+  ["fixtures/bulletin-empty.png", bulletinBoardSprite(false)],
+  ["fixtures/mailbox.png", mailboxSprite()],
+  ["fixtures/crate-oak-1.png", deliveryCrateSprite("oak", 1)],
+  ["fixtures/crate-oak-2.png", deliveryCrateSprite("oak", 2)],
+  ["fixtures/crate-reward-1.png", deliveryCrateSprite("reward", 1)],
+  ["fixtures/crate-reward-2.png", deliveryCrateSprite("reward", 2)],
+  ["jetty-sw.png", jetty(true)],
+]
+
+it.each(textures)("ships %s at exactly 3x its procedural sprite", (file, { bitmap }) => {
+  expect(pngSize(file)).toEqual({ width: bitmap.width * 3, height: bitmap.height * 3 })
+})
+
+it("ships the alert tag at exactly 3x its pixel art", () => {
+  const { pixels } = fixtureAlertBadgeArt
+  expect(pngSize("fixtures/alert-badge.png")).toEqual({
+    width: pixels[0]!.length * 3,
+    height: pixels.length * 3,
+  })
+  expect(fixtureAlertBadgeAsset).toBeDefined()
+})
+
+it("maps every landmark state to its own 3x texture", () => {
+  const assets = [
+    fixtureArtAsset("lighthouse"),
+    fixtureArtAsset("lighthouse", { beaconFrame: 1 }),
+    fixtureArtAsset("bulletin"),
+    fixtureArtAsset("bulletin", { hasPinnedNotes: false }),
+    fixtureArtAsset("mailbox"),
+    fixtureArtAsset("crate", { crateKind: "oak" }),
+    fixtureArtAsset("crate", { crateKind: "oak", count: 2 }),
+    fixtureArtAsset("crate", { crateKind: "reward" }),
+    fixtureArtAsset("crate", { crateKind: "reward", count: 3 }),
+    fixtureAlertBadgeAsset,
+  ]
+  for (const asset of assets) expect(asset).toBeDefined()
+  expect(new Set(assets.map((asset) => JSON.stringify(asset))).size).toBe(assets.length)
+  expect(lighthouseAsset()).toBe(fixtureArtAsset("lighthouse"))
+  expect(lighthouseAsset(1)).toBe(fixtureArtAsset("lighthouse", { beaconFrame: 1 }))
+  expect(fixtureArtAsset("bulletin", { hasPinnedNotes: true })).toBe(fixtureArtAsset("bulletin"))
+  expect(fixtureArtAsset("crate", { crateKind: "reward", count: 5 })).toBe(
+    fixtureArtAsset("crate", { crateKind: "reward", count: 2 }),
+  )
 })
