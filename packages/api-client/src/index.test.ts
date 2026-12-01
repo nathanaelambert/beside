@@ -351,3 +351,47 @@ it("propagates a lost upgrade response body after the successful HTTP headers", 
     (error) => error === timeout,
   );
 });
+
+it("reads, saves and deletes milestone linked notes with encoded identifiers", async () => {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const summary = {
+    milestoneId: "milestone/1",
+    noteCount: 1,
+    unlocked: true,
+    notes: [],
+  };
+  const client = new BesideClient("https://api.example.test", (async (
+    url,
+    init,
+  ) => {
+    calls.push({ url: String(url), init });
+    return Response.json(init?.method === "GET" ? [summary] : summary);
+  }) as typeof fetch);
+  client.setToken("session-token");
+  assert.deepEqual(await client.milestoneNotes("activity/1"), [summary]);
+  assert.deepEqual(
+    await client.saveMilestoneNote("milestone/1", { body: "Great day" }),
+    summary,
+  );
+  assert.deepEqual(await client.deleteMilestoneNote("milestone/1"), summary);
+  assert.deepEqual(
+    calls.map((call) => [new URL(call.url).pathname, call.init?.method]),
+    [
+      ["/api/v1/activities/activity%2F1/milestone-notes", "GET"],
+      ["/api/v1/milestones/milestone%2F1/notes/me", "PUT"],
+      ["/api/v1/milestones/milestone%2F1/notes/me", "DELETE"],
+    ],
+  );
+  assert.deepEqual(JSON.parse(String(calls[1]!.init!.body)), {
+    body: "Great day",
+  });
+  assert.equal(calls[0]!.init?.body, undefined);
+  assert.equal(calls[2]!.init?.body, undefined);
+  assert.ok(
+    calls.every(
+      (call) =>
+        new Headers(call.init?.headers).get("Authorization") ===
+        "Bearer session-token",
+    ),
+  );
+});
