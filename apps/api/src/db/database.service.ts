@@ -3,13 +3,26 @@ import {
   ServiceUnavailableException,
   type OnModuleDestroy,
 } from "@nestjs/common";
+import { readdir } from "node:fs/promises";
 import type { Pool, PoolClient } from "pg";
 import { createPool } from "./storage.ts";
-import { latestMigration } from "./migrations.ts";
+
+
+const migrationsDirectory = new URL("./migrations/", import.meta.url);
+
+async function findLatestMigration() {
+  const latest = (await readdir(migrationsDirectory))
+    .filter((name) => /^\d+_.*\.sql$/.test(name))
+    .sort()
+    .at(-1);
+  if (!latest) throw new Error("No migration files found.");
+  return latest;
+}
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   private pool?: Pool;
+  private latestMigration?: Promise<string>;
   getPool() {
     const url = process.env.DATABASE_URL;
     if (!url)
@@ -41,6 +54,13 @@ export class DatabaseService implements OnModuleDestroy {
     }
   }
   async ready() {
+    // The files don't change while the process runs, so read them once. Don't
+    // cache a failure, so a later check can retry.
+    this.latestMigration ??= findLatestMigration().catch((error) => {
+      this.latestMigration = undefined;
+      throw error;
+    });
+    const latestMigration = await this.latestMigration;
     const result = await this.getPool().query(
       "SELECT EXISTS (SELECT 1 FROM beside_migration WHERE name = $1) AS ready",
       [latestMigration],

@@ -138,9 +138,9 @@ CREATE TABLE milestone_note (
 );
 ```
 
-Update `latestMigration` in `apps/api/src/db/migrations.ts` from
-`"011_homebase_avatars_and_guests.sql"` to `"012_milestone_notes.sql"`.
-`/health/ready` checks this value. Read `apps/api/scripts/migrate.ts` to confirm
+No other file needs updating: `/health/ready` (`DatabaseService.ready` in
+`apps/api/src/db/database.service.ts`) takes the last migration file name in
+sort order as the latest, so it picks up `012` on its own. Read `apps/api/scripts/migrate.ts` to confirm
 how the migrator finds files. The numbers 006 and 007 are unused; do not fill
 them.
 
