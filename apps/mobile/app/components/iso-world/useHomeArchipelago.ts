@@ -11,8 +11,7 @@ import { rewardsToPlace } from "@/utils/rewardChoice"
 import { loadString, saveString } from "@/utils/storage"
 
 import { archipelagoLayout, type IslandLayer } from "./archipelago"
-import { islandSign, islandVariantSeed, JETTY, jetty } from "./archipelagoProps"
-import { jettyTimberGrade } from "./harborArt"
+import { islandSign, islandVariantSeed } from "./archipelagoProps"
 import { rewardKey } from "./homeWorld"
 import { assignIslandPalettes, recolorTerrain } from "./islandPalettes"
 import { plantGrowthMidpoint } from "./plantGrowth"
@@ -23,7 +22,6 @@ import {
   spriteDrawable,
   type HomeSceneInput,
 } from "./scene"
-import { worldArtAssets } from "./worldArtAssets"
 import { detailedSpriteBitmap } from "./worldDetailArt"
 import { avatarsForMembers, memberAvatarAppearances } from "../pixel-world/avatars"
 import { detailedAvatar } from "../pixel-world/detailedAvatars"
@@ -318,16 +316,7 @@ export function useHomeArchipelago(
         offset: offsets[id]!,
         palette,
         drawables: multiple
-          ? sortDrawables([
-              ...recolorTerrain(scene.drawables, palette),
-              spriteDrawable(
-                scene.frame,
-                "jetty",
-                jetty(true),
-                { ...JETTY, lift: 0 },
-                { artAsset: worldArtAssets.jetty, artColorMatrix: jettyTimberGrade },
-              ),
-            ])
+          ? sortDrawables(recolorTerrain(scene.drawables, palette))
           : scene.drawables,
         sign: multiple ? spriteDrawable(scene.frame, "sign", sign(false), signAt) : undefined,
         signHere: multiple

@@ -1,6 +1,7 @@
 import type { PixelArt } from "@beside/rewards"
 import { rewardItems } from "@beside/rewards"
 
+import { JETTY, jetty } from "./archipelagoProps"
 import { bayCottageArt } from "./bayCottageArt"
 import { hash, type Bitmap } from "./bitmap"
 import { cottageLayers } from "./cottageDepth"
@@ -13,10 +14,13 @@ import {
 } from "./cottageGrowthArt"
 import { flowerFamilyArt } from "./flowerFamilyArt"
 import type { FoliageKind } from "./foliageWind"
+import { jettyTimberGrade } from "./harborArt"
 import {
   bulletinBoardSprite,
   deliveryCrateSprite,
-  fixtureShadowWidth,
+  fixtureArtAsset,
+  fixtureContactShadow,
+  lighthouseAsset,
   lighthouseSprite,
   mailboxSprite,
   type CrateKind,
@@ -58,7 +62,9 @@ export interface Drawable {
   source: DrawableSource
   /** Optional visual-only replacement, fitted to the source's existing sprite bounds. */
   artAsset?: number
-  /** Alternate bitmap frame for gentle ambient pulse animations (e.g. lighthouse beacon). */
+  /** Alternate 3× texture frame for gentle ambient pulse animations (e.g. lighthouse beacon). */
+  altArtAsset?: number
+  /** Alternate bitmap frame fallback for gentle ambient pulse animations. */
   altBitmap?: Bitmap
   /** Shows a floating bobbing pixel-art "!" indicator above the sprite when true. */
   alertBadge?: boolean
@@ -503,15 +509,15 @@ export interface HomeSceneInput {
 }
 
 /**
- * Built-in landmark anchors in tile coordinates. Every spot sits on an unplantable meadow cell
- * (protected picnic corridor, pond dock, or legacy scenery reserve) so saved oaks and rewards
- * never collide with them, and all four are visible around the picnic without panning.
+ * Built-in landmark anchors in tile coordinates. Land fixtures sit on unplantable meadow cells
+ * so saved oaks and rewards never collide with them, while the delivery crate sits right on the
+ * south-west harbor jetty deck over the sea. All four are visible around the picnic without panning.
  */
 export const ISLAND_FIXTURES: Record<FixtureKind, { u: number; v: number }> = {
-  bulletin: { u: 9.4, v: 6.2 },
-  crate: { u: 11.75, v: 9.15 },
+  bulletin: { u: 9.3, v: 6.6 },
+  crate: { u: JETTY.u - 0.24, v: JETTY.v + 0.95 },
   mailbox: { u: 7.6, v: 11.6 },
-  lighthouse: { u: 13.4, v: 13.4 },
+  lighthouse: { u: 13.7, v: 13.85 },
 }
 
 export const fixtureBlockedCells = [
@@ -527,7 +533,16 @@ function fixtureDrawables(
   map: TileMap,
   fixtures: HomeFixtureState = {},
 ): Drawable[] {
+  const hasPinnedNotes = fixtures.hasActivities !== false
+  const jettyDrawable = spriteDrawable(
+    frame,
+    "jetty",
+    jetty(true),
+    { ...JETTY, lift: 0 },
+    { artAsset: worldArtAssets.jetty, artColorMatrix: jettyTimberGrade },
+  )
   const result: Drawable[] = [
+    jettyDrawable,
     spriteDrawable(
       frame,
       fixtureKey("lighthouse"),
@@ -537,21 +552,24 @@ function fixtureDrawables(
         lift: liftAt(map, ISLAND_FIXTURES.lighthouse.u, ISLAND_FIXTURES.lighthouse.v),
       },
       {
+        artAsset: lighthouseAsset(0),
+        altArtAsset: lighthouseAsset(1),
         altBitmap: lighthouseSprite(1).bitmap,
-        shadow: fixtureShadowWidth("lighthouse"),
+        contactShadow: fixtureContactShadow("lighthouse"),
         hit: { type: "fixture", id: "lighthouse" },
       },
     ),
     spriteDrawable(
       frame,
       fixtureKey("bulletin"),
-      bulletinBoardSprite(fixtures.hasActivities !== false),
+      bulletinBoardSprite(hasPinnedNotes),
       {
         ...ISLAND_FIXTURES.bulletin,
         lift: liftAt(map, ISLAND_FIXTURES.bulletin.u, ISLAND_FIXTURES.bulletin.v),
       },
       {
-        shadow: fixtureShadowWidth("bulletin"),
+        artAsset: fixtureArtAsset("bulletin", { hasPinnedNotes }),
+        contactShadow: fixtureContactShadow("bulletin"),
         alertBadge: !!fixtures.hasOpenActivity,
         hit: { type: "fixture", id: "bulletin" },
       },
@@ -565,7 +583,8 @@ function fixtureDrawables(
         lift: liftAt(map, ISLAND_FIXTURES.mailbox.u, ISLAND_FIXTURES.mailbox.v),
       },
       {
-        shadow: fixtureShadowWidth("mailbox"),
+        artAsset: fixtureArtAsset("mailbox"),
+        contactShadow: fixtureContactShadow("mailbox"),
         hit: { type: "fixture", id: "mailbox" },
       },
     ),
@@ -576,12 +595,14 @@ function fixtureDrawables(
         frame,
         fixtureKey("crate"),
         deliveryCrateSprite(fixtures.crate.kind, fixtures.crate.count),
+        { ...ISLAND_FIXTURES.crate, lift: 0 },
         {
-          ...ISLAND_FIXTURES.crate,
-          lift: liftAt(map, ISLAND_FIXTURES.crate.u, ISLAND_FIXTURES.crate.v),
-        },
-        {
-          shadow: fixtureShadowWidth("crate"),
+          artAsset: fixtureArtAsset("crate", {
+            crateKind: fixtures.crate.kind,
+            count: fixtures.crate.count,
+          }),
+          contactShadow: fixtureContactShadow("crate"),
+          depth: jettyDrawable.depth + 0.9,
           alertBadge: true,
           hit: { type: "fixture", id: "crate" },
         },
