@@ -1,5 +1,5 @@
 import type { EffectCallback } from "react"
-import type { ApiState } from "@beside/api-client"
+import { ApiError, type ApiState, type MilestoneNotes } from "@beside/api-client"
 import { rewardItems } from "@beside/rewards"
 import { fireEvent, render, waitFor, within } from "@testing-library/react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
@@ -32,6 +32,10 @@ jest.mock("@/services/api/beside", () => ({
     rewardAgreements: jest.fn(),
     homebaseGarden: jest.fn(),
     createMilestone: jest.fn(),
+    milestoneNotes: jest.fn(),
+    saveMilestoneNote: jest.fn(),
+    deleteMilestoneNote: jest.fn(),
+    recordLog: jest.fn(),
   },
 }))
 
@@ -113,6 +117,7 @@ beforeEach(() => {
   jest.mocked(besideApi.schedules).mockResolvedValue([])
   jest.mocked(besideApi.rewardAgreements).mockResolvedValue([])
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [] })
+  jest.mocked(besideApi.milestoneNotes).mockResolvedValue([])
   jest
     .mocked(besideApi.createMilestone)
     .mockResolvedValue({ entityId: "second-read", duplicate: false })
@@ -232,4 +237,189 @@ it("only lists eligible upgrade targets when a co-earner has left the activity",
   expect(screen.getByTestId("reward-upgrade-option-solo")).toBeTruthy()
   expect(screen.queryByTestId("reward-upgrade-option-cottage")).toBeNull()
   expect(screen.getByTestId("plan-milestone-save")).toBeDisabled()
+})
+
+describe("milestone linked notes", () => {
+  const openMilestone = {
+    ...snapshot.milestones[0]!,
+    id: "tonight",
+    name: "Tonight's chapter",
+    startAt: "2026-11-20T09:00:00.000Z",
+    endAt: "2026-11-20T23:00:00.000Z",
+    rewardId: null,
+  }
+  const log = (
+    milestoneId: string,
+    authorUserId: string,
+    isSuccess = true,
+  ): ApiState["logs"][number] => ({
+    id: `${milestoneId}-${authorUserId}`,
+    milestoneId,
+    authorUserId,
+    isSuccess,
+    subjectId: null,
+    category: "reading",
+    title: "I was there",
+    quantity: 0,
+    unit: "pages",
+    durationMinutes: 0,
+    occurredAt: at,
+    origin: "manual",
+    externalKey: `attendance:${milestoneId}`,
+    createdAt: at,
+  })
+  const note = (authorUserId: string, body: string) => ({
+    authorUserId,
+    body,
+    createdAt: at,
+    updatedAt: at,
+  })
+  const summary = (
+    milestoneId: string,
+    notes: MilestoneNotes["notes"],
+    unlocked = true,
+  ): MilestoneNotes => ({
+    milestoneId,
+    noteCount: notes.length,
+    unlocked,
+    notes: unlocked ? notes : [],
+  })
+  function withState(logs: ApiState["logs"]) {
+    jest.mocked(besideApi.state).mockResolvedValue({
+      ...snapshot,
+      milestones: [...snapshot.milestones, openMilestone],
+      logs,
+    })
+  }
+
+  it("hides note buttons before check-in and shows a teaser count", async () => {
+    withState([])
+    jest
+      .mocked(besideApi.milestoneNotes)
+      .mockResolvedValue([{ milestoneId: "tonight", noteCount: 2, unlocked: false, notes: [] }])
+    const screen = openActivity()
+    expect(await screen.findByTestId("milestone-notes-teaser")).toHaveTextContent(
+      "2 linked notes waiting. Check in to read them.",
+    )
+    expect(screen.queryByTestId("milestone-add-note")).toBeNull()
+    expect(screen.queryByTestId("milestone-view-notes")).toBeNull()
+  })
+
+  it("shows note buttons as soon as the check-in succeeds", async () => {
+    withState([])
+    jest.mocked(besideApi.recordLog).mockResolvedValue({ entityId: "log", duplicate: false })
+    const screen = openActivity()
+    fireEvent.press(await screen.findByTestId("milestone-log-success"))
+    expect(await screen.findByTestId("milestone-add-note")).toHaveTextContent("Add linked note")
+    expect(screen.getByTestId("milestone-view-notes")).toHaveTextContent("View linked notes (0)")
+  })
+
+  it("hides note controls when the notes fetch fails", async () => {
+    withState([log("tonight", "alice")])
+    jest.mocked(besideApi.milestoneNotes).mockRejectedValue(new Error("offline"))
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {})
+    const screen = openActivity()
+    expect(await screen.findByTestId("milestone-done")).toBeTruthy()
+    expect(screen.queryByTestId("milestone-add-note")).toBeNull()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it("lists other people's notes with their names, and former members", async () => {
+    withState([log("tonight", "alice")])
+    jest
+      .mocked(besideApi.milestoneNotes)
+      .mockResolvedValue([
+        summary("tonight", [
+          note("bob", "Loved the ending"),
+          note("alice", "Mine"),
+          note("carol", "Bring tea"),
+        ]),
+      ])
+    const screen = openActivity()
+    const view = await screen.findByTestId("milestone-view-notes")
+    expect(view).toHaveTextContent("View linked notes (2)")
+    expect(screen.getByTestId("milestone-add-note")).toHaveTextContent("Edit my note")
+    fireEvent.press(view)
+    const list = within(screen.getByTestId("linked-notes-list"))
+    expect(list.getByText("Bob")).toBeTruthy()
+    expect(list.getByText("Loved the ending")).toBeTruthy()
+    expect(list.getByText("Former member")).toBeTruthy()
+    expect(list.queryByText("Mine")).toBeNull()
+    fireEvent.press(screen.getByTestId("linked-notes-close"))
+    await waitFor(() => expect(screen.queryByTestId("linked-notes-list")).toBeNull())
+  })
+
+  it("saves a note and updates the summary without refetching", async () => {
+    withState([log("tonight", "alice")])
+    jest
+      .mocked(besideApi.saveMilestoneNote)
+      .mockResolvedValue(summary("tonight", [note("alice", "Great night")]))
+    const screen = openActivity()
+    fireEvent.press(await screen.findByTestId("milestone-add-note"))
+    fireEvent.changeText(screen.getByTestId("linked-note-input"), "Great night")
+    expect(screen.getByTestId("linked-note-save")).toBeEnabled()
+    fireEvent.press(screen.getByTestId("linked-note-save"))
+    await waitFor(() => expect(besideApi.saveMilestoneNote).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByTestId("linked-note-input")).toBeNull())
+    expect(besideApi.saveMilestoneNote).toHaveBeenCalledWith("tonight", { body: "Great night" })
+    expect(screen.getByTestId("milestone-add-note")).toHaveTextContent("Edit my note")
+    expect(besideApi.milestoneNotes).toHaveBeenCalledTimes(1)
+  })
+
+  it("explains a 403 inside the editor and keeps the draft", async () => {
+    withState([log("tonight", "alice")])
+    jest
+      .mocked(besideApi.saveMilestoneNote)
+      .mockRejectedValue(new ApiError(403, "Reach this milestone before writing a note."))
+    const screen = openActivity()
+    fireEvent.press(await screen.findByTestId("milestone-add-note"))
+    fireEvent.changeText(screen.getByTestId("linked-note-input"), "Hello")
+    fireEvent.press(screen.getByTestId("linked-note-save"))
+    expect(await screen.findByTestId("linked-note-error")).toHaveTextContent(
+      "Check in to this milestone before leaving a note.",
+    )
+    expect(screen.getByTestId("linked-note-input")).toHaveDisplayValue("Hello")
+  })
+
+  it("deletes my note from the editor", async () => {
+    withState([log("tonight", "alice")])
+    jest
+      .mocked(besideApi.milestoneNotes)
+      .mockResolvedValue([summary("tonight", [note("alice", "Mine")])])
+    jest.mocked(besideApi.deleteMilestoneNote).mockResolvedValue(summary("tonight", []))
+    const screen = openActivity()
+    fireEvent.press(await screen.findByTestId("milestone-add-note"))
+    expect(screen.getByTestId("linked-note-input")).toHaveDisplayValue("Mine")
+    fireEvent.press(screen.getByTestId("linked-note-delete"))
+    fireEvent.press(screen.getByTestId("linked-note-delete-confirm"))
+    await waitFor(() => expect(besideApi.deleteMilestoneNote).toHaveBeenCalledWith("tonight"))
+    await waitFor(() => expect(screen.queryByTestId("linked-note-input")).toBeNull())
+    expect(screen.getByTestId("milestone-add-note")).toHaveTextContent("Add linked note")
+  })
+
+  it("lists closed milestones I reached under REACHED MILESTONES", async () => {
+    withState([log("first-read", "alice"), log("tonight", "bob")])
+    jest
+      .mocked(besideApi.milestoneNotes)
+      .mockResolvedValue([
+        summary("first-read", [note("bob", "What a book")]),
+        { milestoneId: "tonight", noteCount: 1, unlocked: false, notes: [] },
+      ])
+    const screen = openActivity()
+    const section = within(await screen.findByTestId("activity-reached-milestones"))
+    expect(section.getByText("Finish the first book")).toBeTruthy()
+    expect(section.queryByText("Tonight's chapter")).toBeNull()
+    expect(section.getByTestId("milestone-view-notes")).toHaveTextContent("View linked notes (1)")
+    expect(screen.getByTestId("milestone-notes-teaser")).toHaveTextContent(
+      "1 linked note waiting. Check in to read it.",
+    )
+  })
+
+  it("does not treat a failed log as reached", async () => {
+    withState([log("first-read", "alice", false)])
+    const screen = openActivity()
+    await screen.findByTestId("milestone-log-success")
+    expect(screen.queryByTestId("activity-reached-milestones")).toBeNull()
+  })
 })

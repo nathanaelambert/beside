@@ -1,8 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, RefreshControl, View, ViewStyle } from "react-native"
 import {
+  ApiError,
   rewardLevel,
   type ApiState,
+  type MilestoneNotes,
   type MilestoneSchedule,
   type RewardAgreement,
 } from "@beside/api-client"
@@ -19,6 +21,8 @@ import {
 import { PixelArtSprite } from "@/components/BesideMark"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { buildGatheringScene } from "@/components/iso-world/scene"
+import { LinkedNoteEditorModal } from "@/components/LinkedNoteEditorModal"
+import { LinkedNotesModal, type LinkedNote } from "@/components/LinkedNotesModal"
 import { MilestoneReward, RewardLanded } from "@/components/MilestoneReward"
 import { avatarsForMembers, memberAvatarAppearances } from "@/components/pixel-world/avatars"
 import { avatarThumbnailScale, detailedAvatar } from "@/components/pixel-world/detailedAvatars"
@@ -40,7 +44,12 @@ import {
 } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
-import { occurrenceLabels, quantityLabel, scheduleSummary } from "@/utils/milestoneSchedule"
+import {
+  isWindowOpen,
+  occurrenceLabels,
+  quantityLabel,
+  scheduleSummary,
+} from "@/utils/milestoneSchedule"
 import {
   agreedUserIds,
   cadenceFromSchedule,
@@ -76,6 +85,12 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
   const savingMilestone = useRef(false)
   const [changeError, setChangeError] = useState("")
   const [landed, setLanded] = useState<string>()
+  // Undefined until loaded, or when the notes fetch fails: the note controls stay hidden.
+  const [notes, setNotes] = useState<Map<string, MilestoneNotes>>()
+  const [noteEditor, setNoteEditor] = useState<string>()
+  const [noteViewer, setNoteViewer] = useState<string>()
+  const [noteBusy, setNoteBusy] = useState(false)
+  const [noteError, setNoteError] = useState("")
   // Rewards already earned when we last looked, to celebrate only fresh landings.
   const earnedBefore = useRef<Set<string>>(undefined)
   const activityId = route.params.activityId
@@ -86,8 +101,16 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       setLoading(true)
       setError("")
       const snapshot = besideApi.state().then((state) => ({ state, received: performance.now() }))
-      Promise.all([snapshot, besideApi.schedules(activityId)])
-        .then(async ([{ state, received }, rules]) => {
+      // Linked notes are optional: the activity still works without them.
+      const linkedNotes = besideApi.milestoneNotes(activityId).then(
+        (rows) => new Map(rows.map((row) => [row.milestoneId, row])),
+        (e: unknown) => {
+          console.warn("Could not load linked notes.", e)
+          return undefined
+        },
+      )
+      Promise.all([snapshot, besideApi.schedules(activityId), linkedNotes])
+        .then(async ([{ state, received }, rules, noteSummaries]) => {
           const connectionId = state.activities.find((a) => a.id === activityId)?.connectionId
           // Reward extras are optional: the activity still works without them.
           const [agreed, garden] = connectionId
@@ -117,6 +140,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           setSchedules(rules)
           setAgreements(agreed)
           setPlacedIds(placed)
+          setNotes(noteSummaries)
         })
         .catch((e: unknown) => {
           if (active) setError(e instanceof Error ? e.message : "Could not load the activity.")
@@ -148,6 +172,15 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     .filter((member) => member !== undefined)
   const appearances = memberAvatarAppearances(data?.memberships ?? [], activity?.connectionId)
   const memberAvatars = avatarsForMembers(members, appearances).map(detailedAvatar)
+  // Note authors may have left the activity, so look them up across the whole home base.
+  const homebaseMembers = homebaseMemberIds
+    .map((id) => data?.users.find((user) => user.id === id))
+    .filter((member) => member !== undefined)
+  const authorAvatars = new Map(
+    avatarsForMembers(homebaseMembers, appearances)
+      .map(detailedAvatar)
+      .map((avatar) => [avatar.key, avatar]),
+  )
   const timeZone = schedules[0]?.configuration.timeZone ?? "America/Toronto"
   const snapshotTime = Date.parse(data?.serverTime ?? "")
   const now = Number.isFinite(snapshotTime)
@@ -221,6 +254,112 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             Date.parse(m.endAt) < now &&
             data.logs.some((log) => log.milestoneId === m.id))),
     ) ?? []
+
+  const reached = (milestoneId: string) =>
+    !!user &&
+    (attendanceMembers(data?.logs ?? [], milestoneId).has(user.id) ||
+      confirmed[milestoneId] === user.id)
+  /** Undefined when notes are unavailable. Right after a check-in, before the refetch
+   * lands, a reached milestone falls back to an empty unlocked summary. */
+  const noteSummary = (milestoneId: string): MilestoneNotes | undefined => {
+    if (!notes) return undefined
+    const summary = notes.get(milestoneId)
+    if (!reached(milestoneId)) return summary
+    return summary?.unlocked
+      ? summary
+      : { milestoneId, noteCount: summary?.noteCount ?? 0, unlocked: true, notes: [] }
+  }
+  const reachedMilestones = (data?.milestones ?? [])
+    .filter(
+      (m) =>
+        m.activityId === activityId &&
+        m.kind === "achievement" &&
+        !isWindowOpen(m.startAt, m.endAt, now) &&
+        reached(m.id),
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(b.endAt ?? b.startAt ?? b.createdAt) -
+          Date.parse(a.endAt ?? a.startAt ?? a.createdAt) || a.id.localeCompare(b.id),
+    )
+  const editingNote = noteEditor ? noteSummary(noteEditor) : undefined
+  const myNote = editingNote?.notes.find((note) => note.authorUserId === user?.id)
+  const viewingNotes: LinkedNote[] = noteViewer
+    ? (noteSummary(noteViewer)?.notes ?? [])
+        .filter((note) => note.authorUserId !== user?.id)
+        .map((note) => {
+          const avatar = authorAvatars.get(note.authorUserId)
+          return {
+            author: avatar ? { name: avatar.name, avatar } : { name: "Former member" },
+            body: note.body,
+            updatedAt: note.updatedAt,
+          }
+        })
+    : []
+  const milestoneName = (milestoneId?: string) =>
+    data?.milestones.find((m) => m.id === milestoneId)?.name ?? ""
+
+  function openNoteEditor(milestoneId: string) {
+    setNoteError("")
+    setNoteEditor(milestoneId)
+  }
+
+  async function changeNote(milestoneId: string, body?: string) {
+    if (noteBusy) return
+    setNoteBusy(true)
+    setNoteError("")
+    try {
+      const summary =
+        body === undefined
+          ? await besideApi.deleteMilestoneNote(milestoneId)
+          : await besideApi.saveMilestoneNote(milestoneId, { body })
+      setNotes((previous) => new Map(previous).set(milestoneId, summary))
+      setNoteEditor(undefined)
+    } catch (e) {
+      setNoteError(
+        e instanceof ApiError && e.status === 403
+          ? "Check in to this milestone before leaving a note."
+          : e instanceof Error && e.message
+            ? e.message
+            : "Could not save your note.",
+      )
+    } finally {
+      setNoteBusy(false)
+    }
+  }
+
+  function renderNoteControls(milestoneId: string) {
+    const summary = noteSummary(milestoneId)
+    if (!summary?.unlocked) return null
+    const mine = summary.notes.some((note) => note.authorUserId === user?.id)
+    const others = summary.notes.filter((note) => note.authorUserId !== user?.id).length
+    return (
+      <View style={$noteButtons}>
+        <Button
+          text={mine ? "Edit my note" : "Add linked note"}
+          testID="milestone-add-note"
+          onPress={() => openNoteEditor(milestoneId)}
+        />
+        <Button
+          text={`View linked notes (${others})`}
+          testID="milestone-view-notes"
+          onPress={() => setNoteViewer(milestoneId)}
+        />
+      </View>
+    )
+  }
+
+  function renderNoteTeaser(milestoneId: string) {
+    const count = noteSummary(milestoneId)?.noteCount ?? 0
+    if (!count) return null
+    return (
+      <Text
+        text={`${count} linked ${count === 1 ? "note" : "notes"} waiting. Check in to read ${count === 1 ? "it" : "them"}.`}
+        testID="milestone-notes-teaser"
+        style={activityWorldStyles.muted}
+      />
+    )
+  }
 
   function placeReward(rewardId: string) {
     if (!activity) return
@@ -473,10 +612,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     const { id, name, startAt, endAt, quantity } = milestone
     const primary = id === currentOccurrence?.id
     const { date, time } = occurrenceLabels(startAt, endAt, timeZone)
-    const done =
-      open &&
-      user &&
-      (attendanceMembers(data?.logs ?? [], id).has(user.id) || confirmed[id] === user.id)
+    const done = open && reached(id)
     const saving = submitting === id
     return (
       <View
@@ -493,20 +629,26 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           <Text text={quantityLabel(quantity, activity.unit)} style={activityWorldStyles.muted} />
         )}
         {done ? (
-          <View testID="milestone-done" accessibilityLiveRegion="polite">
-            <Text
-              text="✓ Attendance recorded"
-              style={{ ...activityWorldStyles.body, color: world.leaf }}
-            />
-          </View>
+          <>
+            <View testID="milestone-done" accessibilityLiveRegion="polite">
+              <Text
+                text="✓ Attendance recorded"
+                style={{ ...activityWorldStyles.body, color: world.leaf }}
+              />
+            </View>
+            {renderNoteControls(id)}
+          </>
         ) : open && user ? (
-          <Button
-            text={saving ? "Saving attendance…" : "I was there"}
-            testID="milestone-log-success"
-            preset="filled"
-            disabled={!!submitting}
-            onPress={() => void logAttendance(id)}
-          />
+          <>
+            <Button
+              text={saving ? "Saving attendance…" : "I was there"}
+              testID="milestone-log-success"
+              preset="filled"
+              disabled={!!submitting}
+              onPress={() => void logAttendance(id)}
+            />
+            {renderNoteTeaser(id)}
+          </>
         ) : null}
         {renderReward(milestone, open)}
       </View>
@@ -670,6 +812,32 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                 ))}
               </View>
             )}
+            {!!notes && !!reachedMilestones.length && (
+              <View style={$milestoneList} testID="activity-reached-milestones">
+                <Text text="REACHED MILESTONES" style={worldEyebrow} />
+                {reachedMilestones.map((milestone) => {
+                  const { date, time } = occurrenceLabels(
+                    milestone.startAt,
+                    milestone.endAt,
+                    timeZone,
+                  )
+                  return (
+                    <View key={milestone.id} style={$section}>
+                      <Text
+                        text={milestone.name}
+                        weight="semiBold"
+                        style={activityWorldStyles.sectionTitle}
+                      />
+                      <Text
+                        text={time ? `${date} · ${time}` : date}
+                        style={activityWorldStyles.muted}
+                      />
+                      {renderNoteControls(milestone.id)}
+                    </View>
+                  )
+                })}
+              </View>
+            )}
             {!!schedules.length && (
               <Text
                 text="Occurrences are generated up to 35 days ahead. Pull to refresh for the latest milestones."
@@ -681,6 +849,27 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           <Text text="Activity not found." style={activityWorldStyles.body} />
         ) : null}
       </Screen>
+      <LinkedNoteEditorModal
+        visible={!!noteEditor && !!editingNote}
+        milestoneName={milestoneName(noteEditor)}
+        initialBody={myNote?.body}
+        busy={noteBusy}
+        error={noteError || undefined}
+        onSave={(body) => {
+          if (noteEditor) void changeNote(noteEditor, body)
+        }}
+        onDelete={myNote && noteEditor ? () => void changeNote(noteEditor) : undefined}
+        onCancel={() => {
+          setNoteEditor(undefined)
+          setNoteError("")
+        }}
+      />
+      <LinkedNotesModal
+        visible={!!noteViewer}
+        milestoneName={milestoneName(noteViewer)}
+        notes={viewingNotes}
+        onClose={() => setNoteViewer(undefined)}
+      />
       {data && editor && (
         <RewardChangeSheet
           {...(editor === "plan" ? { plan: true as const } : {})}
@@ -714,6 +903,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
 }
 
 const $milestoneList: ViewStyle = { gap: 12 }
+const $noteButtons: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 8 }
 const $addReward: ViewStyle = {
   minHeight: 44,
   justifyContent: "center",
