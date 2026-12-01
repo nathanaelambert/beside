@@ -31,6 +31,8 @@ export const world = {
   sea: "#2f5d6b",
   /** Pixel-art outline color shared by avatars and sprites. */
   outline: "#3b2a2e",
+  /** Dimmed backdrop behind centred modals: world.ink at 55%. */
+  scrim: "rgba(52, 75, 61, 0.55)",
   /** Errors stay warm, not alarm red. */
   error: "#a6452e",
 } as const
