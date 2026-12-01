@@ -11,9 +11,10 @@ import { SafeAreaProvider } from "react-native-safe-area-context"
 
 import { flowerFamilyArt } from "@/components/iso-world/flowerFamilyArt"
 import { plantableTiles, tileCentre } from "@/components/iso-world/homeWorld"
+import type { FixtureKind } from "@/components/iso-world/islandFixturesArt"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { isoToScreen, type ScreenPoint } from "@/components/iso-world/projection"
-import { hitTest } from "@/components/iso-world/scene"
+import { fixtureKey, hitTest } from "@/components/iso-world/scene"
 import * as homeArchipelago from "@/components/iso-world/useHomeArchipelago"
 import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
 import { useAuth, type AuthContextType } from "@/context/AuthContext"
@@ -49,9 +50,16 @@ jest.mock("react-native-reanimated", () => ({
 jest.mock("@shopify/react-native-skia", () => ({
   Canvas: jest.requireActual("react-native").View,
   Group: () => null,
+  Image: () => null,
+  Path: () => null,
+  Rect: () => null,
   useImage: () => null,
 }))
-jest.mock("@/components/iso-world/skia", () => ({ bitmapImage: () => null }))
+jest.mock("@/components/iso-world/skia", () => ({
+  artImage: () => null,
+  bitmapImage: () => null,
+  sampling: {},
+}))
 jest.mock("@/components/iso-world/IsoWorldCanvas", () => ({
   IsoWorldCanvas: jest.fn(),
 }))
@@ -67,6 +75,7 @@ jest.mock("@/services/api/beside", () => ({
     homebaseGarden: jest.fn(),
     plantStarterOak: jest.fn(),
     placeReward: jest.fn(),
+    schedules: jest.fn(),
   },
 }))
 
@@ -129,6 +138,7 @@ beforeEach(() => {
   jest.mocked(besideApi.homebaseGarden).mockReset().mockResolvedValue({ oak: null, rewards: [] })
   jest.mocked(besideApi.plantStarterOak).mockReset().mockResolvedValue(plantedGarden)
   jest.mocked(besideApi.placeReward).mockReset()
+  jest.mocked(besideApi.schedules).mockReset().mockResolvedValue([])
 })
 
 function openScreen(width = 390, linked?: { rewardId: string; place?: boolean }) {
@@ -151,26 +161,34 @@ function openScreen(width = 390, linked?: { rewardId: string; place?: boolean })
   )
   const screen = render(view())
   fireEvent(screen.getByTestId("homebase-world"), "layout", {
-    nativeEvent: { layout: { x: 0, y: 0, width, height: 400 } },
+    nativeEvent: { layout: { x: 0, y: 0, width, height: 844 } },
   })
   return Object.assign(screen, {
     navigation,
     switchRoute: (connectionId: string, link?: { rewardId: string; place?: boolean }) => {
       screen.rerender(view(connectionId, link))
       fireEvent(screen.getByTestId("homebase-world"), "layout", {
-        nativeEvent: { layout: { x: 0, y: 0, width, height: 400 } },
+        nativeEvent: { layout: { x: 0, y: 0, width, height: 844 } },
       })
     },
     layoutWorld: () =>
       fireEvent(screen.getByTestId("homebase-world"), "layout", {
-        nativeEvent: { layout: { x: 0, y: 0, width, height: 400 } },
+        nativeEvent: { layout: { x: 0, y: 0, width, height: 844 } },
       }),
   })
 }
 
 const canvasProps = () => jest.mocked(IsoWorldCanvas).mock.calls.at(-1)![0]
-const avatarDrawable = (id: string) =>
-  canvasProps().drawables!.find((d) => d.key === `avatar-${id}`)!
+const focusedDrawables = () => {
+  const props = canvasProps()
+  if (props.islands) return props.islands.find((i) => i.key === props.focusIslandKey)!.drawables
+  return props.drawables!
+}
+const avatarDrawable = (id: string) => focusedDrawables().find((d) => d.key === `avatar-${id}`)!
+
+async function waitForWorld() {
+  await waitFor(() => expect(IsoWorldCanvas).toHaveBeenCalled())
+}
 
 function tapTile(col: number, row: number) {
   const { frame, islands, focusIslandKey, onTap } = canvasProps()
@@ -180,8 +198,36 @@ function tapTile(col: number, row: number) {
   return point
 }
 
+function tapFixture(id: FixtureKind) {
+  const { islands, focusIslandKey, onTap } = canvasProps()
+  act(() =>
+    onTap!({
+      x: 0,
+      y: 0,
+      islandKey: islands ? focusIslandKey : "single",
+      hit: { type: "fixture", id },
+    }),
+  )
+}
+
+function runFixtureAction(fixtureId: "mailbox" | "crate", testID: string) {
+  tapFixture(fixtureId)
+  const popup = canvasProps().fixturePopup
+  expect(popup?.fixtureId).toBe(fixtureId)
+  const action = popup?.actions.find((item) => item.testID === testID)
+  expect(action).toBeDefined()
+  act(() => action!.onPress())
+}
+
+function runAvatarExtraAction(testID: string) {
+  const action = canvasProps().editAvatarAction?.extraActions?.find(
+    (item) => item.testID === testID,
+  )
+  expect(action).toBeDefined()
+  act(() => action!.onPress())
+}
+
 function useRealCanvasInTest() {
-  // Render the real canvas interactions and overlays with Skia drawing mocked above.
   const { IsoWorldCanvas: Canvas } = jest.requireActual<
     typeof import("@/components/iso-world/IsoWorldCanvas")
   >("@/components/iso-world/IsoWorldCanvas")
@@ -204,11 +250,54 @@ function mockPicnicRoster(size: number, seatIndex: number) {
   })
 }
 
+it("renders a full-bleed island without static header, dock or zoom chrome and wires all landmarks", async () => {
+  jest.mocked(besideApi.state).mockResolvedValue(earnedState)
+  const screen = openScreen()
+  await waitForWorld()
+
+  // Zero permanent menus, header slabs, or redundant camera chips.
+  expect(screen.queryByTestId("homebase-zoom-in")).toBeNull()
+  expect(screen.queryByTestId("homebase-zoom-out")).toBeNull()
+  expect(screen.queryByTestId("homebase-recenter")).toBeNull()
+  expect(screen.queryByTestId("homebase-name")).toBeNull()
+  expect(screen.queryByTestId("homebase-activities")).toBeNull()
+  expect(screen.queryByTestId("homebase-create-activity")).toBeNull()
+  expect(screen.queryByTestId("homebase-invite")).toBeNull()
+  expect(screen.queryByTestId("start-planting-oak")).toBeNull()
+
+  // All 4 landmarks are on the island.
+  for (const kind of ["lighthouse", "bulletin", "mailbox", "crate"] as const) {
+    expect(focusedDrawables().some((d) => d.key === fixtureKey(kind))).toBe(true)
+  }
+
+  // Tapping the Lighthouse opens the Home Base details sheet right over the island.
+  tapFixture("lighthouse")
+  expect(screen.getByTestId("homebase-info-sheet")).toBeTruthy()
+  expect(screen.getByTestId("homebase-name")).toHaveTextContent("Our garden")
+  expect(screen.getByTestId("homebase-member-count")).toHaveTextContent(
+    "2 members · 1 activity · 0 keepsakes",
+  )
+  fireEvent.press(screen.getByTestId("homebase-info-close"))
+  expect(screen.queryByTestId("homebase-info-sheet")).toBeNull()
+
+  // Tapping the Bulletin Board opens the immersed activities sheet right over the island.
+  tapFixture("bulletin")
+  expect(screen.getByTestId("bulletin-board-sheet")).toBeTruthy()
+  expect(screen.getByText("Book club")).toBeTruthy()
+  fireEvent.press(screen.getByTestId("bulletin-activity-read"))
+  expect(screen.navigation.navigate).toHaveBeenCalledWith("ActivityDetail", { activityId: "read" })
+
+  tapFixture("bulletin")
+  fireEvent.press(screen.getByTestId("homebase-create-activity"))
+  expect(screen.navigation.navigate).toHaveBeenCalledWith("ActivityCreate", {
+    connectionId: base.id,
+  })
+})
+
 it("previews a move, jumps with reduced motion, and relocates avatar hit and edit controls", async () => {
   useRealCanvasInTest()
   const screen = openScreen(900)
-  await screen.findByTestId("start-planting-oak")
-  // The Reanimated mock reads the camera's initial layout effect on the next render.
+  await waitForWorld()
   screen.layoutWorld()
   const start = avatarDrawable("alice")
   const friend = avatarDrawable("bob")
@@ -220,17 +309,17 @@ it("previews a move, jumps with reduced motion, and relocates avatar hit and edi
   fireEvent(screen.getByRole("button", { name: "Your avatar" }), "accessibilityTap")
   const startPopup = popupLeft()
 
-  const point = tapTile(8, 5)
-  expect(canvasProps().previewTile).toEqual({ col: 8, row: 5 })
+  const point = tapTile(7, 5)
+  expect(canvasProps().previewTile).toEqual({ col: 7, row: 5 })
   const movePopupLeft = StyleSheet.flatten(screen.getByTestId("lawn-walk-popup").props.style).left
   expect(avatarDrawable("alice")).toBe(start)
   fireEvent.press(screen.getByRole("button", { name: "Cancel move" }))
   expect(canvasProps().previewTile).toBeUndefined()
-  tapTile(8, 5)
+  tapTile(7, 5)
   fireEvent.press(screen.getByRole("button", { name: "Move here" }))
   expect(screen.queryByRole("button", { name: "Move here" })).toBeNull()
   expect(canvasProps().previewTile).toBeUndefined()
-  expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y, depth: 14 })
+  expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y, depth: 13 })
   expect(avatarDrawable("bob")).toBe(friend)
 
   const drawables = canvasProps().drawables!
@@ -266,7 +355,7 @@ it.each([
     useRealCanvasInTest()
     mockPicnicRoster(size, seatIndex)
     const screen = openScreen()
-    await screen.findByTestId("start-planting-oak")
+    await waitForWorld()
     screen.layoutWorld()
     const { frame, width, height, focus, zoom } = canvasProps()
     expect(zoom).toBe(2)
@@ -275,17 +364,21 @@ it.each([
     const recenter = isoToScreen(frame!, focus.u, focus.v)
     const ratio = PixelRatio.get()
     const rounded = (value: number) => Math.round(value * ratio) / ratio
+    const clamp = (value: number, viewport: number, extent: number) =>
+      viewport >= extent * zoom
+        ? (viewport - extent * zoom) / 2
+        : Math.min(0, Math.max(viewport - extent * zoom, value))
     async function canvasTap(point: ScreenPoint) {
-      const x = rounded(width / 2 - recenter.x * zoom) + point.x * zoom
-      const y = rounded(height / 2 - recenter.y * zoom) + point.y * zoom
+      const x = rounded(clamp(width / 2 - recenter.x * zoom, width, frame!.width)) + point.x * zoom
+      const y =
+        rounded(clamp(height / 2 - recenter.y * zoom, height, frame!.height)) + point.y * zoom
       await act(async () => {
-        // Gesture Handler registers updated callbacks in a microtask after each canvas render.
         await Promise.resolve()
         fireGestureHandler(getByGestureTestId("iso-world-tap"), [{ state: State.END, x, y }])
       })
     }
 
-    const destination = isoToScreen(frame!, 8.5, 5.5)
+    const destination = isoToScreen(frame!, 7.5, 5.5)
     await canvasTap(destination)
     fireEvent.press(screen.getByRole("button", { name: "Move here" }))
     expect(avatarDrawable("alice")).toMatchObject({ baseX: destination.x, baseY: destination.y })
@@ -323,7 +416,7 @@ it("lets guests walk locally without an account prompt or a garden write", async
     .mocked(useAuth)
     .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
   const screen = openScreen()
-  await screen.findByTestId("start-planting-oak")
+  await waitForWorld()
   const point = tapTile(8, 5)
   expect(canvasProps().previewTile).toEqual({ col: 8, row: 5 })
   act(() => canvasProps().walkAction!.onPress())
@@ -334,18 +427,21 @@ it("lets guests walk locally without an account prompt or a garden write", async
   expect(besideApi.plantStarterOak).not.toHaveBeenCalled()
 })
 
-it("ignores meadow cells occupied by a friend, scenery, the starter oak or a reward", async () => {
+it("ignores meadow cells occupied by a friend, scenery, fixtures, the starter oak or a reward", async () => {
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
     ...plantedGarden,
     rewards: [rewardPlacement(tileCentre(7, 5))],
   })
-  const screen = openScreen()
-  await screen.findByTestId("homebase-starter-oak")
+  openScreen()
+  await waitForWorld()
   for (const [col, row] of [
     [9, 8], // Bob
     [3, 5], // Original meadow oak
     [6, 6], // Starter oak
     [7, 5], // Placed reward
+    [9, 6], // Bulletin board
+    [7, 11], // Mailbox
+    [13, 13], // Lighthouse
   ] as const) {
     tapTile(8, 5)
     expect(canvasProps().walkAction).toBeDefined()
@@ -357,8 +453,8 @@ it("ignores meadow cells occupied by a friend, scenery, the starter oak or a rew
 
 it("updates the avatar position and depth during a walk and ignores new movement taps", async () => {
   jest.mocked(useReducedMotion).mockReturnValue(false)
-  const screen = openScreen()
-  await screen.findByTestId("start-planting-oak")
+  openScreen()
+  await waitForWorld()
   jest.useFakeTimers()
   try {
     const start = avatarDrawable("alice")
@@ -388,7 +484,7 @@ it("animates through the crowded blanket and settles back on the exact home seat
   mockPicnicRoster(16, 5)
   jest.mocked(useReducedMotion).mockReturnValue(false)
   const screen = openScreen()
-  await screen.findByTestId("start-planting-oak")
+  await waitForWorld()
   jest.useFakeTimers()
   try {
     const seat = avatarDrawable("alice")
@@ -413,17 +509,18 @@ it("animates through the crowded blanket and settles back on the exact home seat
 it("clears a walk target on a hit and reserves the walked tile for oak and reward placement", async () => {
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
   const screen = openScreen()
-  await screen.findByTestId("start-planting-oak")
+  await waitForWorld()
   tapTile(8, 5)
   act(() => canvasProps().onTap!({ x: 0, y: 0, hit: { type: "avatar", id: "bob" } }))
   expect(canvasProps().walkAction).toBeUndefined()
   expect(canvasProps().selectedKey).toBe("avatar-bob")
+  expect(screen.getByTestId("homebase-selected-member")).toHaveTextContent("Bob Brown")
   tapTile(8, 5)
   act(() => canvasProps().walkAction!.onPress())
   const occupied = { col: 8, row: 5 }
   expect(plantableTiles()).toContainEqual(occupied)
   tapTile(8, 8)
-  fireEvent.press(screen.getByTestId("start-planting-oak"))
+  runFixtureAction("crate", "start-planting-oak")
   expect(canvasProps().walkAction).toBeUndefined()
   expect(canvasProps().guideTiles).not.toContainEqual(occupied)
   tapTile(occupied.col, occupied.row)
@@ -431,18 +528,18 @@ it("clears a walk target on a hit and reserves the walked tile for oak and rewar
   expect(screen.getByText("That spot is occupied.")).toBeTruthy()
   fireEvent.press(screen.getByRole("button", { name: "Cancel" }))
   tapTile(8, 8)
-  fireEvent.press(screen.getByTestId("homebase-place-reward"))
+  runFixtureAction("crate", "homebase-place-reward")
   expect(canvasProps().walkAction).toBeUndefined()
   expect(canvasProps().guideTiles).not.toContainEqual(occupied)
   expect(canvasProps().previewTile).not.toEqual(occupied)
 })
 
-it("opens the island QR sheet from the dock for a member", async () => {
+it("opens the island QR sheet from the mailbox for a member", async () => {
   const screen = openScreen()
-  await screen.findByTestId("start-planting-oak")
+  await waitForWorld()
   tapTile(8, 5)
   expect(canvasProps().walkAction).toBeDefined()
-  fireEvent.press(screen.getByTestId("homebase-invite"))
+  runFixtureAction("mailbox", "homebase-invite")
   expect(screen.getByLabelText("Island invite QR code")).toBeTruthy()
   expect(canvasProps().walkAction).toBeUndefined()
   expect(screen.getByText(`https://beside-mobile.vercel.app/join/${base.inviteCode}`)).toHaveProp(
@@ -454,7 +551,7 @@ it("opens the island QR sheet from the dock for a member", async () => {
   expect(canvasProps().previewTile).toBeUndefined()
 })
 
-it("clears the move preview when saving a guest account under the same user ID", async () => {
+it("clears the move preview when saving a guest account from the avatar menu", async () => {
   const auth = jest.mocked(useAuth).getMockImplementation()!()
   const upgradeGuestAccount = jest.fn(async () => {
     jest.mocked(useAuth).mockReturnValue(auth)
@@ -466,31 +563,33 @@ it("clears the move preview when saving a guest account under the same user ID",
     upgradeGuestAccount,
   })
   const screen = openScreen()
-  await screen.findByTestId("start-planting-oak")
+  await waitForWorld()
   tapTile(8, 5)
   expect(canvasProps().walkAction).toBeDefined()
-  fireEvent.press(screen.getByTestId("homebase-save-account"))
+  runAvatarExtraAction("homebase-save-account")
   expect(canvasProps().walkAction).toBeUndefined()
   fireEvent.press(screen.getByTestId("upgrade-cancel"))
   expect(canvasProps().previewTile).toBeUndefined()
 
   tapTile(8, 5)
   expect(canvasProps().walkAction).toBeDefined()
-  fireEvent.press(screen.getByTestId("homebase-save-account"))
+  runAvatarExtraAction("homebase-save-account")
   fireEvent.changeText(screen.getByTestId("upgrade-email"), "alice@example.test")
   fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
   fireEvent.press(screen.getByTestId("upgrade-submit"))
   await waitFor(() => expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull())
+  await waitFor(() => expect(canvasProps().editAvatarAction).toBeDefined())
   expect(upgradeGuestAccount).toHaveBeenCalledTimes(1)
-  expect(screen.queryByTestId("homebase-save-account")).toBeNull()
+  expect(
+    canvasProps().editAvatarAction?.extraActions?.some((a) => a.testID === "homebase-save-account"),
+  ).toBe(false)
   expect(canvasProps().walkAction).toBeUndefined()
   expect(canvasProps().previewTile).toBeUndefined()
-  await screen.findByTestId("start-planting-oak")
   tapTile(8, 5)
   expect(canvasProps().walkAction).toBeDefined()
 })
 
-it("prompts a guest to save their account when they tap Invite", async () => {
+it("prompts a guest to save their account when they invite from the mailbox", async () => {
   const auth = jest.mocked(useAuth).getMockImplementation()!()
   jest.mocked(useAuth).mockReturnValue({
     ...auth,
@@ -498,21 +597,20 @@ it("prompts a guest to save their account when they tap Invite", async () => {
   })
   jest.mocked(besideApi.homebases).mockResolvedValue([{ ...base, inviteCode: null }])
   const screen = openScreen()
-  await screen.findByTestId("start-planting-oak")
-  fireEvent.press(screen.getByTestId("homebase-invite"))
+  await waitForWorld()
+  runFixtureAction("mailbox", "homebase-invite")
   expect(screen.getByTestId("account-upgrade-sheet")).toBeTruthy()
   expect(screen.queryByLabelText("Island invite QR code")).toBeNull()
 })
 
-it("opens the editor only from the caller's avatar, including as a guest", async () => {
+it("opens the editor and logout only from the caller's avatar, including as a guest", async () => {
   const auth = jest.mocked(useAuth).getMockImplementation()!()
   jest
     .mocked(useAuth)
     .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
   const screen = openScreen()
-  await screen.findByTestId("start-planting-oak")
+  await waitForWorld()
   expect(screen.navigation.navigate).not.toHaveBeenCalled()
-  expect(screen.queryByText("My avatar")).toBeNull()
   act(() => canvasProps().onTap!({ x: 0, y: 0, hit: { type: "avatar", id: "bob" } }))
   expect(canvasProps().selectedKey).toBe("avatar-bob")
   expect(canvasProps().editAvatarAction?.memberId).toBe("alice")
@@ -529,9 +627,11 @@ it("opens the editor only from the caller's avatar, including as a guest", async
     appearance: undefined,
   })
   expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
+  runAvatarExtraAction("homebase-logout")
+  expect(auth.logout).toHaveBeenCalledTimes(1)
 })
 
-it("keeps account actions visible and continues the requested action after saving", async () => {
+it("keeps account actions reachable on landmarks and continues the requested action after saving", async () => {
   const auth = jest.mocked(useAuth).getMockImplementation()!()
   const upgradeGuestAccount = jest.fn(async () => {
     jest.mocked(useAuth).mockReturnValue(auth)
@@ -543,11 +643,14 @@ it("keeps account actions visible and continues the requested action after savin
     upgradeGuestAccount,
   })
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  await waitForWorld()
+  runFixtureAction("crate", "start-planting-oak")
   expect(screen.getByTestId("account-upgrade-sheet")).toBeTruthy()
   expect(screen.queryByTestId("plant-oak-panel")).toBeNull()
   expect(besideApi.plantStarterOak).not.toHaveBeenCalled()
   fireEvent.press(screen.getByTestId("upgrade-cancel"))
+
+  tapFixture("bulletin")
   fireEvent.press(screen.getByTestId("homebase-create-activity"))
   expect(screen.navigation.navigate).not.toHaveBeenCalled()
   expect(screen.getByTestId("upgrade-name")).toHaveDisplayValue("Alice Green")
@@ -575,7 +678,8 @@ it("keeps account actions visible and continues the requested action after savin
 
 it.each([390, 900])("preserves the roster and normal framing at width %i", async (width) => {
   const screen = openScreen(width)
-  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  await waitForWorld()
+  runFixtureAction("crate", "start-planting-oak")
   expect(canvasProps().accessibilityLabel).toContain(roster)
   expect(canvasProps().accessibilityLabel).toContain("Suggest spot")
   expect(canvasProps().zoom).toBe(width >= 700 ? 3 : 2)
@@ -591,47 +695,51 @@ it("keeps the losing member's 409 notice after refreshing the shared oak", async
     .mockResolvedValueOnce(plantedGarden)
   jest.mocked(besideApi.plantStarterOak).mockRejectedValue(new ApiError(409, "Already planted"))
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  await waitForWorld()
+  runFixtureAction("crate", "start-planting-oak")
   fireEvent.press(screen.getByTestId("suggest-oak-spot"))
   fireEvent.press(screen.getByTestId("confirm-starter-oak"))
-  await screen.findByTestId("homebase-starter-oak")
-  expect(screen.getByText("Someone already planted the shared oak.")).toBeTruthy()
+  await screen.findByText("Someone already planted the shared oak.")
   expect(screen.queryByTestId("plant-oak-panel")).toBeNull()
-  expect(screen.queryByTestId("start-planting-oak")).toBeNull()
+  expect(focusedDrawables().some((d) => d.key === fixtureKey("crate"))).toBe(false)
   expect(besideApi.homebases).toHaveBeenCalledTimes(1)
   expect(besideApi.homebaseGarden).toHaveBeenCalledTimes(2)
 })
 
-it("focuses the camera on the confirmed oak and keeps zoom controls", async () => {
+it("focuses the camera on the confirmed oak and supports pinch zoom and lighthouse recenter", async () => {
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  await waitForWorld()
+  runFixtureAction("crate", "start-planting-oak")
   fireEvent.press(screen.getByTestId("suggest-oak-spot"))
   const tile = canvasProps().previewTile!
   await act(async () => fireEvent.press(screen.getByTestId("confirm-starter-oak")))
   expect(canvasProps().focus).toEqual({ u: tile.col + 0.5, v: tile.row + 0.5 })
   expect(canvasProps().selectedKey).toBe("starter-oak")
-  fireEvent.press(screen.getByTestId("homebase-zoom-in"))
+  act(() => canvasProps().onPinch!(1))
   expect(canvasProps().zoom).toBe(3)
+  tapFixture("lighthouse")
   fireEvent.press(screen.getByTestId("homebase-recenter"))
   expect(canvasProps().focus).toEqual({ u: 8.6, v: 9.3 })
+  expect(canvasProps().zoom).toBe(2)
 })
 
-it("offers retry and disables planting if the refresh after a 409 fails", async () => {
+it("offers retry and hides the oak crate if the refresh after a 409 fails", async () => {
   jest
     .mocked(besideApi.homebaseGarden)
     .mockResolvedValueOnce({ oak: null, rewards: [] })
     .mockRejectedValueOnce(new Error("Offline"))
   jest.mocked(besideApi.plantStarterOak).mockRejectedValue(new ApiError(409, "Already planted"))
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  await waitForWorld()
+  runFixtureAction("crate", "start-planting-oak")
   fireEvent.press(screen.getByTestId("suggest-oak-spot"))
   fireEvent.press(screen.getByTestId("confirm-starter-oak"))
   await screen.findByText("We couldn’t load garden decorations. Please try again.")
   expect(screen.getByText("Someone already planted the shared oak.")).toBeTruthy()
-  expect(screen.queryByTestId("start-planting-oak")).toBeNull()
+  expect(focusedDrawables().some((d) => d.key === fixtureKey("crate"))).toBe(false)
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue(plantedGarden)
   fireEvent.press(screen.getByText("Try again"))
-  await screen.findByTestId("homebase-starter-oak")
+  await waitFor(() => expect(focusedDrawables().some((d) => d.key === "starter-oak")).toBe(true))
 })
 
 it("clears a stale meadow and offers retry for a garden 404", async () => {
@@ -641,9 +749,8 @@ it("clears a stale meadow and offers retry for a garden 404", async () => {
   const screen = openScreen()
   await screen.findByText("This home base is no longer available. Please try again.")
   expect(screen.queryByTestId("world-canvas")).toBeNull()
-  expect(screen.queryByTestId("start-planting-oak")).toBeNull()
   fireEvent.press(screen.getByText("Try again"))
-  await screen.findByTestId("start-planting-oak")
+  await waitForWorld()
   await waitFor(() => expect(screen.queryByText("Try again")).toBeNull())
 })
 
@@ -659,26 +766,26 @@ it("waits for the garden so the first canvas already contains its saved oak", as
   expect(IsoWorldCanvas).not.toHaveBeenCalled()
 
   await act(async () => resolveGarden(plantedGarden))
-  await screen.findByTestId("homebase-starter-oak")
+  await waitForWorld()
   expect(jest.mocked(IsoWorldCanvas).mock.calls[0][0].drawables).toEqual(
     expect.arrayContaining([expect.objectContaining({ key: "starter-oak" })]),
   )
 })
 
-it("keeps the same reserved dock row when the planting button becomes a saved label", async () => {
+it("removes the dock crate once the starter oak is planted and reports it in the lighthouse sheet", async () => {
   const screen = openScreen(960)
-  const plant = await screen.findByTestId("start-planting-oak")
-  const status = screen.getByTestId("homebase-garden-status")
-  expect(status.props.style).toMatchObject({ minHeight: 48 })
+  await waitForWorld()
+  expect(focusedDrawables().some((d) => d.key === fixtureKey("crate"))).toBe(true)
 
-  fireEvent.press(plant)
+  runFixtureAction("crate", "start-planting-oak")
   fireEvent.press(screen.getByTestId("suggest-oak-spot"))
   fireEvent.press(screen.getByTestId("confirm-starter-oak"))
-  await screen.findByTestId("homebase-starter-oak")
+  await waitFor(() => expect(besideApi.plantStarterOak).toHaveBeenCalled())
 
   expect(besideApi.plantStarterOak).toHaveBeenCalledWith(base.id, expect.any(Object))
-  expect(screen.getByTestId("homebase-garden-status")).toBe(status)
-  expect(screen.queryByTestId("start-planting-oak")).toBeNull()
+  expect(focusedDrawables().some((d) => d.key === fixtureKey("crate"))).toBe(false)
+  tapFixture("lighthouse")
+  expect(screen.getByTestId("homebase-starter-oak")).toBeTruthy()
 })
 
 it("offers a retry if the initial garden request fails", async () => {
@@ -688,7 +795,7 @@ it("offers a retry if the initial garden request fails", async () => {
     .mockResolvedValueOnce(plantedGarden)
   const screen = openScreen()
   fireEvent.press(await screen.findByText("Try again"))
-  await screen.findByTestId("homebase-starter-oak")
+  await waitFor(() => expect(focusedDrawables().some((d) => d.key === "starter-oak")).toBe(true))
 })
 
 const earnedState: ApiState = {
@@ -757,9 +864,9 @@ function mockAppState() {
       },
     }
   })
-  const changeAppState = (state: AppStateStatus) =>
+  const changeAppState = (nextState: AppStateStatus) =>
     act(async () => {
-      listeners.forEach((listener) => listener(state))
+      listeners.forEach((listener) => listener(nextState))
     })
   return { changeAppState, restore: () => subscribe.mockImplementation(originalSubscribe) }
 }
@@ -776,14 +883,13 @@ it("dismisses a still-reachable preview when a garden update relocates the avata
     })
   const screen = openScreen()
   try {
-    await screen.findByTestId("start-planting-oak")
+    await waitForWorld()
     const seat = avatarDrawable("alice")
     tapTile(8, 5)
     act(() => canvasProps().walkAction!.onPress())
     tapTile(7, 5)
     expect(canvasProps().previewTile).toEqual({ col: 7, row: 5 })
 
-    // Publish a garden snapshot while the app stays active and the popup is open.
     act(() => {
       beginGardenUpdate(base.id)({ oak: null, rewards: [rewardPlacement(tileCentre(8, 5))] })
     })
@@ -803,7 +909,7 @@ it("cancels a walk at backgrounding and waits for the foreground garden refresh 
   jest.mocked(useReducedMotion).mockReturnValue(false)
   const screen = openScreen()
   try {
-    await screen.findByTestId("start-planting-oak")
+    await waitForWorld()
     jest.useFakeTimers()
     const seat = avatarDrawable("alice")
     const destination = tapTile(8, 5)
@@ -847,13 +953,12 @@ it("clears a walked position when a new member takes a seat on that tile", async
   const { changeAppState, restore } = mockAppState()
   const screen = openScreen()
   try {
-    await screen.findByTestId("start-planting-oak")
+    await waitForWorld()
     const seat = avatarDrawable("alice")
     const destination = tapTile(7, 8)
     act(() => canvasProps().walkAction!.onPress())
     expect(avatarDrawable("alice")).toMatchObject({ baseX: destination.x, baseY: destination.y })
 
-    // The seven-person roster puts its first member on the walked tile and Alice in her old seat.
     mockPicnicRoster(7, 1)
     await changeAppState("background")
     await changeAppState("active")
@@ -874,7 +979,7 @@ it.each(["preview", "settled", "walking"] as const)(
     jest.mocked(useReducedMotion).mockReturnValue(!walking)
     const screen = openScreen()
     try {
-      await screen.findByTestId("start-planting-oak")
+      await waitForWorld()
       if (walking) jest.useFakeTimers()
       const seat = avatarDrawable("alice")
       const destination = tapTile(8, 5)
@@ -888,7 +993,6 @@ it.each(["preview", "settled", "walking"] as const)(
         })
 
       const beforeRefresh = avatarDrawable("alice")
-      // For a walk already underway, block its next stretch while leaving the destination free.
       const reward = rewardPlacement(tileCentre(8, walking ? 6 : 5))
       jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [reward] })
       await changeAppState("background")
@@ -930,7 +1034,7 @@ it("refreshes reward levels and construction on foreground without resetting sel
   const screen = openScreen(390, { rewardId: "earned" })
   try {
     await screen.findByText("Level 5 · 4 upgrades")
-    fireEvent.press(screen.getByTestId("homebase-zoom-in"))
+    act(() => canvasProps().onPinch!(1))
     const camera = () => {
       const { resetCamera, focus, zoom, selectedKey, previewTile } = canvasProps()
       return { resetCamera, focus, zoom, selectedKey, previewTile }
@@ -970,7 +1074,7 @@ it("refreshes reward levels and construction on foreground without resetting sel
   }
 })
 
-it("keeps earned rewards waiting, previews on valid island lawn, confirms, remembers and moves them", async () => {
+it("keeps earned rewards waiting at the dock crate, previews on valid island lawn, confirms, remembers and moves them", async () => {
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue(plantedGarden)
   jest.mocked(besideApi.placeReward).mockImplementation(async (_base, _reward, position) => ({
@@ -978,7 +1082,8 @@ it("keeps earned rewards waiting, previews on valid island lawn, confirms, remem
     rewards: [rewardPlacement(position)],
   }))
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("homebase-place-reward"))
+  await waitForWorld()
+  runFixtureAction("crate", "homebase-place-reward")
   expect(besideApi.placeReward).not.toHaveBeenCalled()
   const first = canvasProps().previewTile!
   const firstPoint = tileCentre(first.col, first.row)
@@ -1003,11 +1108,12 @@ it("keeps earned rewards waiting, previews on valid island lawn, confirms, remem
   expect(screen.getByText("Earned for “Finish Dune” · Book club")).toBeTruthy()
   expect(screen.getByText("Level 5 · 4 upgrades")).toBeTruthy()
   expect(screen.getByText(/with Alice and Bob/)).toBeTruthy()
-  expect(screen.queryByTestId("homebase-reward-waiting")).toBeNull()
+  expect(focusedDrawables().some((d) => d.key === fixtureKey("crate"))).toBe(false)
   expect(canvasProps().drawables!.some((d) => d.key === "reward-earned")).toBe(true)
 
   // Tapping a saved prop restores its story; moving removes its old footprint.
   act(() => canvasProps().onTap!({ x: 0, y: 0 }))
+  expect(screen.queryByTestId("homebase-reward-memory")).toBeNull()
   act(() =>
     canvasProps().onTap!({
       x: 0,
@@ -1036,7 +1142,8 @@ it("uses saved reward occupancy when offering oak tiles", async () => {
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [saved] })
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  await waitForWorld()
+  runFixtureAction("crate", "start-planting-oak")
   expect(canvasProps().guideTiles).not.toContainEqual(first)
   const p = isoToScreen(canvasProps().frame!, first.col + 0.5, first.row + 0.5)
   act(() => canvasProps().onTap!(p))
@@ -1044,7 +1151,7 @@ it("uses saved reward occupancy when offering oak tiles", async () => {
   expect(canvasProps().previewTile).toBeUndefined()
 })
 
-it("follows the reward placement link and keeps activities in the Activities list", async () => {
+it("follows the reward placement link and opens activities from the bulletin board", async () => {
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
   const screen = openScreen(390, { rewardId: "earned", place: true })
   await screen.findByTestId("place-reward-panel")
@@ -1055,15 +1162,17 @@ it("follows the reward placement link and keeps activities in the Activities lis
   expect(canvasProps().previewTile).toBeDefined()
   fireEvent.press(screen.getByRole("button", { name: "Cancel" }))
   expect(canvasProps().drawables!.some((d) => d.key.startsWith("house-"))).toBe(false)
-  fireEvent.press(screen.getByTestId("homebase-activities"))
-  expect(screen.navigation.navigate).toHaveBeenCalledWith("Activities", { connectionId: base.id })
+  tapFixture("bulletin")
+  expect(screen.getByTestId("bulletin-board-sheet")).toBeTruthy()
+  expect(screen.getByText("Book club")).toBeTruthy()
 })
 
 it("refreshes shared occupancy after a placement race without closing the reward editor", async () => {
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
   jest.mocked(besideApi.placeReward).mockRejectedValue(new ApiError(400, "That spot is occupied."))
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("homebase-place-reward"))
+  await waitForWorld()
+  runFixtureAction("crate", "homebase-place-reward")
   const tile = canvasProps().previewTile!
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
     oak: { ...tileCentre(tile.col, tile.row), itemId: "oak-tree" },
@@ -1121,15 +1230,11 @@ function mockArchipelago() {
 it("clears the local move preview while sailing and on arrival", async () => {
   mockArchipelago()
   const screen = openScreen()
-  await screen.findByTestId("homebase-place-reward")
-  const focusedAvatar = () =>
-    canvasProps()
-      .islands!.find((i) => i.key === canvasProps().focusIslandKey)!
-      .drawables.find((d) => d.key === "avatar-alice")
-  const start = focusedAvatar()
+  await waitForWorld()
+  const start = avatarDrawable("alice")
   const walked = tapTile(8, 5)
   act(() => canvasProps().walkAction!.onPress())
-  expect(focusedAvatar()).toMatchObject({ baseX: walked.x, baseY: walked.y })
+  expect(avatarDrawable("alice")).toMatchObject({ baseX: walked.x, baseY: walked.y })
 
   jest.mocked(useReducedMotion).mockReturnValue(false)
   const point = tapTile(8, 8)
@@ -1149,12 +1254,13 @@ it("clears the local move preview while sailing and on arrival", async () => {
   act(() => canvasProps().onArrival!())
   screen.layoutWorld()
   expect(canvasProps().focusIslandKey).toBe(base.id)
-  expect(focusedAvatar()).toBe(start)
+  expect(avatarDrawable("alice")).toBe(start)
 })
 
 it("accepts the canvas's single-island key when selecting and planting", async () => {
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  await waitForWorld()
+  runFixtureAction("crate", "start-planting-oak")
   const tile = plantableTiles()[0]!
   const point = isoToScreen(canvasProps().frame!, tile.col + 0.5, tile.row + 0.5)
   act(() => canvasProps().onTap!({ ...point, islandKey: "single" }))
@@ -1171,27 +1277,29 @@ it("cancels a departure preview while sailing and places only the destination's 
     rewards: [{ ...rewardPlacement(position), rewardId, itemId: "pink-tulip" }],
   }))
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("homebase-place-reward"))
+  await waitForWorld()
+  runFixtureAction("crate", "homebase-place-reward")
   expect(screen.getByTestId("place-reward-panel")).toBeTruthy()
   const departurePreview = canvasProps().previewTile!
   act(() => canvasProps().onTap!({ islandKey: secondBase.id, x: 0, y: 0 }))
   expect(canvasProps().voyage).toBeDefined()
   expect(screen.queryByTestId("place-reward-panel")).toBeNull()
   expect(canvasProps().previewTile).toBeUndefined()
+  expect(canvasProps().fixturePopup).toBeUndefined()
   expect(
     canvasProps().islands!.every(
       (island) => !island.drawables.some((d) => d.key === "placement-preview"),
     ),
   ).toBe(true)
-  fireEvent.press(screen.getByTestId("homebase-place-reward"))
-  expect(besideApi.placeReward).not.toHaveBeenCalled()
   act(() => canvasProps().onArrival!())
   screen.layoutWorld()
-  expect(screen.getByTestId("homebase-name").props.children).toBe(secondBase.name)
   expect(canvasProps().focusIslandKey).toBe(secondBase.id)
-  expect(screen.getByText("Blush tulip is waiting")).toBeTruthy()
+  tapFixture("lighthouse")
+  expect(screen.getByTestId("homebase-name").props.children).toBe(secondBase.name)
+  fireEvent.press(screen.getByTestId("homebase-info-close"))
   expect(screen.queryByTestId("place-reward-panel")).toBeNull()
-  fireEvent.press(screen.getByTestId("homebase-place-reward"))
+
+  runFixtureAction("crate", "homebase-place-reward")
   const tile = canvasProps().previewTile!
   expect(checkMeadowPlacement(tileCentre(tile.col, tile.row))).toBeNull()
   expect(canvasProps().guideTiles).toContainEqual(departurePreview)
@@ -1208,7 +1316,7 @@ it("cancels a departure preview while sailing and places only the destination's 
   ).toBe(false)
 })
 
-it("uses each island's saved oak and rewards when moving a destination reward", async () => {
+it("sails from the lighthouse sheet and uses each island's saved oak and rewards when moving", async () => {
   mockArchipelago()
   const placedTile = plantableTiles([plantedGarden.oak])[0]!
   const saved = {
@@ -1222,10 +1330,11 @@ it("uses each island's saved oak and rewards when moving a destination reward", 
       id === base.id ? { oak: null, rewards: [] } : { ...plantedGarden, rewards: [saved] },
     )
   const screen = openScreen()
-  await screen.findByTestId("homebase-place-reward")
+  await waitForWorld()
+  tapFixture("lighthouse")
   fireEvent.press(screen.getByRole("button", { name: "Sail to Other island" }))
   screen.layoutWorld()
-  expect(screen.queryByTestId("homebase-reward-waiting")).toBeNull()
+  expect(focusedDrawables().some((d) => d.key === fixtureKey("crate"))).toBe(false)
   act(() =>
     canvasProps().onTap!({
       islandKey: secondBase.id,
@@ -1258,7 +1367,8 @@ it.each([false, true])(
       }),
     )
     const screen = openScreen()
-    fireEvent.press(await screen.findByTestId("homebase-place-reward"))
+    await waitForWorld()
+    runFixtureAction("crate", "homebase-place-reward")
     const tile = canvasProps().previewTile!
     fireEvent.press(screen.getByTestId("confirm-reward-placement"))
     expect(besideApi.placeReward).toHaveBeenCalledWith(
@@ -1279,7 +1389,8 @@ it.each([false, true])(
     expect(screen.queryByText("A is occupied")).toBeNull()
     expect(screen.queryByText("Try again")).toBeNull()
     expect(screen.queryByTestId("homebase-reward-memory")).toBeNull()
-    expect(screen.getByText("Blush tulip is waiting")).toBeTruthy()
+    tapFixture("crate")
+    expect(canvasProps().fixturePopup?.actions[0]?.label).toContain("Blush tulip")
     expect(canvasProps().focus).toEqual({ u: 8.6, v: 9.3 })
     expect(canvasProps().previewTile).toBeUndefined()
     expect(
@@ -1296,7 +1407,8 @@ it("does not publish an old oak conflict or refresh error on a newly selected is
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [] })
   jest.mocked(besideApi.plantStarterOak).mockRejectedValue(new ApiError(409, "Already planted"))
   const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("start-planting-oak"))
+  await waitForWorld()
+  runFixtureAction("crate", "start-planting-oak")
   fireEvent.press(screen.getByTestId("suggest-oak-spot"))
   let reject!: (error: Error) => void
   jest.mocked(besideApi.homebaseGarden).mockReturnValue(
@@ -1310,13 +1422,16 @@ it("does not publish an old oak conflict or refresh error on a newly selected is
   await act(async () => reject(new ApiError(404, "Unavailable")))
   expect(screen.queryByText("Someone already planted the shared oak.")).toBeNull()
   expect(screen.queryByText("Try again")).toBeNull()
-  expect(screen.getByTestId("start-planting-oak")).toBeTruthy()
+  tapFixture("crate")
+  expect(canvasProps().fixturePopup?.actions.some((a) => a.testID === "start-planting-oak")).toBe(
+    true,
+  )
 })
 
 it("waits for the linked reward's island before consuming a new route's placement link", async () => {
   mockArchipelago()
   const screen = openScreen()
-  await screen.findByTestId("homebase-place-reward")
+  await waitForWorld()
   screen.switchRoute(secondBase.id, { rewardId: "other-earned", place: true })
   await screen.findByTestId("place-reward-panel")
   expect(screen.getByText(/Earned for “Finish Dune” · Other book club/)).toBeTruthy()
@@ -1414,12 +1529,12 @@ it.each([
       ...earnedState,
       rewards: earnedState.rewards.map((reward) => ({ ...reward, upgradeCount })),
     })
-    const screen = openScreen()
-    fireEvent.press(await screen.findByTestId("homebase-place-reward"))
+    openScreen()
+    await waitForWorld()
+    runFixtureAction("crate", "homebase-place-reward")
     const drawables = canvasProps().drawables!
     const preview = drawables.find((d) => d.key === "placement-preview")!
     expect(preview.artRows).toBe(flowerFamilyArt("sunflower", stage)!.rows)
-    // Upgrade accents travel with the preview.
     expect(drawables.some((d) => d.key === "placement-preview-accent")).toBe(upgradeCount > 0)
   },
 )
@@ -1453,9 +1568,9 @@ it("previews a pre-upgraded cottage at its level, behind-sorted against standing
       },
     ],
   })
-  const screen = openScreen()
-  fireEvent.press(await screen.findByTestId("homebase-place-reward"))
-  // Two tiles along, the closest legal spot where the new rear wall overlaps the plum facade.
+  openScreen()
+  await waitForWorld()
+  runFixtureAction("crate", "homebase-place-reward")
   const beside = isoToScreen(canvasProps().frame!, standing.col + 2.5, standing.row + 0.5)
   act(() => canvasProps().onTap!(beside))
   expect(canvasProps().previewTile).toEqual({ col: standing.col + 2, row: standing.row })
