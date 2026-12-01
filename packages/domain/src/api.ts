@@ -120,6 +120,32 @@ export const linkSubjectSchema = z.strictObject({ subjectId: id });
 export const participationSchema = z.strictObject({
   target: z.number().positive().finite(),
 });
+export const milestoneNoteSchema = z.strictObject({
+  body: z.string().trim().min(1).max(1000),
+});
+export const milestoneNotesSchema = z.object({
+  milestoneId: id,
+  noteCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe(
+      "All notes on the milestone, including the viewer's own. Visible to every home-base member.",
+    ),
+  unlocked: z
+    .boolean()
+    .describe("Whether the viewer has reached this milestone."),
+  notes: z
+    .array(
+      z.object({
+        authorUserId: id,
+        body: z.string(),
+        createdAt: z.iso.datetime(),
+        updatedAt: z.iso.datetime(),
+      }),
+    )
+    .describe("Empty unless unlocked. Includes the viewer's own note."),
+});
 // Keep schedule refinements from the shared domain validator.
 export const createMilestoneSchema = milestoneInputSchema
   .strict()
@@ -180,6 +206,8 @@ export type PlantStarterOakInput = z.input<typeof plantStarterOakSchema>;
 export type PlaceRewardInput = z.input<typeof placeRewardSchema>;
 export type RewardPlacement = z.infer<typeof rewardPlacementSchema>;
 export type RewardAgreement = z.infer<typeof rewardAgreementSchema>;
+export type MilestoneNoteInput = z.input<typeof milestoneNoteSchema>;
+export type MilestoneNotes = z.infer<typeof milestoneNotesSchema>;
 export type RegisterInput = z.input<typeof registerSchema>;
 export type LoginInput = z.input<typeof loginSchema>;
 export type JoinAsGuestInput = z.input<typeof joinAsGuestSchema>;

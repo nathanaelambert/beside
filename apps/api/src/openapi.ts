@@ -27,6 +27,8 @@ export const schemas = {
   PlantStarterOak: api.plantStarterOakSchema,
   PlaceReward: api.placeRewardSchema,
   RewardAgreement: api.rewardAgreementSchema,
+  MilestoneNote: api.milestoneNoteSchema,
+  MilestoneNotes: api.milestoneNotesSchema,
   CreateSubject: api.createSubjectSchema,
   CreateActivity: api.createActivitySchema,
   LinkSubject: api.linkSubjectSchema,
