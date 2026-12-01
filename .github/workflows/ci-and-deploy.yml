@@ -116,14 +116,14 @@ jobs:
           pnpm install --frozen-lockfile
           npm install --global vercel@65.4.0
       - name: Pull production project settings and environment
-        run: vercel pull --yes --environment=production --scope=mosaab-emams-projects --token="$VERCEL_TOKEN"
+        run: vercel pull --yes --environment=production
       - name: Build the production artifact
-        run: vercel build --prod --yes --scope=mosaab-emams-projects --token="$VERCEL_TOKEN"
+        run: vercel build --prod --yes
       - name: Apply API database migrations
         if: matrix.app == 'api'
         run: node --env-file=.vercel/.env.production.local --conditions=source --experimental-strip-types apps/api/scripts/migrate.ts
       - name: Deploy the built artifact
-        run: vercel deploy --prebuilt --prod --yes --scope=mosaab-emams-projects --token="$VERCEL_TOKEN"
+        run: vercel deploy --prebuilt --prod --yes
       - name: Verify the production deployment
         env:
           APP: ${{ matrix.app }}
