@@ -364,6 +364,7 @@ describe("milestone linked notes", () => {
     await waitFor(() => expect(screen.queryByTestId("linked-note-input")).toBeNull())
     expect(besideApi.saveMilestoneNote).toHaveBeenCalledWith("tonight", { body: "Great night" })
     expect(screen.getByTestId("milestone-add-note")).toHaveTextContent("Edit my note")
+    expect(screen.getByTestId("milestone-view-notes")).toHaveTextContent("View linked notes (0)")
     expect(besideApi.milestoneNotes).toHaveBeenCalledTimes(1)
   })
 

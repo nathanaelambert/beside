@@ -337,11 +337,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       <View style={$noteButtons}>
         <Button
           text={mine ? "Edit my note" : "Add linked note"}
+          size="small"
           testID="milestone-add-note"
           onPress={() => openNoteEditor(milestoneId)}
         />
         <Button
           text={`View linked notes (${others})`}
+          size="small"
           testID="milestone-view-notes"
           onPress={() => setNoteViewer(milestoneId)}
         />
@@ -828,11 +830,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                         weight="semiBold"
                         style={activityWorldStyles.sectionTitle}
                       />
-                      <Text
-                        text={time ? `${date} · ${time}` : date}
-                        style={activityWorldStyles.muted}
-                      />
-                      {renderNoteControls(milestone.id)}
+                      <View style={$reachedRow}>
+                        <Text
+                          text={time ? `${date} · ${time}` : date}
+                          style={activityWorldStyles.muted}
+                        />
+                        {renderNoteControls(milestone.id)}
+                      </View>
                     </View>
                   )
                 })}
@@ -904,6 +908,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
 
 const $milestoneList: ViewStyle = { gap: 12 }
 const $noteButtons: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 8 }
+const $reachedRow: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  flexWrap: "wrap",
+  justifyContent: "space-between",
+  gap: 8,
+}
 const $addReward: ViewStyle = {
   minHeight: 44,
   justifyContent: "center",

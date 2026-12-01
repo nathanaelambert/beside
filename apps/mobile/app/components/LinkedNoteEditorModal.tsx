@@ -66,6 +66,18 @@ export function LinkedNoteEditorModal({
     </>
   ) : (
     <>
+      {initialBody && onDelete ? (
+        <WorldButton
+          text="Delete"
+          accessibilityLabel="Delete note"
+          preset="filled"
+          testID="linked-note-delete"
+          disabled={busy}
+          style={styles.danger}
+          onPress={() => setConfirmingDelete(true)}
+        />
+      ) : null}
+      <View style={styles.spacer} />
       <WorldButton text="Cancel" testID="linked-note-cancel" disabled={busy} onPress={cancel} />
       <WorldButton
         text={busy ? "Saving…" : "Save"}
@@ -101,25 +113,12 @@ export function LinkedNoteEditorModal({
       {error ? (
         <Text text={error} testID="linked-note-error" style={activityWorldStyles.error} />
       ) : null}
-      {initialBody && onDelete ? (
-        confirmingDelete ? (
-          <Text
-            text="Delete your note? Others will no longer see it."
-            testID="linked-note-delete-prompt"
-            style={activityWorldStyles.body}
-          />
-        ) : (
-          <View style={styles.deleteRow}>
-            <WorldButton
-              text="Delete note"
-              secondary
-              testID="linked-note-delete"
-              disabled={busy}
-              textStyle={styles.deleteText}
-              onPress={() => setConfirmingDelete(true)}
-            />
-          </View>
-        )
+      {confirmingDelete ? (
+        <Text
+          text="Delete your note? Others will no longer see it."
+          testID="linked-note-delete-prompt"
+          style={activityWorldStyles.body}
+        />
       ) : null}
     </WorldModal>
   )
@@ -127,6 +126,5 @@ export function LinkedNoteEditorModal({
 
 const styles = StyleSheet.create({
   danger: { backgroundColor: world.error, borderColor: world.error },
-  deleteRow: { alignItems: "flex-start" },
-  deleteText: { color: world.error },
+  spacer: { flex: 1 },
 })
