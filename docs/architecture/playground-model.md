@@ -14,6 +14,8 @@ A guest has a regular `User` row with `email: null` and a membership tied to the
 
 Saving a guest account adds credentials to the same user and joins their existing Home Base activities through milestone zero. The upgrade preserves the session, memberships, appearances, and previously saved reward rosters. Migration 011 applies these fields to the existing PostgreSQL tables.
 
+Milestone linked notes are API-only. They are stored in their own `milestone_note` table, served by dedicated routes and not modelled in the playground `Database` (see [the API notes contract](../../apps/api/README.md#milestone-linked-notes)).
+
 An item is the reusable `@beside/rewards` catalog definition, including its pixel-art artifact. A reward is a separate record referencing `itemId` and `homebaseId`, plus `obtainedAt` and a saved `requiredUserIds` roster. A milestone optionally references that reward. Its ownership belongs to the whole home base, with no per-user duplicate items or generic currency. Temporary catalog placement remains a preview, independent of earned rewards.
 
 ## Milestone zero

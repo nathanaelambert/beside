@@ -39,6 +39,7 @@ import {
 import { DatabaseService } from "./db/database.service.ts";
 import { DomainService } from "./domain.service.ts";
 import { GardenService } from "./garden.service.ts";
+import { MilestoneNotesService } from "./milestone-notes.service.ts";
 import { RewardsService } from "./rewards.service.ts";
 import { list, ref } from "./openapi.ts";
 
@@ -157,6 +158,7 @@ export class DomainController {
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(GardenService) private readonly garden: GardenService,
     @Inject(RewardsService) private readonly rewardPlans: RewardsService,
+    @Inject(MilestoneNotesService) private readonly milestoneNotes: MilestoneNotesService,
   ) {}
   @Get("state")
   @GuestAccess()
@@ -308,6 +310,71 @@ export class DomainController {
     @Param("rewardId") rewardId: string,
   ) {
     return this.rewardPlans.agree(request.actor.id, rewardId);
+  }
+  @Get("activities/:activityId/milestone-notes")
+  @GuestAccess()
+  @ApiParam({ name: "activityId", type: String })
+  @ApiOkResponse({ schema: list("MilestoneNotes") })
+  @ApiOperation({
+    summary: "Linked notes on an activity's milestones",
+    description:
+      "One summary per achievement milestone that has notes or that the caller reached. Every home-base member sees the note count; only people who reached a milestone (a successful log while a member) see its notes and authors. Guests always get an empty list. Notes are not part of /state.",
+  })
+  @ApiNotFoundResponse({
+    description: "Activity not found in the caller's home bases",
+    schema: ref("Error"),
+  })
+  activityMilestoneNotes(
+    @Req() request: AuthenticatedRequest,
+    @Param("activityId") activityId: string,
+  ) {
+    return this.milestoneNotes.summaries(
+      request.actor.id,
+      activityId,
+      request.actor.isGuest,
+    );
+  }
+  @Put("milestones/:milestoneId/notes/me")
+  @ApiParam({ name: "milestoneId", type: String })
+  @ApiBody({ schema: ref("MilestoneNote") })
+  @ApiOkResponse({ schema: ref("MilestoneNotes") })
+  @ApiOperation({
+    summary: "Write or replace your linked note on a milestone",
+    description:
+      "One note per person per milestone, up to 1000 characters. Only people who reached the milestone can write (403 otherwise), and they can keep editing after its window closes. Milestone zero can't have notes (400). Returns the milestone's notes summary.",
+  })
+  @ApiNotFoundResponse({
+    description: "Milestone not found in the caller's home bases",
+    schema: ref("Error"),
+  })
+  saveMilestoneNote(
+    @Req() request: AuthenticatedRequest,
+    @Param("milestoneId") milestoneId: string,
+    @Body() body: unknown,
+  ) {
+    return this.milestoneNotes.saveMine(
+      request.actor.id,
+      milestoneId,
+      input.milestoneNoteSchema.parse(body).body,
+    );
+  }
+  @Delete("milestones/:milestoneId/notes/me")
+  @ApiParam({ name: "milestoneId", type: String })
+  @ApiOkResponse({ schema: ref("MilestoneNotes") })
+  @ApiOperation({
+    summary: "Delete your linked note on a milestone",
+    description:
+      "Removes only the caller's own note. Idempotent. Returns the milestone's notes summary, which stays locked unless the caller reached the milestone.",
+  })
+  @ApiNotFoundResponse({
+    description: "Milestone not found in the caller's home bases",
+    schema: ref("Error"),
+  })
+  deleteMilestoneNote(
+    @Req() request: AuthenticatedRequest,
+    @Param("milestoneId") milestoneId: string,
+  ) {
+    return this.milestoneNotes.deleteMine(request.actor.id, milestoneId);
   }
   @Post("homebases")
   @ApiBody({ schema: ref("CreateHomebase") })

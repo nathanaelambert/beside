@@ -7,7 +7,12 @@ import { DatabaseService } from "../src/db/database.service.ts";
 import { loadDatabase } from "../src/db/storage.ts";
 import { parseDatabase } from "@beside/domain/validation";
 import { schemas } from "../src/openapi.ts";
-import type { Session, ApiState, HomebaseGarden } from "@beside/domain/api";
+import type {
+  Session,
+  ApiState,
+  HomebaseGarden,
+  MilestoneNotes,
+} from "@beside/domain/api";
 import { checkMeadowPlacement, meadowPlacements } from "@beside/domain/garden";
 
 const gardenContents = ({ serverTime, ...contents }: HomebaseGarden) => {
@@ -1493,6 +1498,271 @@ describe(
         }),
         (error: unknown) => (error as { code: string }).code === "23505",
       );
+    });
+    describe("milestone linked notes", () => {
+      let activityId: string;
+      const server = () => app.getHttpServer();
+      const notes = async (
+        session: Session,
+        activity = activityId,
+      ): Promise<MilestoneNotes[]> =>
+        (
+          await request(server())
+            .get(`/api/v1/activities/${activity}/milestone-notes`)
+            .set(auth(session))
+            .expect(200)
+        ).body;
+      const summary = async (session: Session, milestoneId: string) =>
+        (await notes(session)).find((row) => row.milestoneId === milestoneId);
+      const save = (session: Session, milestoneId: string, body: unknown) =>
+        request(server())
+          .put(`/api/v1/milestones/${milestoneId}/notes/me`)
+          .set(auth(session))
+          .send(body as object);
+      const unsave = (session: Session, milestoneId: string) =>
+        request(server())
+          .delete(`/api/v1/milestones/${milestoneId}/notes/me`)
+          .set(auth(session));
+      const milestone = async (overrides: object = {}) =>
+        (
+          await create(alice, "milestones", {
+            ...milestoneBody(activityId),
+            ...overrides,
+          })
+        ).entityId as string;
+      const checkIn = (
+        session: Session,
+        milestoneId: string,
+        isSuccess = true,
+      ) =>
+        create(
+          session,
+          "logs",
+          {
+            ...logBody(milestoneId, `note-${crypto.randomUUID()}`),
+            isSuccess,
+          },
+          200,
+        );
+      before(async () => {
+        const base = await create(alice, "homebases", { name: "Linked notes" });
+        await create(
+          bob,
+          "homebases/join",
+          { inviteCode: base.inviteCode },
+          200,
+        );
+        activityId = (
+          await create(alice, "activities", {
+            templateId: "read-book",
+            name: "Read with notes",
+            connectionId: base.id,
+            target: 10,
+          })
+        ).entityId;
+      });
+
+      it("locks notes until the viewer checks in, then shows every note with its author", async () => {
+        const id = await milestone();
+        assert.equal(await summary(alice, id), undefined);
+        const { body: locked } = await save(alice, id, { body: "Hi" }).expect(
+          403,
+        );
+        assert.match(locked.message, /Reach this milestone/);
+
+        await checkIn(alice, id);
+        assert.deepEqual(await summary(alice, id), {
+          milestoneId: id,
+          noteCount: 0,
+          unlocked: true,
+          notes: [],
+        });
+        const { body: first } = await save(alice, id, {
+          body: "  Loved the ending  ",
+        }).expect(200);
+        assert.equal(first.noteCount, 1);
+        assert.equal(first.unlocked, true);
+        assert.equal(first.notes[0].authorUserId, alice.user.id);
+        assert.equal(first.notes[0].body, "Loved the ending");
+        assert.equal(first.notes[0].createdAt, first.notes[0].updatedAt);
+
+        // A second save replaces the same row.
+        const { body: edited } = await save(alice, id, {
+          body: "Loved the twist",
+        }).expect(200);
+        assert.equal(edited.noteCount, 1);
+        assert.equal(edited.notes[0].body, "Loved the twist");
+        assert.equal(edited.notes[0].createdAt, first.notes[0].createdAt);
+        assert.ok(
+          Date.parse(edited.notes[0].updatedAt) >
+            Date.parse(first.notes[0].updatedAt),
+        );
+
+        // Bob sees only the count until he checks in himself.
+        await save(bob, id, { body: "Me too" }).expect(403);
+        assert.deepEqual(await summary(bob, id), {
+          milestoneId: id,
+          noteCount: 1,
+          unlocked: false,
+          notes: [],
+        });
+        await checkIn(bob, id);
+        await save(bob, id, { body: "Me too" }).expect(200);
+        const unlocked = (await summary(bob, id))!;
+        assert.equal(unlocked.unlocked, true);
+        assert.deepEqual(
+          unlocked.notes.map(({ authorUserId, body }) => [authorUserId, body]),
+          [
+            [alice.user.id, "Loved the twist"],
+            [bob.user.id, "Me too"],
+          ],
+        );
+        assert.deepEqual(await summary(alice, id), unlocked);
+        assert.doesNotThrow(() => schemas.MilestoneNotes.parse(unlocked));
+      });
+
+      it("does not unlock a milestone through a failed log", async () => {
+        const id = await milestone();
+        await checkIn(alice, id);
+        await save(alice, id, { body: "Made it" }).expect(200);
+        await checkIn(bob, id, false);
+        await save(bob, id, { body: "Missed it" }).expect(403);
+        assert.deepEqual(await summary(bob, id), {
+          milestoneId: id,
+          noteCount: 1,
+          unlocked: false,
+          notes: [],
+        });
+      });
+
+      it("rejects milestone zero and invalid note bodies", async () => {
+        const root = (await state(alice)).milestones.find(
+          (row) => row.activityId === activityId && row.kind === "join",
+        )!;
+        await save(alice, root.id, { body: "Joined!" }).expect(400);
+        assert.equal(await summary(alice, root.id), undefined);
+
+        const id = await milestone();
+        await checkIn(alice, id);
+        for (const body of [
+          {},
+          { body: "" },
+          { body: " \n\t " },
+          { body: "x".repeat(1001) },
+          { body: 42 },
+          { body: "Fine", extra: true },
+          { body: "Fine", authorUserId: bob.user.id },
+        ])
+          await save(alice, id, body).expect(400);
+        assert.equal((await summary(alice, id))!.noteCount, 0);
+        const { body: longest } = await save(alice, id, {
+          body: "x".repeat(1000),
+        }).expect(200);
+        assert.equal(longest.notes[0].body.length, 1000);
+      });
+
+      it("hides activities and milestones from non-members", async () => {
+        const id = await milestone();
+        await checkIn(alice, id);
+        await save(alice, id, { body: "Members only" }).expect(200);
+        await request(server())
+          .get(`/api/v1/activities/${activityId}/milestone-notes`)
+          .set(auth(stranger))
+          .expect(404);
+        await save(stranger, id, { body: "Let me in" }).expect(404);
+        await unsave(stranger, id).expect(404);
+        await save(alice, "missing-milestone", { body: "Nowhere" }).expect(404);
+        await unsave(alice, "missing-milestone").expect(404);
+        await request(server())
+          .get("/api/v1/activities/missing-activity/milestone-notes")
+          .set(auth(alice))
+          .expect(404);
+        assert.equal((await summary(alice, id))!.noteCount, 1);
+      });
+
+      it("deletes only the caller's own note, idempotently", async () => {
+        const id = await milestone();
+        for (const session of [alice, bob]) {
+          await checkIn(session, id);
+          await save(session, id, { body: `From ${session.user.name}` }).expect(
+            200,
+          );
+        }
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const { body } = await unsave(bob, id).expect(200);
+          assert.equal(body.noteCount, 1);
+          assert.equal(body.unlocked, true);
+          assert.deepEqual(
+            body.notes.map(
+              ({ authorUserId }: { authorUserId: string }) => authorUserId,
+            ),
+            [alice.user.id],
+          );
+        }
+        assert.equal((await summary(alice, id))!.noteCount, 1);
+        // Deleting without a note, or before reaching, changes nothing.
+        const unreached = await milestone();
+        const { body: locked } = await unsave(bob, unreached).expect(200);
+        assert.deepEqual(locked, {
+          milestoneId: unreached,
+          noteCount: 0,
+          unlocked: false,
+          notes: [],
+        });
+      });
+
+      it("removes a milestone's notes when the milestone is deleted", async () => {
+        const id = await milestone();
+        await checkIn(alice, id);
+        await save(alice, id, { body: "Soon gone" }).expect(200);
+        const pool = app.get(DatabaseService).getPool();
+        const count = async () =>
+          Number(
+            (
+              await pool.query(
+                "SELECT count(*) FROM milestone_note WHERE milestone_id = $1",
+                [id],
+              )
+            ).rows[0].count,
+          );
+        assert.equal(await count(), 1);
+        await request(server())
+          .delete(`/api/v1/milestones/${id}`)
+          .set(auth(alice))
+          .expect(200);
+        assert.equal(await count(), 0);
+        assert.equal(await summary(alice, id), undefined);
+        await save(alice, id, { body: "Too late" }).expect(404);
+      });
+
+      it("keeps notes writable and readable after the milestone's window closes", async () => {
+        const endAt = Date.now() + 1500;
+        const id = await milestone({
+          policy: "paced",
+          startAt: new Date(Date.now() - 60_000).toISOString(),
+          endAt: new Date(endAt).toISOString(),
+        });
+        await checkIn(alice, id);
+        await new Promise((resolve) =>
+          setTimeout(resolve, endAt - Date.now() + 200),
+        );
+        await create(
+          bob,
+          "logs",
+          {
+            ...logBody(id, `late-${crypto.randomUUID()}`),
+            occurredAt: undefined,
+          },
+          400,
+        );
+        await save(alice, id, { body: "A keepsake" }).expect(200);
+        await save(alice, id, { body: "Still a keepsake" }).expect(200);
+        const closed = (await summary(alice, id))!;
+        assert.equal(closed.unlocked, true);
+        assert.equal(closed.notes[0]!.body, "Still a keepsake");
+        assert.equal((await summary(bob, id))!.unlocked, false);
+        await save(bob, id, { body: "Missed it" }).expect(403);
+      });
     });
     it("revokes a bearer session on logout", async () => {
       await request(app.getHttpServer())
