@@ -83,7 +83,7 @@ it("keeps the two moorings, approach and every sample of the voyage unchanged", 
   const to = layer("second", map)
   const oldFrom = layer("first", baseline)
   const oldTo = layer("second", baseline)
-  expect(JETTY).toEqual({ u: 18, v: 8.5 })
+  expect(JETTY).toEqual({ u: 11.4, v: 15 })
   expect(map.tiles).toBe(baseline.tiles)
   const route = voyagePath(from, to, [from, to], MOORING)
   expect(route).toEqual(voyagePath(oldFrom, oldTo, [oldFrom, oldTo], MOORING))

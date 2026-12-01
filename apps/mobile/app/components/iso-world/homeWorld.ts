@@ -3,7 +3,7 @@ import { checkMeadowPlacement, meadowPlacements, type MeadowPoint } from "@besid
 import { CELL, screenToIso, type MapFrame } from "./projection"
 
 /** The picnic blanket where friends gather. */
-export const homeFocus = { u: 8.6, v: 9.3 }
+export const homeFocus = { u: 7.2, v: 7.9 }
 
 /**
  * In the iso view an oak or reward goes in the middle of a tile. Tile centres are on PR #14's 8-pixel

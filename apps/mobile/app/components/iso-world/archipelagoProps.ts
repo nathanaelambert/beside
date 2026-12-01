@@ -291,18 +291,23 @@ export const BOAT_SEAT = { x: -2, y: 3 }
 
 // --- Jetty -----------------------------------------------------------------------------------
 
-/** Island edge the jetty leaves from (right-hand cliff, u = 18), in island tile space. */
-export const JETTY = { u: 18, v: 8.5 }
+/**
+ * Island edge the jetty leaves from: the south-west sandstone cliff (v = 15), beside the cobble
+ * path and the lighthouse, so the harbor sits in the default Home Base frame. Island tile space.
+ */
+export const JETTY = { u: 11.4, v: 15.0 }
 const JETTY_LENGTH = 2.1
-/** Where the boat floats while moored, alongside the jetty's near side. */
-export const MOORING = { u: JETTY.u + 1.5, v: JETTY.v + 0.82 }
+/** Where the boat floats while moored: off the jetty's near (+u) side, by its outer tip. */
+export const MOORING = { u: JETTY.u + 0.82, v: JETTY.v + 1.5 }
 /** The boat sits on the sea, which is SLAB pixels below the island's lawn. */
 export const SEA_LIFT = -SLAB
 
 const jettySprites = new Map<boolean, Sprite>()
 /**
- * A plank jetty from the cliff edge out over the sea, on posts. Anchor = where the deck
- * meets the island edge (u = JETTY.u, v = JETTY.v, ground level).
+ * A plank jetty from the south-west cliff edge out over the sea along +v, on posts. Boards run
+ * across it (along u); a lantern stands at the island root on the far (-u) side and a bollard
+ * with a rope coil at the outer tip. Anchor = where the deck meets the island edge
+ * (u = JETTY.u, v = JETTY.v, ground level).
  */
 export function jetty(detailed = false): Sprite {
   const cached = jettySprites.get(detailed)
@@ -310,29 +315,30 @@ export function jetty(detailed = false): Sprite {
   const timber = detailed ? harborTimber : wood
   const W = 80
   const H = 64
-  const ax = 14
+  const ax = 56
   const ay = 22
   const sprite = sketch(W, H, ax, ay, (bitmap) => {
-    const P = (u: number, v: number, h: number): Point => [
-      ax + (u - v) * HALF_W,
-      ay + (u + v) * HALF_H - h,
+    // `a` runs out along the jetty (+v), `c` across it (+u is the near, shaded side).
+    const P = (a: number, c: number, h: number): Point => [
+      ax + (c - a) * HALF_W,
+      ay + (c + a) * HALF_H - h,
     ]
     const half = 0.3
-    const deck = 1
-    const post = (u: number, v: number, top: number, near: boolean) => {
-      const a = P(u, v, top)
-      const b = P(u, v, -SLAB + 1)
-      for (let y = Math.round(a[1]); y <= Math.round(b[1]); y++) {
+    const deck = 2
+    const post = (a: number, c: number, top: number, near: boolean) => {
+      const p = P(a, c, top)
+      const b = P(a, c, -SLAB + 1)
+      for (let y = Math.round(p[1]); y <= Math.round(b[1]); y++) {
         const wet = y > b[1] - 4
-        put(bitmap, Math.round(a[0]), y, wet ? timber.wet : near ? timber.shade : timber.dark)
-        put(bitmap, Math.round(a[0]) + 1, y, wet ? timber.wet : timber.dark)
+        put(bitmap, Math.round(p[0]), y, wet ? timber.wet : near ? timber.light : timber.mid)
+        put(bitmap, Math.round(p[0]) + 1, y, wet ? timber.wet : near ? timber.dark : timber.shade)
       }
       // A ring of foam where it meets the sea.
-      put(bitmap, Math.round(b[0]) - 1, Math.round(b[1]) + 1, foam[0])
-      put(bitmap, Math.round(b[0]) + 2, Math.round(b[1]) + 1, foam[1])
+      put(bitmap, Math.round(b[0]) - 1, Math.round(b[1]) + 1, foam[1])
+      put(bitmap, Math.round(b[0]) + 2, Math.round(b[1]) + 1, foam[0])
     }
-    // Far posts, then the deck's near edge and top, then near posts.
-    for (const u of [0.7, 1.4, JETTY_LENGTH - 0.12]) post(u, -half + 0.05, 0, false)
+    // Far posts, then the deck's near (+u) side and sunlit tip, then the top, then near posts.
+    for (const a of [0.7, 1.4, JETTY_LENGTH - 0.12]) post(a, -half + 0.05, 0, false)
     fillPolygon(
       bitmap,
       [
@@ -351,29 +357,29 @@ export function jetty(detailed = false): Sprite {
         P(JETTY_LENGTH, half, -deck - 1),
         P(JETTY_LENGTH, -half, -deck - 1),
       ],
-      () => timber.shade,
+      () => timber.mid,
     )
     fillPolygon(
       bitmap,
       [P(0, -half, 0), P(JETTY_LENGTH, -half, 0), P(JETTY_LENGTH, half, 0), P(0, half, 0)],
       (x, y) => {
-        // Boards run across the jetty (along v): shade by board index along u.
-        const py = y + 0.5 - ay
-        const px = x + 0.5 - ax
-        const u = (px / HALF_W + py / HALF_H) / 2
-        const board = Math.floor(u * 7)
-        const within = u * 7 - board
+        // Boards run across the jetty (along u): shade by board index along v.
+        const py = (y + 0.5 - ay) / HALF_H
+        const px = (x + 0.5 - ax) / HALF_W
+        const a = (py - px) / 2
+        const board = Math.floor(a * 7)
+        const within = a * 7 - board
         if (detailed) {
-          const v = (py / HALF_H - px / HALF_W) / 2
-          return harborJettyBoardColor(board, (v + half) / (2 * half), within)
+          const c = (py + px) / 2
+          return harborJettyBoardColor(board, (c + half) / (2 * half), within)
         }
         if (within < 0.16) return wood.shade
         const tone = hash(board, 3, 81)
         return tone > 0.7 ? wood.edge : tone > 0.3 ? wood.pale : wood.light
       },
     )
-    for (const u of [0.7, 1.4, JETTY_LENGTH - 0.12]) post(u, half - 0.05, 3, true)
-    // Mooring bollard with a rope coil at the end.
+    for (const a of [0.7, 1.4, JETTY_LENGTH - 0.12]) post(a, half - 0.05, 3, true)
+    // Mooring bollard with a rope coil at the outer tip, on the boat's side.
     const b = P(JETTY_LENGTH - 0.2, half - 0.12, 0)
     for (let y = -5; y <= 0; y++) {
       put(bitmap, Math.round(b[0]), Math.round(b[1]) + y, y === -5 ? timber.edge : timber.mid)
@@ -381,8 +387,8 @@ export function jetty(detailed = false): Sprite {
     }
     put(bitmap, Math.round(b[0]) - 1, Math.round(b[1]) - 2, "#d9c9a8")
     put(bitmap, Math.round(b[0]) + 2, Math.round(b[1]) - 2, "#d9c9a8")
-    put(bitmap, Math.round(b[0]) + 2, Math.round(b[1]) - 1, "#b99f78")
-    // A lantern post near the island end, so the jetty reads from far away.
+    put(bitmap, Math.round(b[0]) - 1, Math.round(b[1]) - 1, "#b99f78")
+    // A lantern post at the island root on the far side, so the jetty reads from far away.
     const l = P(0.35, -half + 0.08, 0)
     for (let y = -14; y <= 0; y++)
       put(

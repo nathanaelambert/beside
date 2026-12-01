@@ -1,6 +1,7 @@
 import type { PixelArt } from "@beside/rewards"
 import { rewardItems } from "@beside/rewards"
 
+import { JETTY, jetty } from "./archipelagoProps"
 import { bayCottageArt } from "./bayCottageArt"
 import { hash, type Bitmap } from "./bitmap"
 import { cottageLayers } from "./cottageDepth"
@@ -13,6 +14,18 @@ import {
 } from "./cottageGrowthArt"
 import { flowerFamilyArt } from "./flowerFamilyArt"
 import type { FoliageKind } from "./foliageWind"
+import { jettyTimberGrade } from "./harborArt"
+import {
+  bulletinBoardSprite,
+  deliveryCrateSprite,
+  fixtureArtAsset,
+  fixtureContactShadow,
+  lighthouseAsset,
+  lighthouseSprite,
+  mailboxSprite,
+  type CrateKind,
+  type FixtureKind,
+} from "./islandFixturesArt"
 import { isRaised, paintBlock } from "./paint"
 import { readingBenchTexture } from "./picnicArt"
 import { plantArtStage } from "./plantGrowth"
@@ -35,7 +48,9 @@ import { AVATAR_HEIGHT, AVATAR_WIDTH, type Avatar } from "../pixel-world/avatars
 export const catalogue = new Map(rewardItems.map((item) => [item.id, item]))
 
 export type HitTarget =
-  { type: "avatar"; id: string } | { type: "item"; id: string; itemId: string }
+  | { type: "avatar"; id: string }
+  | { type: "item"; id: string; itemId: string }
+  | { type: "fixture"; id: FixtureKind }
 
 export type DrawableSource =
   | { type: "bitmap"; bitmap: Bitmap }
@@ -47,6 +62,12 @@ export interface Drawable {
   source: DrawableSource
   /** Optional visual-only replacement, fitted to the source's existing sprite bounds. */
   artAsset?: number
+  /** Alternate 3× texture frame for gentle ambient pulse animations (e.g. lighthouse beacon). */
+  altArtAsset?: number
+  /** Alternate bitmap frame fallback for gentle ambient pulse animations. */
+  altBitmap?: Bitmap
+  /** Shows a floating bobbing pixel-art "!" indicator above the sprite when true. */
+  alertBadge?: boolean
   /** RGB finish for a loaded texture; the authored bitmap is the unfiltered fallback. */
   artColorMatrix?: number[]
   artRows?: readonly number[]
@@ -472,11 +493,123 @@ export type HomeGardenItem = {
   growthYoungAt?: number
 }
 
+export interface HomeFixtureState {
+  hasActivities?: boolean
+  hasOpenActivity?: boolean
+  crate?: { kind: CrateKind; count: number }
+}
+
 export interface HomeSceneInput {
   variantSeed?: number
   avatars: Avatar[]
   /** Decorations in meadow pixels (bottom-centre anchors). */
   items: HomeGardenItem[]
+  /** State of interactive island landmarks (lighthouse, bulletin board, mailbox, dock crate). */
+  fixtures?: HomeFixtureState
+}
+
+/**
+ * Built-in landmark anchors in tile coordinates. Land fixtures sit on unplantable meadow cells
+ * so saved oaks and rewards never collide with them, while the delivery crate sits right on the
+ * south-west harbor jetty deck over the sea. All four are visible around the picnic without panning.
+ */
+export const ISLAND_FIXTURES: Record<FixtureKind, { u: number; v: number }> = {
+  bulletin: { u: 9.3, v: 6.6 },
+  crate: { u: JETTY.u - 0.24, v: JETTY.v + 0.95 },
+  mailbox: { u: 7.6, v: 11.6 },
+  lighthouse: { u: 13.7, v: 13.85 },
+}
+
+export const fixtureBlockedCells = [
+  { col: Math.floor(ISLAND_FIXTURES.bulletin.u), row: Math.floor(ISLAND_FIXTURES.bulletin.v) },
+  { col: Math.floor(ISLAND_FIXTURES.mailbox.u), row: Math.floor(ISLAND_FIXTURES.mailbox.v) },
+  { col: Math.floor(ISLAND_FIXTURES.lighthouse.u), row: Math.floor(ISLAND_FIXTURES.lighthouse.v) },
+] as const
+
+export const fixtureKey = (kind: FixtureKind) => `fixture-${kind}`
+
+function fixtureDrawables(
+  frame: MapFrame,
+  map: TileMap,
+  fixtures: HomeFixtureState = {},
+): Drawable[] {
+  const hasPinnedNotes = fixtures.hasActivities !== false
+  const jettyDrawable = spriteDrawable(
+    frame,
+    "jetty",
+    jetty(true),
+    { ...JETTY, lift: 0 },
+    { artAsset: worldArtAssets.jetty, artColorMatrix: jettyTimberGrade },
+  )
+  const result: Drawable[] = [
+    jettyDrawable,
+    spriteDrawable(
+      frame,
+      fixtureKey("lighthouse"),
+      lighthouseSprite(0),
+      {
+        ...ISLAND_FIXTURES.lighthouse,
+        lift: liftAt(map, ISLAND_FIXTURES.lighthouse.u, ISLAND_FIXTURES.lighthouse.v),
+      },
+      {
+        artAsset: lighthouseAsset(0),
+        altArtAsset: lighthouseAsset(1),
+        altBitmap: lighthouseSprite(1).bitmap,
+        contactShadow: fixtureContactShadow("lighthouse"),
+        hit: { type: "fixture", id: "lighthouse" },
+      },
+    ),
+    spriteDrawable(
+      frame,
+      fixtureKey("bulletin"),
+      bulletinBoardSprite(hasPinnedNotes),
+      {
+        ...ISLAND_FIXTURES.bulletin,
+        lift: liftAt(map, ISLAND_FIXTURES.bulletin.u, ISLAND_FIXTURES.bulletin.v),
+      },
+      {
+        artAsset: fixtureArtAsset("bulletin", { hasPinnedNotes }),
+        contactShadow: fixtureContactShadow("bulletin"),
+        alertBadge: !!fixtures.hasOpenActivity,
+        hit: { type: "fixture", id: "bulletin" },
+      },
+    ),
+    spriteDrawable(
+      frame,
+      fixtureKey("mailbox"),
+      mailboxSprite(),
+      {
+        ...ISLAND_FIXTURES.mailbox,
+        lift: liftAt(map, ISLAND_FIXTURES.mailbox.u, ISLAND_FIXTURES.mailbox.v),
+      },
+      {
+        artAsset: fixtureArtAsset("mailbox"),
+        contactShadow: fixtureContactShadow("mailbox"),
+        hit: { type: "fixture", id: "mailbox" },
+      },
+    ),
+  ]
+  if (fixtures.crate) {
+    result.push(
+      spriteDrawable(
+        frame,
+        fixtureKey("crate"),
+        deliveryCrateSprite(fixtures.crate.kind, fixtures.crate.count),
+        { ...ISLAND_FIXTURES.crate, lift: 0 },
+        {
+          artAsset: fixtureArtAsset("crate", {
+            crateKind: fixtures.crate.kind,
+            count: fixtures.crate.count,
+          }),
+          contactShadow: fixtureContactShadow("crate"),
+          depth: jettyDrawable.depth + 0.9,
+          alertBadge: true,
+          hit: { type: "fixture", id: "crate" },
+        },
+      ),
+    )
+  }
+  return result
 }
 
 // Same land cells/elevation and frame; opt into the detailed material treatment.
@@ -496,7 +629,7 @@ export const homeFrame = (() => {
 /** Friends gather along the back of the blanket. */
 export const homeAvatarY = (y: number) => 135 + (y - 147) / 2
 
-export function buildHomeScene({ avatars, items, variantSeed = 0 }: HomeSceneInput) {
+export function buildHomeScene({ avatars, items, variantSeed = 0, fixtures }: HomeSceneInput) {
   const map = detailedHomeMap
   const frame = homeFrame
   const placed = items.flatMap((item) => {
@@ -519,6 +652,7 @@ export function buildHomeScene({ avatars, items, variantSeed = 0 }: HomeSceneInp
   const facades = placed.filter(({ layers }) => layers).map(({ drawable }) => drawable)
   const drawables: Drawable[] = [
     ...terrainDrawables(map, frame, variantSeed),
+    ...fixtureDrawables(frame, map, fixtures),
     ...placed.flatMap((item) => withLayers(item, facades)),
     ...avatars.map((avatar) => {
       const { u, v } = meadowToIso(avatar.x, homeAvatarY(avatar.y))

@@ -9,13 +9,16 @@ import type { SharedValue } from "react-native-reanimated"
 
 import { ThemeProvider } from "@/theme/context"
 
-import { LawnWalkPopup } from "./AvatarEditPopup"
+import { avatarEditPopupPlacement, LawnWalkPopup } from "./AvatarEditPopup"
 
 jest.mock("react-native-reanimated", () => ({
   __esModule: true,
   default: { View: jest.requireActual("react-native").View },
   useDerivedValue: (read: () => unknown) => ({ value: read() }),
   useAnimatedStyle: (style: () => unknown) => style(),
+  useReducedMotion: () => true,
+  useSharedValue: (value: unknown) => ({ value }),
+  withTiming: (value: number) => value,
 }))
 jest.mock("@/components/BesideMark", () => ({ PixelArtSprite: () => null }))
 
@@ -85,4 +88,18 @@ it("consumes Android hardware Back and removes its listener after dismissal", ()
     subscribe.mockRestore()
     platform.restore()
   }
+})
+
+it("flips below the anchor so the popup avoids overlapping a nearby avatar or landmark", () => {
+  const avatarBox = { left: 160, top: 350, right: 205, bottom: 415 }
+  const placed = avatarEditPopupPlacement(95, 420, 470, 402, 874, 196, 56, [avatarBox])
+  expect(placed.visible).toBe(true)
+  expect(placed.above).toBe(false)
+  expect(placed.y).toBeGreaterThanOrEqual(470)
+  const overlapsAvatar =
+    placed.left < avatarBox.right &&
+    placed.left + 196 > avatarBox.left &&
+    placed.y < avatarBox.bottom &&
+    placed.y + 56 > avatarBox.top
+  expect(overlapsAvatar).toBe(false)
 })
