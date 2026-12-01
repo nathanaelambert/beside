@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { Pressable, ScrollView, StyleSheet, View } from "react-native"
 import type { ApiHomebase } from "@beside/api-client"
+import type { PixelArt } from "@beside/rewards"
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -9,13 +10,72 @@ import Animated, {
 } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-import { firstNamesLabel, type Avatar } from "@/components/pixel-world/avatars"
+import { PixelArtSprite } from "@/components/BesideMark"
+import type { Avatar } from "@/components/pixel-world/avatars"
 import { avatarThumbnailScale } from "@/components/pixel-world/detailedAvatars"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 
 import { IslandSwitcher } from "./IslandSwitcher"
+
+// Miniature coastal lighthouse emblem for the header crest (10×14 at 2.2×).
+const lighthouseCrestArt: PixelArt = {
+  format: "pixel-art",
+  palette: {
+    o: world.outline,
+    r: world.clay,
+    w: "#f6ecd4",
+    g: "#ffe8a2",
+    s: "#8b9480",
+    d: "#5b3e29",
+  },
+  pixels: [
+    "....oo....",
+    "...orro...",
+    "..orrrro..",
+    "..oooooo..",
+    "..ooggoo..",
+    ".oooooooo.",
+    "..owwwwo..",
+    "..orrrro..",
+    "..owwwwo..",
+    "..orrrro..",
+    "..owddwo..",
+    ".osssssso.",
+    "osssssssso",
+    ".oooooooo.",
+  ],
+}
+
+const oakSprigArt: PixelArt = {
+  format: "pixel-art",
+  palette: { o: world.outline, g: world.leaf, l: "#a1b959", w: "#7f5337" },
+  pixels: ["..ooo...", ".oglgo..", "oggllgo.", ".oogoo..", "...ow...", "...oo..."],
+}
+
+// 9×9 pixel compass rose with terracotta north needle.
+const compassArt: PixelArt = {
+  format: "pixel-art",
+  palette: { o: world.outline, g: world.forest, p: world.paper, r: world.clay },
+  pixels: [
+    "....r....",
+    "...oro...",
+    "..orpro..",
+    ".oopppoo.",
+    "gopprppog",
+    ".oopppoo.",
+    "..ogpgo..",
+    "...ogo...",
+    "....g....",
+  ],
+}
+
+const closeGlyphArt: PixelArt = {
+  format: "pixel-art",
+  palette: { m: world.muted },
+  pixels: ["m....m", ".m..m.", "..mm..", "..mm..", ".m..m.", "m....m"],
+}
 
 export function HomeBaseInfoSheet({
   homebase,
@@ -47,7 +107,7 @@ export function HomeBaseInfoSheet({
   const reveal = useSharedValue(reduceMotion ? 1 : 0)
 
   useEffect(() => {
-    reveal.value = reduceMotion ? 1 : withTiming(1, { duration: 210 })
+    reveal.value = reduceMotion ? 1 : withTiming(1, { duration: 190 })
   }, [reduceMotion, reveal])
 
   const revealStyle = useAnimatedStyle(() => ({
@@ -58,21 +118,24 @@ export function HomeBaseInfoSheet({
   const stats = [
     `${members.length} ${members.length === 1 ? "member" : "members"}`,
     `${activityCount} ${activityCount === 1 ? "activity" : "activities"}`,
-    `${placedCount} ${placedCount === 1 ? "keepsake" : "keepsakes"}`,
+    ...(placedCount > 0 ? [`${placedCount} ${placedCount === 1 ? "keepsake" : "keepsakes"}`] : []),
   ].join(" · ")
 
   return (
     <View style={styles.overlay} pointerEvents="box-none" testID="homebase-info-sheet">
       <Pressable accessible={false} style={styles.scrim} onPress={onClose} />
       <Animated.View
-        style={[styles.sheet, { paddingBottom: Math.max(16, insets.bottom + 12) }, revealStyle]}
+        style={[styles.sheet, { paddingBottom: Math.max(12, insets.bottom + 2) }, revealStyle]}
       >
+        <View style={styles.topHighlight} pointerEvents="none" />
+        <View style={styles.grabber} />
         <View style={styles.header}>
+          <View style={styles.crest}>
+            <View style={styles.crestShadow} />
+            <PixelArtSprite art={lighthouseCrestArt} scale={2.2} />
+          </View>
           <View style={styles.headerText}>
-            <Text
-              text={bases.length > 1 ? "YOUR ISLANDS" : "YOUR HOME BASE"}
-              style={worldEyebrow}
-            />
+            <Text text="HOME BASE" style={worldEyebrow} />
             <Text
               testID="homebase-name"
               text={homebase.name}
@@ -80,39 +143,44 @@ export function HomeBaseInfoSheet({
               accessibilityRole="header"
               style={styles.title}
             />
-            {!!members.length && (
-              <Text text={firstNamesLabel([...members])} style={styles.subtitle} />
-            )}
           </View>
           <Pressable
             testID="homebase-info-close"
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Close home base details"
             onPress={onClose}
-            style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
           >
-            <Text text="×" style={styles.closeText} />
+            <PixelArtSprite art={closeGlyphArt} scale={2} />
           </Pressable>
         </View>
 
         <View style={styles.summaryCard}>
-          <Text testID="homebase-member-count" text={stats} style={styles.stats} />
-          {hasOak && (
-            <Text
-              testID="homebase-starter-oak"
-              text="Shared starter oak planted"
-              style={styles.oakBadge}
-            />
-          )}
+          <View style={styles.metaRow}>
+            <Text testID="homebase-member-count" text={stats} style={styles.stats} />
+            {hasOak && (
+              <View style={styles.oakBadge}>
+                <PixelArtSprite art={oakSprigArt} scale={2} />
+                <Text
+                  testID="homebase-starter-oak"
+                  text="Oak planted"
+                  weight="medium"
+                  style={styles.oakText}
+                />
+              </View>
+            )}
+          </View>
           {!!avatars.length && (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.roster}
+              contentContainerStyle={[styles.roster, avatars.length <= 4 && styles.rosterCentered]}
             >
               {avatars.map((avatar) => (
                 <View key={avatar.key} style={styles.memberChip}>
-                  <View style={styles.avatarBox}>
+                  <View style={styles.avatarStage}>
+                    <View style={styles.avatarGroundShadow} />
                     <RewardSprite
                       item={{
                         id: avatar.key,
@@ -120,11 +188,12 @@ export function HomeBaseInfoSheet({
                         category: "Friends",
                         artifact: avatar.frames.idle,
                       }}
-                      scale={avatarThumbnailScale(avatar, 2.2)}
+                      scale={avatarThumbnailScale(avatar, 2.3)}
                     />
                   </View>
                   <Text
                     text={avatar.name.split(" ")[0] ?? avatar.name}
+                    weight="medium"
                     style={styles.memberName}
                     numberOfLines={1}
                   />
@@ -157,102 +226,145 @@ export function HomeBaseInfoSheet({
             onRecenter()
             onClose()
           }}
-          style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.recenterButton, pressed && styles.recenterPressed]}
         >
-          <Text text="Recenter on your friends" weight="medium" style={styles.secondaryText} />
+          <PixelArtSprite art={compassArt} scale={2} />
+          <Text text="Recenter on your friends" weight="medium" style={styles.recenterText} />
         </Pressable>
       </Animated.View>
     </View>
   )
 }
 
-const sheetScrim = "rgba(31, 52, 39, 0.24)"
-
 const styles = StyleSheet.create({
-  avatarBox: {
+  avatarGroundShadow: {
+    backgroundColor: world.pixelShadow,
+    borderRadius: 6,
+    bottom: 4,
+    height: 5,
+    position: "absolute",
+    width: 24,
+  },
+  avatarStage: {
     alignItems: "center",
     backgroundColor: world.meadow,
-    borderColor: world.meadowBorder,
-    borderRadius: worldShape.smallRadius,
-    borderWidth: worldShape.border,
-    height: 44,
+    borderRadius: worldShape.rowRadius,
+    height: 48,
     justifyContent: "center",
-    width: 44,
+    width: 48,
   },
   close: {
     alignItems: "center",
-    backgroundColor: world.paper,
-    borderColor: world.line,
-    borderRadius: worldShape.smallRadius,
-    borderWidth: worldShape.border,
-    height: 40,
+    borderRadius: 18,
+    height: 36,
     justifyContent: "center",
-    width: 40,
+    width: 36,
   },
-  closeText: { color: world.ink, fontSize: 20, lineHeight: 22 },
-  header: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
-  headerText: { flex: 1, gap: 2 },
+  closePressed: { backgroundColor: world.meadow },
+  crest: {
+    alignItems: "center",
+    backgroundColor: world.meadow,
+    borderColor: world.outline,
+    borderRadius: worldShape.rowRadius,
+    borderWidth: 2,
+    height: 48,
+    justifyContent: "center",
+    width: 48,
+  },
+  crestShadow: {
+    backgroundColor: world.pixelShadow,
+    borderRadius: 4,
+    bottom: 4,
+    height: 4,
+    position: "absolute",
+    width: 24,
+  },
+  grabber: {
+    alignSelf: "center",
+    backgroundColor: world.meadowBorder,
+    borderRadius: 3,
+    height: 5,
+    marginBottom: 4,
+    width: 36,
+  },
+  header: { alignItems: "center", flexDirection: "row", gap: 12 },
+  headerText: { flex: 1, gap: 1 },
   memberChip: { alignItems: "center", gap: 4, width: 58 },
   memberName: { color: world.text, fontSize: 11, lineHeight: 15, textAlign: "center" },
+  metaRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    justifyContent: "space-between",
+  },
   oakBadge: {
-    alignSelf: "flex-start",
+    alignItems: "center",
     backgroundColor: world.meadow,
-    borderColor: world.meadowBorder,
-    borderRadius: worldShape.smallRadius,
-    borderWidth: worldShape.border,
-    color: world.ink,
-    fontSize: 11,
-    lineHeight: 16,
+    borderRadius: 6,
+    flexDirection: "row",
+    gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
+  oakText: { color: world.forest, fontSize: 11, lineHeight: 15 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: "flex-end",
     zIndex: 8,
   },
-  pressed: { opacity: 0.78 },
-  roster: { gap: 8, paddingTop: 4 },
-  scrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: sheetScrim,
-  },
-  secondary: {
+  recenterButton: {
     alignItems: "center",
-    backgroundColor: world.paper,
-    borderColor: world.line,
-    borderRadius: worldShape.radius,
-    borderWidth: worldShape.border,
+    borderRadius: worldShape.rowRadius,
+    flexDirection: "row",
+    gap: 8,
     justifyContent: "center",
-    minHeight: worldShape.control,
+    minHeight: 40,
     paddingHorizontal: 14,
   },
-  secondaryText: { color: world.text, fontSize: 14, lineHeight: 20 },
-  section: { gap: 2 },
+  recenterPressed: { backgroundColor: world.meadow },
+  recenterText: { color: world.text, fontSize: 14, lineHeight: 20 },
+  roster: { gap: 10, paddingTop: 2 },
+  rosterCentered: { flexGrow: 1, justifyContent: "space-around" },
+  scrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: world.scrim,
+  },
+  section: { gap: 4 },
   sheet: {
     alignSelf: "center",
-    backgroundColor: world.panel,
+    backgroundColor: world.paper,
     borderBottomWidth: 0,
     borderColor: world.outline,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    borderTopLeftRadius: worldShape.sheetRadius,
+    borderTopRightRadius: worldShape.sheetRadius,
     borderWidth: 2,
-    boxShadow: "0 -6px 24px rgba(31, 52, 39, 0.22)",
+    boxShadow: "0 -6px 20px rgba(23, 38, 28, 0.24)",
     gap: 14,
     maxWidth: 520,
+    overflow: "hidden",
     paddingHorizontal: 18,
-    paddingTop: 16,
+    paddingTop: 10,
     width: "100%",
   },
   stats: { color: world.text, fontSize: 13, lineHeight: 18 },
-  subtitle: { color: world.muted, fontSize: 12, lineHeight: 18, marginTop: 2 },
   summaryCard: {
-    backgroundColor: world.paper,
+    backgroundColor: world.panel,
+    borderBottomColor: world.paperEdge,
+    borderBottomWidth: 2,
     borderColor: world.line,
-    borderRadius: worldShape.radius,
-    borderWidth: worldShape.border,
+    borderRadius: worldShape.rowRadius,
+    borderWidth: 1,
     gap: 10,
     padding: 12,
   },
-  title: { color: world.ink, fontSize: 24, lineHeight: 30 },
+  title: { color: world.ink, fontSize: 22, lineHeight: 27 },
+  topHighlight: {
+    backgroundColor: world.highlight,
+    height: 1,
+    left: 18,
+    position: "absolute",
+    right: 18,
+    top: 0,
+  },
 })

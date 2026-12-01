@@ -48,6 +48,7 @@ import {
   fixtureKey,
   homeAvatarY,
   isCottageFacade,
+  ISLAND_FIXTURES,
   itemDrawables,
   opaqueAt,
   sortDrawables,
@@ -735,6 +736,8 @@ function HomeIslandScreen({
       key: "logout",
       label: loggingOut ? "Logging out…" : "Log out",
       testID: "homebase-logout",
+      icon: "logout",
+      tone: "destructive",
       disabled: loggingOut,
       onPress: () => {
         setSelectedKey(undefined)
@@ -805,14 +808,14 @@ function HomeIslandScreen({
   } else if (homebase && canInteractWorld && openFixture === "crate" && hasCrate) {
     const crateActions: WorldPopupAction[] = []
     if (nextUp && nextUpItem && data?.garden) {
+      const isFlower = nextUpItem.category === "Flowers"
+      const isPlant = isFlower || nextUpItem.category === "Trees"
       crateActions.push({
         key: "place-reward",
-        label:
-          waiting.length > 1
-            ? `Place ${nextUpItem.name} (+${waiting.length - 1})`
-            : `Place ${nextUpItem.name}`,
+        label: `${isPlant ? "Plant" : "Place"} ${nextUpItem.name}`,
+        badge: waiting.length > 1 ? String(waiting.length) : undefined,
         testID: "homebase-place-reward",
-        icon: "gift",
+        icon: isFlower ? "flower" : isPlant ? "sprout" : "gift",
         onPress: () =>
           requireAccount(
             () =>
@@ -844,11 +847,13 @@ function HomeIslandScreen({
 
   const canvasSelectedKey = editing
     ? undefined
-    : openFixture
-      ? fixtureKey(openFixture)
-      : selected
-        ? `avatar-${selected.key}`
-        : selectedKey
+    : activeSheet
+      ? fixtureKey(activeSheet)
+      : openFixture
+        ? fixtureKey(openFixture)
+        : selected
+          ? `avatar-${selected.key}`
+          : selectedKey
 
   return (
     <View testID="homebase-screen" style={styles.screen}>
@@ -879,6 +884,13 @@ function HomeIslandScreen({
                   : focus && !editing
                     ? meadowToIso(focus.x, focus.y)
                     : homeFocus
+              }
+              sheetTarget={
+                activeSheet === "bulletin"
+                  ? { ...ISLAND_FIXTURES.bulletin, topRatio: 0.37 }
+                  : activeSheet === "lighthouse"
+                    ? { ...ISLAND_FIXTURES.lighthouse, topRatio: 0.36 }
+                    : undefined
               }
               resetCamera={cameraReset}
               selectedKey={canvasSelectedKey}
@@ -1071,11 +1083,14 @@ function HomeIslandScreen({
                 category: "Friends",
                 artifact: selectedFriend.frames.idle,
               }}
-              scale={avatarThumbnailScale(selectedFriend, 2.7)}
+              scale={avatarThumbnailScale(selectedFriend, 2.35)}
             />
           }
         >
-          <Text text="Part of your home base." style={styles.description} />
+          <Text
+            text={homebase ? `Hanging out on ${homebase.name}.` : "Part of your home base."}
+            style={styles.description}
+          />
         </IslandDetailCard>
       )}
 

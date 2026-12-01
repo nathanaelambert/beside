@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native"
 import type { ApiState } from "@beside/api-client"
+import type { PixelArt } from "@beside/rewards"
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -9,6 +10,7 @@ import Animated, {
 } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
+import { PixelArtSprite } from "@/components/BesideMark"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
 import { activityScheduleSummary } from "@/services/api/activitySummary"
@@ -21,6 +23,85 @@ type ActivityRow = {
   summary: string
   item?: ApiState["rewardItems"][number]
   open: boolean
+}
+
+// Crisp miniature notice-board emblem: terracotta roof over sunlit cream board & bright notes.
+const boardCrestArt: PixelArt = {
+  format: "pixel-art",
+  palette: {
+    o: world.outline,
+    r: world.clay,
+    h: "#e58958",
+    w: "#8c623d",
+    c: "#efe4c8",
+    p: "#fffaf0",
+    g: "#9ec480",
+    y: "#f7dc7e",
+    b: "#e8a598",
+  },
+  pixels: [
+    "..oooooooo..",
+    ".ohhhhhhhro.",
+    "orrrrrrrrrro",
+    "oooooooooooo",
+    ".owccccccwo.",
+    ".owcppcbbwo.",
+    ".owcppcbbwo.",
+    ".owcggcyywo.",
+    ".owcggcyywo.",
+    ".oooooooooo.",
+    "..ow....wo..",
+    "..oo....oo..",
+  ],
+}
+
+// Hand-pinned 6×6 pixel pushpin with terracotta head, top-left highlight, and shadow.
+const pushpinArt: PixelArt = {
+  format: "pixel-art",
+  palette: { o: world.outline, r: world.clay, h: "#f5b59d", s: world.pixelShadow },
+  pixels: [".oooo.", "ohrrro", "orrrro", ".oooo.", "..oo..", "..ss.."],
+}
+
+// Full-size colorful pixel field journal fallback (12×12) matching tulip & star sprite weight.
+const pinnedNoteArt: PixelArt = {
+  format: "pixel-art",
+  palette: {
+    o: world.outline,
+    y: "#e7b94f",
+    h: "#f7de8a",
+    d: "#be872e",
+    r: world.clay,
+    b: "#9e3c26",
+    p: "#fffaf0",
+    s: "#d9ccb0",
+    g: world.leaf,
+  },
+  pixels: [
+    "..oooooooo..",
+    ".ohhhhhhhdo.",
+    ".ohyyrryydo.",
+    ".ohyrbrrydo.",
+    ".ohyrbrrydo.",
+    ".ohppppppdo.",
+    ".ohpggpppdo.",
+    ".ohppppppdo.",
+    ".ohssssssdo.",
+    ".oddddddddo.",
+    "..oooorroo..",
+    "......oooo..",
+  ],
+}
+
+const closeGlyphArt: PixelArt = {
+  format: "pixel-art",
+  palette: { m: world.muted },
+  pixels: ["m....m", ".m..m.", "..mm..", "..mm..", ".m..m.", "m....m"],
+}
+
+const chevronArt: PixelArt = {
+  format: "pixel-art",
+  palette: { m: world.muted },
+  pixels: ["m...", ".m..", "..m.", "...m", "..m.", ".m..", "m..."],
 }
 
 export function BulletinBoardSheet({
@@ -45,7 +126,7 @@ export function BulletinBoardSheet({
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    reveal.value = reduceMotion ? 1 : withTiming(1, { duration: 210 })
+    reveal.value = reduceMotion ? 1 : withTiming(1, { duration: 190 })
   }, [reduceMotion, reveal])
 
   useEffect(() => {
@@ -113,9 +194,15 @@ export function BulletinBoardSheet({
     <View style={styles.overlay} pointerEvents="box-none" testID="bulletin-board-sheet">
       <Pressable accessible={false} style={styles.scrim} onPress={onClose} />
       <Animated.View
-        style={[styles.sheet, { paddingBottom: Math.max(16, insets.bottom + 12) }, revealStyle]}
+        style={[styles.sheet, { paddingBottom: Math.max(14, insets.bottom + 2) }, revealStyle]}
       >
+        <View style={styles.topHighlight} pointerEvents="none" />
+        <View style={styles.grabber} />
         <View style={styles.header}>
+          <View style={styles.crest}>
+            <View style={styles.crestShadow} />
+            <PixelArtSprite art={boardCrestArt} scale={2.5} />
+          </View>
           <View style={styles.headerText}>
             <Text text="BULLETIN BOARD" style={worldEyebrow} />
             <Text
@@ -128,12 +215,13 @@ export function BulletinBoardSheet({
           </View>
           <Pressable
             testID="bulletin-close"
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Close bulletin board"
             onPress={onClose}
-            style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
           >
-            <Text text="×" style={styles.closeText} />
+            <PixelArtSprite art={closeGlyphArt} scale={2} />
           </Pressable>
         </View>
 
@@ -144,40 +232,74 @@ export function BulletinBoardSheet({
         >
           {!rows?.length ? (
             <View style={styles.empty}>
-              <Text text="Nothing pinned yet" weight="semiBold" style={styles.emptyTitle} />
-              <Text
-                text="Pin your first shared activity to start earning keepsakes together."
-                style={styles.body}
-              />
+              <View style={styles.tack} pointerEvents="none">
+                <PixelArtSprite art={pushpinArt} scale={2} />
+              </View>
+              <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
+              <View style={styles.emptyCopy}>
+                <Text text="Nothing pinned yet" weight="semiBold" style={styles.emptyTitle} />
+                <Text
+                  text="Pin your first shared activity to start earning keepsakes together."
+                  style={styles.body}
+                />
+              </View>
             </View>
           ) : (
-            rows.map(({ activity, summary, item, open }) => (
-              <Pressable
-                key={activity.id}
-                testID={`bulletin-activity-${activity.id}`}
-                accessibilityRole="button"
-                onPress={() => onSelectActivity(activity.id)}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <View style={styles.thumbnail}>
-                  {item ? (
-                    <RewardSprite item={item} scale={1.35} />
-                  ) : (
-                    <Text text="◇" style={styles.indicator} />
-                  )}
-                </View>
-                <View style={styles.rowContent}>
-                  <Text text={activity.name} weight="semiBold" style={styles.rowTitle} />
-                  {summary !== "" ? (
-                    <Text text={summary} style={styles.summary} numberOfLines={1} />
-                  ) : loading ? (
-                    <ActivityIndicator size="small" color={world.muted} style={styles.spinner} />
-                  ) : null}
-                  {open && <Text text="● Open now" style={styles.open} />}
-                </View>
-                <Text text="›" style={styles.chevron} />
-              </Pressable>
-            ))
+            rows.map(({ activity, summary, item, open }, index) => {
+              const hasSchedule = summary !== "" && summary !== "No schedule yet"
+              const unscheduledLine = item
+                ? open
+                  ? `Earns ${item.name} · Open now`
+                  : `Earns ${item.name}`
+                : open
+                  ? "Flexible · Open now"
+                  : summary
+              return (
+                <Pressable
+                  key={activity.id}
+                  testID={`bulletin-activity-${activity.id}`}
+                  accessibilityRole="button"
+                  onPress={() => onSelectActivity(activity.id)}
+                  style={({ pressed }) => [styles.noteCard, pressed && styles.notePressed]}
+                >
+                  <View
+                    style={[styles.tack, index % 2 === 0 ? styles.tackLeft : styles.tackRight]}
+                    pointerEvents="none"
+                  >
+                    <PixelArtSprite art={pushpinArt} scale={2} />
+                  </View>
+                  <View style={styles.thumbnail}>
+                    {item ? (
+                      <RewardSprite item={item} scale={1.3} />
+                    ) : (
+                      <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
+                    )}
+                  </View>
+                  <View style={styles.rowContent}>
+                    <Text text={activity.name} weight="semiBold" style={styles.rowTitle} />
+                    {hasSchedule ? (
+                      <>
+                        <Text text={summary} style={styles.summary} numberOfLines={1} />
+                        {open && (
+                          <View style={styles.openPill}>
+                            <View style={styles.openDot} />
+                            <Text text="Open now" weight="medium" style={styles.openText} />
+                          </View>
+                        )}
+                      </>
+                    ) : unscheduledLine ? (
+                      <View style={styles.statusLine}>
+                        {open && <View style={styles.openDot} />}
+                        <Text text={unscheduledLine} style={styles.summary} numberOfLines={1} />
+                      </View>
+                    ) : loading ? (
+                      <ActivityIndicator size="small" color={world.muted} style={styles.spinner} />
+                    ) : null}
+                  </View>
+                  <PixelArtSprite art={chevronArt} scale={2} />
+                </Pressable>
+              )
+            })
           )}
         </ScrollView>
 
@@ -185,104 +307,169 @@ export function BulletinBoardSheet({
           testID="homebase-create-activity"
           accessibilityRole="button"
           onPress={onCreateActivity}
-          style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
         >
-          <Text text="Post new activity" weight="medium" style={styles.primaryText} />
+          <Text text="Post new activity" weight="semiBold" style={styles.primaryText} />
         </Pressable>
       </Animated.View>
     </View>
   )
 }
 
-const sheetScrim = "rgba(31, 52, 39, 0.24)"
-
 const styles = StyleSheet.create({
-  body: { color: world.muted, fontSize: 13, lineHeight: 20 },
-  chevron: { color: world.muted, fontSize: 22, lineHeight: 26 },
+  body: { color: world.muted, fontSize: 13, lineHeight: 19 },
   close: {
     alignItems: "center",
-    backgroundColor: world.paper,
-    borderColor: world.line,
-    borderRadius: worldShape.smallRadius,
-    borderWidth: worldShape.border,
-    height: 40,
+    borderRadius: 18,
+    height: 36,
     justifyContent: "center",
-    width: 40,
+    width: 36,
   },
-  closeText: { color: world.ink, fontSize: 20, lineHeight: 22 },
+  closePressed: { backgroundColor: world.meadow },
+  crest: {
+    alignItems: "center",
+    backgroundColor: world.meadow,
+    borderColor: world.outline,
+    borderRadius: worldShape.rowRadius,
+    borderWidth: 2,
+    height: 48,
+    justifyContent: "center",
+    width: 48,
+  },
+  crestShadow: {
+    backgroundColor: world.pixelShadow,
+    borderRadius: 4,
+    bottom: 5,
+    height: 4,
+    position: "absolute",
+    width: 26,
+  },
   empty: {
-    backgroundColor: world.paper,
+    alignItems: "center",
+    backgroundColor: world.panel,
+    borderBottomColor: world.paperEdge,
+    borderBottomWidth: 3,
     borderColor: world.line,
-    borderRadius: worldShape.radius,
-    borderWidth: worldShape.border,
-    gap: 6,
+    borderRadius: worldShape.rowRadius,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 14,
     padding: 16,
+    paddingTop: 18,
   },
+  emptyCopy: { flex: 1, gap: 4 },
   emptyTitle: { color: world.ink, fontSize: 16, lineHeight: 22 },
-  header: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
-  headerText: { flex: 1, gap: 2 },
-  indicator: { color: world.forest, fontSize: 22, lineHeight: 26 },
-  list: { maxHeight: 310 },
-  listContent: { gap: 10 },
-  open: { color: world.leaf, fontSize: 12, lineHeight: 16 },
+  grabber: {
+    alignSelf: "center",
+    backgroundColor: world.meadowBorder,
+    borderRadius: 3,
+    height: 5,
+    marginBottom: 4,
+    width: 36,
+  },
+  header: { alignItems: "center", flexDirection: "row", gap: 12 },
+  headerText: { flex: 1, gap: 1 },
+  list: { maxHeight: 320 },
+  listContent: { gap: 12, paddingTop: 7 },
+  noteCard: {
+    alignItems: "center",
+    backgroundColor: world.panel,
+    borderBottomColor: world.paperEdge,
+    borderBottomWidth: 3,
+    borderColor: world.line,
+    borderRadius: worldShape.rowRadius,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    minHeight: 72,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  notePressed: { backgroundColor: world.meadow },
+  openDot: { backgroundColor: world.leaf, borderRadius: 3, height: 6, width: 6 },
+  openPill: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: world.meadow,
+    borderRadius: 6,
+    flexDirection: "row",
+    gap: 5,
+    marginTop: 2,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  openText: { color: world.forest, fontSize: 11, lineHeight: 15 },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: "flex-end",
     zIndex: 8,
   },
-  pressed: { opacity: 0.78 },
   primary: {
     alignItems: "center",
     backgroundColor: world.forest,
-    borderRadius: worldShape.radius,
+    borderBottomColor: world.forestLip,
+    borderBottomWidth: 3,
+    borderRadius: worldShape.rowRadius,
     justifyContent: "center",
     minHeight: worldShape.control,
     paddingHorizontal: 16,
   },
-  primaryText: { color: world.onForest, fontSize: 14, lineHeight: 20 },
-  row: {
-    alignItems: "center",
-    backgroundColor: world.paper,
-    borderColor: world.line,
-    borderRadius: worldShape.radius,
-    borderWidth: worldShape.border,
-    flexDirection: "row",
-    gap: 12,
-    padding: 12,
+  primaryPressed: {
+    borderBottomWidth: 1,
+    transform: [{ translateY: 2 }],
   },
+  primaryText: { color: world.onForest, fontSize: 15, lineHeight: 20 },
   rowContent: { flex: 1, gap: 3 },
   rowTitle: { color: world.ink, fontSize: 16, lineHeight: 22 },
   scrim: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: sheetScrim,
+    backgroundColor: world.scrim,
   },
   sheet: {
     alignSelf: "center",
-    backgroundColor: world.panel,
+    backgroundColor: world.paper,
     borderBottomWidth: 0,
     borderColor: world.outline,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    borderTopLeftRadius: worldShape.sheetRadius,
+    borderTopRightRadius: worldShape.sheetRadius,
     borderWidth: 2,
-    boxShadow: "0 -6px 24px rgba(31, 52, 39, 0.22)",
+    boxShadow: "0 -6px 20px rgba(23, 38, 28, 0.24)",
     gap: 14,
     maxWidth: 520,
+    overflow: "hidden",
     paddingHorizontal: 18,
-    paddingTop: 16,
+    paddingTop: 10,
     width: "100%",
   },
   spinner: { alignSelf: "flex-start" },
-  subtitle: { color: world.muted, fontSize: 12, lineHeight: 18 },
-  summary: { color: world.muted, fontSize: 12, lineHeight: 18 },
+  statusLine: { alignItems: "center", flexDirection: "row", gap: 6 },
+  subtitle: { color: world.muted, fontSize: 12, lineHeight: 17 },
+  summary: { color: world.muted, flexShrink: 1, fontSize: 12.5, lineHeight: 18 },
+  tack: {
+    left: "50%",
+    marginLeft: -6,
+    position: "absolute",
+    top: -6,
+  },
+  tackLeft: { left: "47%" },
+  tackRight: { left: "53%" },
   thumbnail: {
     alignItems: "center",
     backgroundColor: world.meadow,
-    borderColor: world.meadowBorder,
-    borderRadius: worldShape.smallRadius,
-    borderWidth: worldShape.border,
-    height: 52,
+    borderColor: world.line,
+    borderRadius: worldShape.tileRadius,
+    borderWidth: 1,
+    height: 48,
     justifyContent: "center",
-    width: 52,
+    width: 48,
   },
-  title: { color: world.ink, fontSize: 22, lineHeight: 28 },
+  title: { color: world.ink, fontSize: 22, lineHeight: 27 },
+  topHighlight: {
+    backgroundColor: world.highlight,
+    height: 1,
+    left: 18,
+    position: "absolute",
+    right: 18,
+    top: 0,
+  },
 })

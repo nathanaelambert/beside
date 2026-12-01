@@ -274,9 +274,7 @@ it("renders a full-bleed island without static header, dock or zoom chrome and w
   tapFixture("lighthouse")
   expect(screen.getByTestId("homebase-info-sheet")).toBeTruthy()
   expect(screen.getByTestId("homebase-name")).toHaveTextContent("Our garden")
-  expect(screen.getByTestId("homebase-member-count")).toHaveTextContent(
-    "2 members · 1 activity · 0 keepsakes",
-  )
+  expect(screen.getByTestId("homebase-member-count")).toHaveTextContent("2 members · 1 activity")
   fireEvent.press(screen.getByTestId("homebase-info-close"))
   expect(screen.queryByTestId("homebase-info-sheet")).toBeNull()
 
@@ -309,17 +307,17 @@ it("previews a move, jumps with reduced motion, and relocates avatar hit and edi
   fireEvent(screen.getByRole("button", { name: "Your avatar" }), "accessibilityTap")
   const startPopup = popupLeft()
 
-  const point = tapTile(7, 5)
-  expect(canvasProps().previewTile).toEqual({ col: 7, row: 5 })
+  const point = tapTile(5, 5)
+  expect(canvasProps().previewTile).toEqual({ col: 5, row: 5 })
   const movePopupLeft = StyleSheet.flatten(screen.getByTestId("lawn-walk-popup").props.style).left
   expect(avatarDrawable("alice")).toBe(start)
   fireEvent.press(screen.getByRole("button", { name: "Cancel move" }))
   expect(canvasProps().previewTile).toBeUndefined()
-  tapTile(7, 5)
+  tapTile(5, 5)
   fireEvent.press(screen.getByRole("button", { name: "Move here" }))
   expect(screen.queryByRole("button", { name: "Move here" })).toBeNull()
   expect(canvasProps().previewTile).toBeUndefined()
-  expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y, depth: 13 })
+  expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y, depth: 11 })
   expect(avatarDrawable("bob")).toBe(friend)
 
   const drawables = canvasProps().drawables!
@@ -378,7 +376,7 @@ it.each([
       })
     }
 
-    const destination = isoToScreen(frame!, 7.5, 5.5)
+    const destination = isoToScreen(frame!, 5.5, 5.5)
     await canvasTap(destination)
     fireEvent.press(screen.getByRole("button", { name: "Move here" }))
     expect(avatarDrawable("alice")).toMatchObject({ baseX: destination.x, baseY: destination.y })
@@ -685,7 +683,7 @@ it.each([390, 900])("preserves the roster and normal framing at width %i", async
   expect(canvasProps().zoom).toBe(width >= 700 ? 3 : 2)
   fireEvent.press(screen.getByRole("button", { name: "Cancel" }))
   expect(canvasProps().accessibilityLabel).toContain(roster)
-  expect(canvasProps().focus).toEqual({ u: 8.6, v: 9.3 })
+  expect(canvasProps().focus).toEqual({ u: 7.2, v: 7.9 })
 })
 
 it("keeps the losing member's 409 notice after refreshing the shared oak", async () => {
@@ -719,7 +717,7 @@ it("focuses the camera on the confirmed oak and supports pinch zoom and lighthou
   expect(canvasProps().zoom).toBe(3)
   tapFixture("lighthouse")
   fireEvent.press(screen.getByTestId("homebase-recenter"))
-  expect(canvasProps().focus).toEqual({ u: 8.6, v: 9.3 })
+  expect(canvasProps().focus).toEqual({ u: 7.2, v: 7.9 })
   expect(canvasProps().zoom).toBe(2)
 })
 
@@ -1391,7 +1389,7 @@ it.each([false, true])(
     expect(screen.queryByTestId("homebase-reward-memory")).toBeNull()
     tapFixture("crate")
     expect(canvasProps().fixturePopup?.actions[0]?.label).toContain("Blush tulip")
-    expect(canvasProps().focus).toEqual({ u: 8.6, v: 9.3 })
+    expect(canvasProps().focus).toEqual({ u: 7.2, v: 7.9 })
     expect(canvasProps().previewTile).toBeUndefined()
     expect(
       canvasProps()
