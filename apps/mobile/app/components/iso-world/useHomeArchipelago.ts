@@ -4,8 +4,10 @@ import { ApiError, type ApiHomebase, type ApiState, type HomebaseGarden } from "
 import { initialMeadowItems } from "@beside/api-client/garden"
 import { useFocusEffect } from "@react-navigation/native"
 
+import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { selectHomebase } from "@/services/api/homebase"
+import { rewardsToPlace } from "@/utils/rewardChoice"
 import { loadString, saveString } from "@/utils/storage"
 
 import { archipelagoLayout, type IslandLayer } from "./archipelago"
@@ -276,10 +278,31 @@ export function useHomeArchipelago(
           }
         }),
       ]
+      const baseActivities = data.state.activities.filter(
+        (activity) => activity.connectionId === id,
+      )
+      const stateNow = Date.parse(data.state.serverTime ?? "")
+      const now = Number.isFinite(stateNow) ? stateNow : Date.now()
+      const hasOpenActivity = baseActivities.some(
+        (activity) => attendanceMilestones(data.state.milestones, activity.id, now).open.length > 0,
+      )
+      const placedIds = new Set((garden?.rewards ?? []).map((p) => p.rewardId))
+      const waitingRewards = rewardsToPlace(data.state, id, placedIds)
+      const canPlantOak = !!garden && !garden.oak
+      const crate = waitingRewards.length
+        ? { kind: "reward" as const, count: waitingRewards.length + (canPlantOak ? 1 : 0) }
+        : canPlantOak
+          ? { kind: "oak" as const, count: 1 }
+          : undefined
       const scene = buildHomeScene({
         avatars,
         items,
         variantSeed: multiple ? islandVariantSeed(id) : 0,
+        fixtures: {
+          hasActivities: baseActivities.length > 0,
+          hasOpenActivity,
+          crate,
+        },
       })
       const palette = palettes[id] ?? 0
       // Signs hang over each island's north corner, out in the channel above it.

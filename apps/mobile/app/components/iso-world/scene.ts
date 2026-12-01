@@ -13,6 +13,15 @@ import {
 } from "./cottageGrowthArt"
 import { flowerFamilyArt } from "./flowerFamilyArt"
 import type { FoliageKind } from "./foliageWind"
+import {
+  bulletinBoardSprite,
+  deliveryCrateSprite,
+  fixtureShadowWidth,
+  lighthouseSprite,
+  mailboxSprite,
+  type CrateKind,
+  type FixtureKind,
+} from "./islandFixturesArt"
 import { isRaised, paintBlock } from "./paint"
 import { readingBenchTexture } from "./picnicArt"
 import { plantArtStage } from "./plantGrowth"
@@ -35,7 +44,9 @@ import { AVATAR_HEIGHT, AVATAR_WIDTH, type Avatar } from "../pixel-world/avatars
 export const catalogue = new Map(rewardItems.map((item) => [item.id, item]))
 
 export type HitTarget =
-  { type: "avatar"; id: string } | { type: "item"; id: string; itemId: string }
+  | { type: "avatar"; id: string }
+  | { type: "item"; id: string; itemId: string }
+  | { type: "fixture"; id: FixtureKind }
 
 export type DrawableSource =
   | { type: "bitmap"; bitmap: Bitmap }
@@ -47,6 +58,10 @@ export interface Drawable {
   source: DrawableSource
   /** Optional visual-only replacement, fitted to the source's existing sprite bounds. */
   artAsset?: number
+  /** Alternate bitmap frame for gentle ambient pulse animations (e.g. lighthouse beacon). */
+  altBitmap?: Bitmap
+  /** Shows a floating bobbing pixel-art "!" indicator above the sprite when true. */
+  alertBadge?: boolean
   /** RGB finish for a loaded texture; the authored bitmap is the unfiltered fallback. */
   artColorMatrix?: number[]
   artRows?: readonly number[]
@@ -472,11 +487,108 @@ export type HomeGardenItem = {
   growthYoungAt?: number
 }
 
+export interface HomeFixtureState {
+  hasActivities?: boolean
+  hasOpenActivity?: boolean
+  crate?: { kind: CrateKind; count: number }
+}
+
 export interface HomeSceneInput {
   variantSeed?: number
   avatars: Avatar[]
   /** Decorations in meadow pixels (bottom-centre anchors). */
   items: HomeGardenItem[]
+  /** State of interactive island landmarks (lighthouse, bulletin board, mailbox, dock crate). */
+  fixtures?: HomeFixtureState
+}
+
+/**
+ * Built-in landmark anchors in tile coordinates. Every spot sits on an unplantable meadow cell
+ * (protected picnic corridor, pond dock, or legacy scenery reserve) so saved oaks and rewards
+ * never collide with them, and all four are visible around the picnic without panning.
+ */
+export const ISLAND_FIXTURES: Record<FixtureKind, { u: number; v: number }> = {
+  bulletin: { u: 9.4, v: 6.2 },
+  crate: { u: 11.75, v: 9.15 },
+  mailbox: { u: 7.6, v: 11.6 },
+  lighthouse: { u: 13.4, v: 13.4 },
+}
+
+export const fixtureBlockedCells = [
+  { col: Math.floor(ISLAND_FIXTURES.bulletin.u), row: Math.floor(ISLAND_FIXTURES.bulletin.v) },
+  { col: Math.floor(ISLAND_FIXTURES.mailbox.u), row: Math.floor(ISLAND_FIXTURES.mailbox.v) },
+  { col: Math.floor(ISLAND_FIXTURES.lighthouse.u), row: Math.floor(ISLAND_FIXTURES.lighthouse.v) },
+] as const
+
+export const fixtureKey = (kind: FixtureKind) => `fixture-${kind}`
+
+function fixtureDrawables(
+  frame: MapFrame,
+  map: TileMap,
+  fixtures: HomeFixtureState = {},
+): Drawable[] {
+  const result: Drawable[] = [
+    spriteDrawable(
+      frame,
+      fixtureKey("lighthouse"),
+      lighthouseSprite(0),
+      {
+        ...ISLAND_FIXTURES.lighthouse,
+        lift: liftAt(map, ISLAND_FIXTURES.lighthouse.u, ISLAND_FIXTURES.lighthouse.v),
+      },
+      {
+        altBitmap: lighthouseSprite(1).bitmap,
+        shadow: fixtureShadowWidth("lighthouse"),
+        hit: { type: "fixture", id: "lighthouse" },
+      },
+    ),
+    spriteDrawable(
+      frame,
+      fixtureKey("bulletin"),
+      bulletinBoardSprite(fixtures.hasActivities !== false),
+      {
+        ...ISLAND_FIXTURES.bulletin,
+        lift: liftAt(map, ISLAND_FIXTURES.bulletin.u, ISLAND_FIXTURES.bulletin.v),
+      },
+      {
+        shadow: fixtureShadowWidth("bulletin"),
+        alertBadge: !!fixtures.hasOpenActivity,
+        hit: { type: "fixture", id: "bulletin" },
+      },
+    ),
+    spriteDrawable(
+      frame,
+      fixtureKey("mailbox"),
+      mailboxSprite(),
+      {
+        ...ISLAND_FIXTURES.mailbox,
+        lift: liftAt(map, ISLAND_FIXTURES.mailbox.u, ISLAND_FIXTURES.mailbox.v),
+      },
+      {
+        shadow: fixtureShadowWidth("mailbox"),
+        hit: { type: "fixture", id: "mailbox" },
+      },
+    ),
+  ]
+  if (fixtures.crate) {
+    result.push(
+      spriteDrawable(
+        frame,
+        fixtureKey("crate"),
+        deliveryCrateSprite(fixtures.crate.kind, fixtures.crate.count),
+        {
+          ...ISLAND_FIXTURES.crate,
+          lift: liftAt(map, ISLAND_FIXTURES.crate.u, ISLAND_FIXTURES.crate.v),
+        },
+        {
+          shadow: fixtureShadowWidth("crate"),
+          alertBadge: true,
+          hit: { type: "fixture", id: "crate" },
+        },
+      ),
+    )
+  }
+  return result
 }
 
 // Same land cells/elevation and frame; opt into the detailed material treatment.
@@ -496,7 +608,7 @@ export const homeFrame = (() => {
 /** Friends gather along the back of the blanket. */
 export const homeAvatarY = (y: number) => 135 + (y - 147) / 2
 
-export function buildHomeScene({ avatars, items, variantSeed = 0 }: HomeSceneInput) {
+export function buildHomeScene({ avatars, items, variantSeed = 0, fixtures }: HomeSceneInput) {
   const map = detailedHomeMap
   const frame = homeFrame
   const placed = items.flatMap((item) => {
@@ -519,6 +631,7 @@ export function buildHomeScene({ avatars, items, variantSeed = 0 }: HomeSceneInp
   const facades = placed.filter(({ layers }) => layers).map(({ drawable }) => drawable)
   const drawables: Drawable[] = [
     ...terrainDrawables(map, frame, variantSeed),
+    ...fixtureDrawables(frame, map, fixtures),
     ...placed.flatMap((item) => withLayers(item, facades)),
     ...avatars.map((avatar) => {
       const { u, v } = meadowToIso(avatar.x, homeAvatarY(avatar.y))

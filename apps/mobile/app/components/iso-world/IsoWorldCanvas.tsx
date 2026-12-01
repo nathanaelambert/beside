@@ -35,9 +35,16 @@ import {
   type SeaProp,
 } from "./archipelago"
 import { buoy, seaRock } from "./archipelagoProps"
-import { AvatarEditControl, LawnWalkPopup } from "./AvatarEditPopup"
+import {
+  AvatarEditControl,
+  LawnWalkPopup,
+  WorldActionPopup,
+  WorldFixtureTrigger,
+  type WorldPopupAction,
+} from "./AvatarEditPopup"
 import type { Bitmap } from "./bitmap"
 import { FoliageSprite } from "./FoliageSprite"
+import { fixtureAlertBadgeArt, type FixtureKind } from "./islandFixturesArt"
 import { recolor } from "./islandPalettes"
 import { lawnCellAt, type LawnCell } from "./lawnWalk"
 import { matureTreeAssets, treeFamilyAsset } from "./matureTreeAssets"
@@ -51,7 +58,7 @@ import {
   watchWidth,
   type BuildViewport,
 } from "./rewardClockArt"
-import { activeDrawable, hitTest, type Drawable, type HitTarget } from "./scene"
+import { activeDrawable, fixtureKey, hitTest, type Drawable, type HitTarget } from "./scene"
 import { artImage, bitmapImage, sampling } from "./skia"
 import { paintSurfaceFinish } from "./surfaceFinish"
 import type { TileMap } from "./tilemap"
@@ -203,6 +210,36 @@ function SpriteNode({ drawable, image, tick, animateFoliage, colorMatrix }: Spri
   )
 }
 
+function PulsingBitmapSprite({
+  drawable,
+  altBitmap,
+  tick,
+}: {
+  drawable: Drawable
+  altBitmap: Bitmap
+  tick: SharedValue<number>
+}) {
+  const pulse = useDerivedValue(() => (Math.floor(tick.value / 7) % 3 === 0 ? 1 : 0))
+  const rest = useDerivedValue(() => 1 - pulse.value)
+  const props = {
+    x: drawable.x,
+    y: drawable.y,
+    width: drawable.width,
+    height: drawable.height,
+    sampling,
+  }
+  return (
+    <>
+      <Image
+        image={drawable.source.type === "bitmap" ? bitmapImage(drawable.source.bitmap) : null}
+        opacity={rest}
+        {...props}
+      />
+      <Image image={bitmapImage(altBitmap)} opacity={pulse} {...props} />
+    </>
+  )
+}
+
 function AssetSprite({ asset, image: fallback, ...props }: SpriteNodeProps & { asset: number }) {
   const image = useImage(asset)
   return (
@@ -259,6 +296,8 @@ const DrawableNode = memo(function DrawableNode({
       )}
       {source.type === "avatar" ? (
         <AvatarFrames drawable={drawable} avatar={source.avatar} tick={tick} />
+      ) : drawable.altBitmap ? (
+        <PulsingBitmapSprite drawable={drawable} altBitmap={drawable.altBitmap} tick={tick} />
       ) : artAsset !== undefined ? (
         <AssetSprite asset={artAsset} {...sprite} />
       ) : (
@@ -283,6 +322,28 @@ function Glint({
 }) {
   const opacity = useDerivedValue(() => (Math.floor((tick.value + phase) / 3) % 4 === 0 ? 0.95 : 0))
   return <Rect x={x} y={y} width={3} height={1} color={color} opacity={opacity} />
+}
+
+const alertBadgeWidth = fixtureAlertBadgeArt.pixels[0]!.length
+const alertBadgeHeight = fixtureAlertBadgeArt.pixels.length
+
+function AlertBadge({ x, top, tick }: { x: number; top: number; tick: SharedValue<number> }) {
+  const transform = useDerivedValue(() => [
+    { translateX: Math.round(x - alertBadgeWidth / 2) },
+    { translateY: Math.round(top - alertBadgeHeight - 2 + (Math.floor(tick.value / 5) % 2)) },
+  ])
+  return (
+    <Group transform={transform}>
+      <Image
+        image={artImage(fixtureAlertBadgeArt)}
+        x={0}
+        y={0}
+        width={alertBadgeWidth}
+        height={alertBadgeHeight}
+        sampling={sampling}
+      />
+    </Group>
+  )
 }
 
 function Marker({ x, top, tick }: { x: number; top: number; tick: SharedValue<number> }) {
@@ -342,6 +403,21 @@ type SceneProps =
   | { islands: IslandLayer[]; map?: never; frame?: never; drawables?: never }
   | { islands?: never; map: TileMap; frame: MapFrame; drawables: Drawable[] }
 
+export interface FixtureTrigger {
+  id: FixtureKind
+  label: string
+  hint?: string
+  onPress: () => void
+}
+
+export interface FixturePopup {
+  fixtureId: FixtureKind
+  testID: string
+  dismissLabel: string
+  actions: readonly WorldPopupAction[]
+  onDismiss: () => void
+}
+
 export type IsoWorldCanvasProps = SceneProps & {
   width: number
   height: number
@@ -351,7 +427,14 @@ export type IsoWorldCanvasProps = SceneProps & {
   focusIslandKey?: string
   resetCamera?: number
   selectedKey?: string
-  editAvatarAction?: { memberId: string; onToggle: () => void; onPress: () => void }
+  editAvatarAction?: {
+    memberId: string
+    onToggle: () => void
+    onPress: () => void
+    extraActions?: readonly WorldPopupAction[]
+  }
+  fixtureTriggers?: readonly FixtureTrigger[]
+  fixturePopup?: FixturePopup
   vacantPicnicSeat?: LawnCell
   walkAction?: { onPress: () => void; onDismiss: () => void }
   guideTiles?: { col: number; row: number }[]
@@ -556,6 +639,17 @@ const IslandNodes = memo(function IslandNodes({
           />
         ),
       )}
+      {focused &&
+        drawables.map((drawable) =>
+          drawable.alertBadge && drawable.key !== selectedKey ? (
+            <AlertBadge
+              key={`alert-${drawable.key}`}
+              x={drawable.baseX}
+              top={drawable.top}
+              tick={tick}
+            />
+          ) : null,
+        )}
       {selected && (
         <SelectionMarker drawable={selected} tick={tick} growing={!!constructionViewport} />
       )}
@@ -585,6 +679,8 @@ export function IsoWorldCanvas({
   resetCamera = 0,
   selectedKey,
   editAvatarAction,
+  fixtureTriggers,
+  fixturePopup,
   vacantPicnicSeat,
   walkAction,
   guideTiles,
@@ -741,6 +837,10 @@ export function IsoWorldCanvas({
     enabled && editAvatarAction
       ? focused.drawables.find((drawable) => drawable.key === `avatar-${editAvatarAction.memberId}`)
       : undefined
+  const popupFixture =
+    enabled && fixturePopup
+      ? focused.drawables.find((drawable) => drawable.key === fixtureKey(fixturePopup.fixtureId))
+      : undefined
   const walkAnchor =
     enabled && walkAction && previewTile
       ? islandPoint(focused, previewTile.col + 0.5, previewTile.row + 0.5)
@@ -839,6 +939,28 @@ export function IsoWorldCanvas({
           </Group>
         </Canvas>
       </GestureDetector>
+      {enabled &&
+        fixtureTriggers?.map((trigger) => {
+          const drawable = focused.drawables.find((d) => d.key === fixtureKey(trigger.id))
+          if (!drawable) return null
+          return (
+            <WorldFixtureTrigger
+              key={trigger.id}
+              viewport={{ width, height }}
+              anchor={{
+                x: focused.offset.x + drawable.baseX,
+                top: focused.offset.y + drawable.top,
+                bottom: focused.offset.y + drawable.baseY,
+              }}
+              camera={camera}
+              ratio={ratio}
+              testID={`fixture-trigger-${trigger.id}`}
+              label={trigger.label}
+              hint={trigger.hint}
+              onPress={trigger.onPress}
+            />
+          )
+        })}
       {editAvatarAction && avatarForEdit && (
         <AvatarEditControl
           viewport={{ width, height }}
@@ -850,8 +972,25 @@ export function IsoWorldCanvas({
           camera={camera}
           ratio={ratio}
           expanded={selectedKey === avatarForEdit.key}
+          extraActions={editAvatarAction.extraActions}
           onToggle={editAvatarAction.onToggle}
           onEdit={editAvatarAction.onPress}
+        />
+      )}
+      {fixturePopup && popupFixture && (
+        <WorldActionPopup
+          viewport={{ width, height }}
+          anchor={{
+            x: focused.offset.x + popupFixture.baseX,
+            top: focused.offset.y + popupFixture.top,
+            bottom: focused.offset.y + popupFixture.baseY,
+          }}
+          camera={camera}
+          ratio={ratio}
+          testID={fixturePopup.testID}
+          dismissLabel={fixturePopup.dismissLabel}
+          actions={fixturePopup.actions}
+          onDismiss={fixturePopup.onDismiss}
         />
       )}
       {walkAction && walkAnchor && (
