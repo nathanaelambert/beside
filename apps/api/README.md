@@ -51,8 +51,10 @@ contain 1–200 characters. Guest invitation codes are trimmed and must contain
 character password. Guest joins and upgrades each allow 30 attempts per IP
 per 15 minutes and return `429` when the limit is reached.
 
-Guests can read `GET /auth/me`, `GET /state`, `GET /homebases`, and
-`GET /homebases/:homebaseId/garden`. They can save their own island avatar,
+Guests can read `GET /auth/me`, `GET /state`, `GET /homebases`,
+`GET /homebases/:homebaseId/garden`, and
+`GET /activities/:activityId/milestone-notes`, which always returns `[]` for a
+guest. They can save their own island avatar,
 upgrade their account, and revoke the session with `POST /auth/logout`.
 Other bearer-protected routes return `403`. A guest snapshot includes the
 invited island, active members and their avatars, and earned rewards. Guest
@@ -223,6 +225,33 @@ Milestone submission uses server time. Log retry keys are scoped to author and
 origin. Logs, progress, rewards, events, and recipient deliveries commit together.
 Database records are the event trail; push/email delivery workers are not
 implemented yet. Non-log creation requests are not idempotent.
+
+### Milestone linked notes
+
+A participant who reaches an achievement milestone can leave a short note on it.
+
+| Request | Input and result |
+| --- | --- |
+| `GET /api/v1/activities/:activityId/milestone-notes` | Returns `MilestoneNotes[]`: one summary per achievement milestone in the activity that has notes or that the caller has reached. Returns `404` if the activity isn't in one of the caller's Home Bases, and `[]` for guests. |
+| `PUT /api/v1/milestones/:milestoneId/notes/me` | Send `{ body }` to create or replace the caller's own note. Returns that milestone's updated `MilestoneNotes`. |
+| `DELETE /api/v1/milestones/:milestoneId/notes/me` | Deletes the caller's own note and returns the milestone's `MilestoneNotes`. Deleting a note that doesn't exist also succeeds. |
+
+A user has reached a milestone once they have a successful log on it, are a
+member of its Home Base, and aren't a guest. Only users who have reached a
+milestone can read or write its notes. This still applies after the
+milestone's window closes, so notes stay readable as a keepsake. Every other
+member gets only a `noteCount`, with `unlocked: false` and an empty `notes`
+array, so a locked summary never includes note text or authors.
+
+Each user can have one note per milestone. Saving again replaces the body and
+updates `updatedAt`. Bodies are trimmed and must contain 1–1000 characters.
+Unknown fields return `400`. Milestone zero can't have notes (`400`). Writing
+before reaching the milestone returns `403`, and a milestone outside the
+caller's Home Bases returns `404`. Guests get `403` on both write routes.
+
+Notes live in the `milestone_note` table (migration 012), outside the domain
+snapshot, like reward agreements. They are not part of `/state`, and they emit
+no events or deliveries. Deleting a milestone deletes its notes.
 
 ## Island rewards and upgrades
 

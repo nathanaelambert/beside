@@ -1,7 +1,8 @@
 # Milestone linked notes: implementation plan
 
-Status: planned. Branch: `feat/milestone-linked-notes`. Written 2026-11-29 and
-revised 2026-11-30 after merging `main` up to PR #42 (guests, avatars, island art).
+Status: implemented. Branch: `feat/milestone-linked-notes`. Written 2026-11-29,
+revised 2026-11-30 after merging `main` up to PR #42 (guests, avatars, island art),
+and implemented 2026-12-01. See [Deviations from the plan](#6-deviations-from-the-plan).
 
 This plan is for agents implementing the feature. Do the steps in order. Each
 step names the files to touch, what to build, and how to check it. Where a step
@@ -471,3 +472,19 @@ private window. Use two accounts in one home base:
 - If guests are ever allowed to see activities, revisit the guest rules in
   section 1. The modals would then need a read-only state with an "upgrade to
   join in" prompt, like `HomeBaseScreen`'s `requireAccount`.
+
+## 6. Deviations from the plan
+
+- **Readiness check (step 1).** Step 1 assumed that `/health/ready` already
+  found the latest migration from the file names. It didn't: it compared against
+  a hard-coded `latestMigration` constant in `apps/api/src/db/migrations.ts`.
+  This branch deletes that constant. `DatabaseService.ready` now reads
+  `src/db/migrations/` once per process and takes the last `NNN_*.sql` file in
+  sort order. Because `tsc` emits only JavaScript, the API `build` script now
+  runs `scripts/copy-migrations.mjs`, which copies the SQL files into `dist/`.
+- **Delete confirmation (step 7).** The note editor asks for confirmation inline
+  in its footer, not in a separate system alert. This adds one test ID,
+  `linked-note-delete-confirm`.
+- **Button size (step 8).** `WorldButton` in `ActivityWorld.tsx` takes a new
+  optional `size="small"` prop. The note buttons use it, so they sit under
+  "✓ Attendance recorded" as compact secondary actions.
