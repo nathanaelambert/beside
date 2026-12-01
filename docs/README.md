@@ -19,6 +19,7 @@ Start with the [working concept brief](product/concept-brief.md) for the product
 - [Target schema](architecture/schema/ERD.md) and [implementation plan](architecture/schema/IMPLEMENTATION-PLAN.md): data model, whiteboard additions and PRs 0–8.
 - [Entity relationship draft](architecture/entities.md): the 2026-10-20 model from `docs/entities`, preserved as written, including open logging-policy questions.
 - [Implemented playground model](architecture/playground-model.md): milestones, home-base rewards, milestone-zero participation, schedule policies, and compatibility decisions. These prototype choices differ from parts of the entity draft.
+- [Milestone linked notes plan](architecture/milestone-linked-notes.md): step-by-step implementation plan for per-milestone notes that unlock once a participant reaches the milestone.
 - [Playground model](../apps/playground/README.md): a runnable conceptual experiment with working ownership/participation assumptions, five rendered ERDs, and a [reference SQL shape](../apps/playground/schema.sql). These prototype choices are not final product decisions.
 
 ## Design
