@@ -91,7 +91,7 @@ it(
 );
 
 it(
-  "migrates legacy PostgreSQL data through reward upgrades and cottage styles, preserving progress, placements and invites",
+  "migrates legacy PostgreSQL data through reward upgrades, cottage styles and milestone notes, preserving progress, placements and invites",
   { skip: !process.env.TEST_DATABASE_URL },
   async () => {
     const pool = createPool(process.env.TEST_DATABASE_URL!);
@@ -270,6 +270,68 @@ it(
           "utf8",
         ),
       );
+      await client.query(
+        await readFile(
+          new URL(
+            "../src/db/migrations/012_milestone_notes.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const noteColumns = await client.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'milestone_note' ORDER BY ordinal_position",
+        [schema],
+      );
+      assert.deepEqual(
+        noteColumns.rows.map((row) => row.column_name),
+        ["milestone_id", "author_user_id", "body", "created_at", "updated_at"],
+      );
+      // Roll the constraint checks back so the preservation checks below see
+      // the seed unchanged.
+      await client.query("SAVEPOINT note_checks");
+      // A leaf milestone without logs, so deleting it only cascades to notes.
+      const {
+        rows: [noted],
+      } = await client.query(
+        `SELECT m.id FROM milestone m
+         WHERE m.kind = 'achievement'
+           AND NOT EXISTS (SELECT 1 FROM activity_log l WHERE l.milestone_id = m.id)
+           AND NOT EXISTS (SELECT 1 FROM milestone c WHERE c.parent_id = m.id)
+         ORDER BY m.id LIMIT 1`,
+      );
+      assert.ok(noted);
+      await client.query(
+        "INSERT INTO milestone_note (milestone_id, author_user_id, body) VALUES ($1, 'mosaab', 'First'), ($1, 'nathaniel', 'Second')",
+        [noted.id],
+      );
+      for (const [author, body, code] of [
+        ["mosaab", "Another", "23505"],
+        ["mosaab_missing", "Unknown author", "23503"],
+        ["rishik", "   ", "23514"],
+        ["rishik", "x".repeat(1001), "23514"],
+      ]) {
+        await client.query("SAVEPOINT invalid_note");
+        await assert.rejects(
+          client.query(
+            "INSERT INTO milestone_note (milestone_id, author_user_id, body) VALUES ($1, $2, $3)",
+            [noted.id, author, body],
+          ),
+          { code },
+        );
+        await client.query("ROLLBACK TO SAVEPOINT invalid_note");
+      }
+      await client.query("DELETE FROM milestone WHERE id = $1", [noted.id]);
+      assert.equal(
+        (
+          await client.query(
+            "SELECT 1 FROM milestone_note WHERE milestone_id = $1",
+            [noted.id],
+          )
+        ).rowCount,
+        0,
+      );
+      await client.query("ROLLBACK TO SAVEPOINT note_checks");
       const snapshot = await loadDatabase(client);
       assert.ok(
         snapshot.memberships.every(

@@ -411,6 +411,87 @@ describe(
         .expect(403);
     });
 
+    it("hides linked notes from guests and unlocks them like any member after an upgrade", async () => {
+      const notesPath = `/api/v1/activities/${existingActivity}/milestone-notes`;
+      const notePath = (milestoneId: string) =>
+        `/api/v1/milestones/${milestoneId}/notes/me`;
+      const checkIn = (session: Session, milestoneId: string) =>
+        http()
+          .post("/api/v1/logs")
+          .set(bearer(session))
+          .send({
+            milestoneId,
+            isSuccess: true,
+            title: "I was there",
+            durationMinutes: 0,
+            origin: "manual",
+            externalKey: crypto.randomUUID(),
+          })
+          .expect(200);
+      await http()
+        .put(notePath(earnedMilestone))
+        .set(bearer(host))
+        .send({ body: "The host's keepsake" })
+        .expect(200);
+
+      const guest = await join("Moss");
+      await http().get(notesPath).set(bearer(guest)).expect(200, []);
+      await http()
+        .put(notePath(earnedMilestone))
+        .set(bearer(guest))
+        .send({ body: "A guest note" })
+        .expect(403);
+      await http()
+        .delete(notePath(earnedMilestone))
+        .set(bearer(guest))
+        .expect(403);
+
+      await http()
+        .post("/api/v1/auth/upgrade")
+        .set(bearer(guest))
+        .send({ email: `${crypto.randomUUID()}@example.test`, password })
+        .expect(200);
+      const summaries = async (session: Session) =>
+        (await http().get(notesPath).set(bearer(session)).expect(200)).body as {
+          milestoneId: string;
+          noteCount: number;
+          unlocked: boolean;
+          notes: unknown[];
+        }[];
+      const earned = (await summaries(guest)).find(
+        (row) => row.milestoneId === earnedMilestone,
+      );
+      assert.ok(earned && earned.noteCount >= 1);
+      assert.equal(earned.unlocked, false);
+      assert.deepEqual(earned.notes, []);
+
+      const fresh = await milestone("Notes after saving an account");
+      await checkIn(host, fresh);
+      await http()
+        .put(notePath(fresh))
+        .set(bearer(host))
+        .send({ body: "Glad you stayed" })
+        .expect(200);
+      await http()
+        .put(notePath(fresh))
+        .set(bearer(guest))
+        .send({ body: "Me too" })
+        .expect(403);
+      await checkIn(guest, fresh);
+      const { body: saved } = await http()
+        .put(notePath(fresh))
+        .set(bearer(guest))
+        .send({ body: "Me too" })
+        .expect(200);
+      assert.equal(saved.unlocked, true);
+      assert.deepEqual(
+        saved.notes.map(
+          ({ authorUserId }: { authorUserId: string }) => authorUserId,
+        ),
+        [host.user.id, guest.user.id],
+      );
+    });
+
     it("hides signed-out and expired guests while retaining their membership and avatar", async () => {
       const expired = await join("Lake");
       const loggedOut = await join("Ash");
