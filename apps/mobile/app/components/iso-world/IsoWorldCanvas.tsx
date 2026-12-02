@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react"
-import { PixelRatio, StyleSheet } from "react-native"
+import { PixelRatio, Platform, StyleSheet, View } from "react-native"
 import {
   Canvas,
   ColorMatrix,
@@ -44,11 +44,13 @@ import {
   type WorldPopupAction,
 } from "./AvatarEditPopup"
 import type { Bitmap } from "./bitmap"
+import { paintIsland } from "./coastPaint"
 import { FoliageSprite } from "./FoliageSprite"
 import { fixtureAlertBadgeArt, fixtureAlertBadgeAsset, type FixtureKind } from "./islandFixturesArt"
 import { recolor } from "./islandPalettes"
 import { lawnCellAt, type LawnCell } from "./lawnWalk"
 import { matureTreeAssets, treeFamilyAsset } from "./matureTreeAssets"
+import { overlayHit, zoneOverlay } from "./mistArt"
 import { paintGround, SEA_TILE, seaTile, waterGlints } from "./paint"
 import { pondGlintColor } from "./pondArt"
 import { isoToScreen, type MapFrame } from "./projection"
@@ -62,22 +64,62 @@ import {
 import { activeDrawable, fixtureKey, hitTest, type Drawable, type HitTarget } from "./scene"
 import { artImage, bitmapImage, sampling } from "./skia"
 import { paintSurfaceFinish } from "./surfaceFinish"
-import type { TileMap } from "./tilemap"
+import { tileAt, type TileMap } from "./tilemap"
 import type { TreeFamilyId } from "./treeFamilyArt"
 import { useRewardCountdown } from "./useRewardCountdown"
 import { voyagePoint, type VoyagePath } from "./voyage"
 import { Boat } from "./VoyageBoat"
 import { detailedSpriteBitmap } from "./worldDetailArt"
+import { ZoneMarkers, ZoneUnderlay, type ZoneReveal } from "./ZoneLayer"
 import type { Avatar } from "../pixel-world/avatars"
 
 // Kept out of JSX: the i18n test reads quoted tx props as translation keys.
 const repeat = "repeat" as const
 
 const grounds = new WeakMap<TileMap, Bitmap>()
-function groundFor(map: TileMap, frame: MapFrame, palette = 0) {
+function baseGround(map: TileMap, frame: MapFrame) {
   let ground = grounds.get(map)
-  if (!ground) grounds.set(map, (ground = paintGround(map, frame)))
-  return recolor(ground, palette)
+  if (!ground)
+    grounds.set(
+      map,
+      (ground = map.layout ? paintIsland(map, frame).ground : paintGround(map, frame)),
+    )
+  return ground
+}
+function groundFor(map: TileMap, frame: MapFrame, palette = 0) {
+  return recolor(baseGround(map, frame), palette)
+}
+
+/** Paint (and colour) an island before it is shown, e.g. behind the passage mist. */
+export function prewarmIsland(island: Pick<IslandLayer, "map" | "frame" | "palette" | "zones">) {
+  const ground = groundFor(island.map, island.frame, island.palette)
+  bitmapImage(ground)
+  for (const { zoneId, status } of island.zones ?? [])
+    if (status !== "unlocked")
+      zoneOverlay(island.frame, zoneId, baseGround(island.map, island.frame))
+}
+
+function Foam({ map, frame, tick }: { map: TileMap; frame: MapFrame; tick: SharedValue<number> }) {
+  const { foam } = paintIsland(map, frame)
+  // Two pre-baked frames breathe in and out along the whole shoreline.
+  const out = useDerivedValue(() => (Math.floor(tick.value / 6) % 2 === 1 ? 1 : 0))
+  const back = useDerivedValue(() => 1 - out.value)
+  return (
+    <>
+      {foam.map((layer, index) => (
+        <Image
+          key={index}
+          image={bitmapImage(layer.bitmap)}
+          x={layer.x}
+          y={layer.y}
+          width={layer.bitmap.width}
+          height={layer.bitmap.height}
+          sampling={sampling}
+          opacity={index ? out : back}
+        />
+      ))}
+    </>
+  )
 }
 
 const surfaceFinishes = new WeakMap<Bitmap, NonNullable<ReturnType<typeof paintSurfaceFinish>>>()
@@ -463,8 +505,24 @@ export interface CanvasVoyage {
 }
 
 type SceneProps =
-  | { islands: IslandLayer[]; map?: never; frame?: never; drawables?: never }
-  | { islands?: never; map: TileMap; frame: MapFrame; drawables: Drawable[] }
+  | {
+      islands: IslandLayer[]
+      map?: never
+      frame?: never
+      drawables?: never
+      zones?: never
+      palette?: never
+    }
+  | {
+      islands?: never
+      map: TileMap
+      frame: MapFrame
+      drawables: Drawable[]
+      /** Expansion zones on the organic island, with their unlock state. */
+      zones?: IslandLayer["zones"]
+      /** Index into islandPalettes for this island's seasonal colours. */
+      palette?: number
+    }
 
 export interface FixtureTrigger {
   id: FixtureKind
@@ -511,6 +569,11 @@ export type IsoWorldCanvasProps = SceneProps & {
   showConstruction?: boolean
   voyage?: CanvasVoyage
   onArrival?: () => void
+  /** Clears a newly unlocked zone's scrub and mist in a stepped wave. */
+  reveal?: ZoneReveal
+  onRevealEnd?: () => void
+  /** Glide (rather than cut) to a new focus, e.g. when docking after a passage. */
+  glide?: boolean
   onTap?: (result: { islandKey?: string; hit?: HitTarget; x: number; y: number }) => void
   onPinch?: (direction: 1 | -1) => void
 }
@@ -622,7 +685,11 @@ const IslandNodes = memo(function IslandNodes({
   constructionViewport,
   animateFoliage,
   matureTrees,
+  reveal,
+  revealProgress,
 }: {
+  reveal?: ZoneReveal
+  revealProgress: SharedValue<number>
   island: IslandLayer
   tick: SharedValue<number>
   selectedKey?: string
@@ -643,14 +710,35 @@ const IslandNodes = memo(function IslandNodes({
   const ground = groundFor(map, frame, island.palette)
   const finish = finishFor(map, frame, ground)
   const glints = useMemo(() => waterGlints(map, frame), [map, frame])
+  const liftOf = (col: number, row: number) => Math.max(0, tileAt(map, col, row)?.lift ?? 0)
   const guidePath = useMemo(
-    () => (guideTiles ?? []).map(({ col, row }) => diamondPath(frame, col, row, 0, 0.18)).join(""),
-    [guideTiles, frame],
+    () =>
+      (guideTiles ?? [])
+        .map(({ col, row }) => diamondPath(frame, col, row, liftOf(col, row), 0.18))
+        .join(""),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [guideTiles, frame, map],
   )
   const previewPath = previewTile
-    ? diamondPath(frame, previewTile.col, previewTile.row, 0, 0.06)
+    ? diamondPath(
+        frame,
+        previewTile.col,
+        previewTile.row,
+        liftOf(previewTile.col, previewTile.row),
+        0.06,
+      )
     : ""
   const selected = focused ? drawables.find((d) => d.key === selectedKey) : undefined
+  // A locked zone's thicket, and a revealing zone's grounded props, are drawn by ZoneUnderlay
+  // beneath that zone's mist.
+  const revealing = focused ? reveal?.zoneId : undefined
+  const sprites = useMemo(
+    () =>
+      map.layout && island.zones
+        ? drawables.filter((d) => !d.zoneOvergrowth && !(revealing && d.zoneProp === revealing))
+        : drawables,
+    [map.layout, island.zones, drawables, revealing],
+  )
   return (
     <Group transform={[{ translateX: offset.x }, { translateY: offset.y }]}>
       <Image
@@ -671,6 +759,19 @@ const IslandNodes = memo(function IslandNodes({
           sampling={sampling}
         />
       )}
+      {map.layout && <Foam map={map} frame={frame} tick={tick} />}
+      {map.layout && island.zones && (
+        <ZoneUnderlay
+          frame={frame}
+          ground={baseGround(map, frame)}
+          zones={island.zones}
+          drawables={drawables}
+          tick={tick}
+          reveal={focused ? reveal : undefined}
+          revealProgress={revealProgress}
+          palette={island.palette}
+        />
+      )}
       {glints.map(({ x, y, phase }) => (
         <Glint
           key={`${x}-${y}`}
@@ -683,7 +784,7 @@ const IslandNodes = memo(function IslandNodes({
       ))}
       {!!guidePath && <Guide path={guidePath} tick={tick} />}
       {!!previewPath && <Guide path={previewPath} tick={tick} strong />}
-      {drawables.map((drawable) =>
+      {sprites.map((drawable) =>
         constructionViewport &&
         drawable.buildDeadline !== undefined &&
         drawable.buildDeadline > performance.now() ? (
@@ -718,6 +819,18 @@ const IslandNodes = memo(function IslandNodes({
             />
           ) : null,
         )}
+      {map.layout && island.zones && (
+        <ZoneMarkers
+          frame={frame}
+          zones={island.zones}
+          drawables={drawables}
+          tick={tick}
+          zoom={signZoom}
+          signScale={signScale(ratio)}
+          reveal={focused ? reveal : undefined}
+          revealProgress={revealProgress}
+        />
+      )}
       {selected && !hideSelectionCaret && (
         <SelectionMarker drawable={selected} tick={tick} growing={!!constructionViewport} />
       )}
@@ -741,6 +854,8 @@ export function IsoWorldCanvas({
   frame,
   drawables,
   islands: suppliedIslands,
+  zones,
+  palette,
   zoom,
   focus,
   focusIslandKey,
@@ -762,13 +877,24 @@ export function IsoWorldCanvas({
   onPinch,
   voyage,
   onArrival,
+  reveal,
+  onRevealEnd,
+  glide = false,
 }: IsoWorldCanvasProps) {
   const islands = useMemo(
     () =>
       suppliedIslands ?? [
-        { key: "single", map: map!, frame: frame!, drawables: drawables!, offset: { x: 0, y: 0 } },
+        {
+          key: "single",
+          map: map!,
+          frame: frame!,
+          drawables: drawables!,
+          offset: { x: 0, y: 0 },
+          zones,
+          palette,
+        },
       ],
-    [suppliedIslands, map, frame, drawables],
+    [suppliedIslands, map, frame, drawables, zones, palette],
   )
   const ordered = useMemo(() => [...islands].sort((a, b) => a.offset.y - b.offset.y), [islands])
   // Share each mature texture per canvas, not a separate image for every copy in the forest.
@@ -784,11 +910,15 @@ export function IsoWorldCanvas({
     [matureOak, maturePine, matureCherry],
   )
   const focused = islands.find((island) => island.key === focusIslandKey) ?? islands[0]!
-  const bounds = useMemo(() => archipelagoBounds(islands, islands.length > 1 ? 88 : 0), [islands])
+  const organic = islands.some((island) => !!island.map.layout)
+  const bounds = useMemo(
+    () => archipelagoBounds(islands, islands.length > 1 ? 88 : organic ? 72 : 0),
+    [islands, organic],
+  )
   const ratio = PixelRatio.get()
   // Close enough while sailing that the boat reads (about 25 pt long), yet wide enough to
-  // see both shores of a channel.
-  const stops = zoomStops(ratio, islands.length > 1)
+  // see both shores of a channel. The organic island can zoom out to see all of itself.
+  const stops = zoomStops(ratio, islands.length > 1 || organic)
   const sailing = stops.find((stop) => stop >= 2 / 3 - 0.001) ?? stops[0]!
   const props = useMemo(() => (islands.length > 1 ? seaProps(islands) : []), [islands])
   const cameraX = useSharedValue(0)
@@ -809,11 +939,38 @@ export function IsoWorldCanvas({
   const maxX = bounds.x + bounds.width
   const maxY = bounds.y + bounds.height
 
+  const revealProgress = useSharedValue(1)
+  const framed = useRef(false)
+  useEffect(() => {
+    if (!reveal) return
+    if (reduceMotion) {
+      revealProgress.value = 1
+      onRevealEnd?.()
+      return
+    }
+    revealProgress.value = 0
+    revealProgress.value = withTiming(1, { duration: 2800, easing: Easing.linear }, (finished) => {
+      if (finished && onRevealEnd) runOnJS(onRevealEnd)()
+    })
+    return () => cancelAnimation(revealProgress)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal?.key])
+
   useEffect(() => {
     if (voyage) return
     preSheetCamera.current = null
-    cameraX.value = clampAxis(width / 2 - focusX * zoom, width, minX, maxX, zoom)
-    cameraY.value = clampAxis(height / 2 - focusY * zoom, height, minY, maxY, zoom)
+    const destX = clampAxis(width / 2 - focusX * zoom, width, minX, maxX, zoom)
+    const destY = clampAxis(height / 2 - focusY * zoom, height, minY, maxY, zoom)
+    // The first frame is placed directly; later focus changes may glide.
+    const firstFrame = !framed.current
+    framed.current = true
+    if (glide && !reduceMotion && !firstFrame) {
+      cameraX.value = withTiming(destX, { duration: 700, easing: Easing.inOut(Easing.cubic) })
+      cameraY.value = withTiming(destY, { duration: 700, easing: Easing.inOut(Easing.cubic) })
+    } else {
+      cameraX.value = destX
+      cameraY.value = destY
+    }
     lastZoom.current = zoom
     // Zoom is handled separately so manual zoom preserves the viewport's centre.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1004,10 +1161,26 @@ export function IsoWorldCanvas({
     })
   const handleTap = (x: number, y: number) => {
     const result = hitTestIslands(islands, { x, y }, 44 / zoom, zoom <= 1, signScale(ratio) / zoom)
+    if (!result.hit && result.islandKey === focused.key && focused.map.layout && focused.zones) {
+      // A tap anywhere in a locked or ready zone's mist opens its trail.
+      const zone = focused.zones.find(
+        ({ zoneId, status }) =>
+          status !== "unlocked" &&
+          overlayHit(
+            zoneOverlay(focused.frame, zoneId, baseGround(focused.map, focused.frame)),
+            result.x,
+            result.y,
+          ),
+      )
+      if (zone) {
+        onTap?.({ ...result, hit: { type: "zone", id: zone.zoneId } })
+        return
+      }
+    }
     if (vacantPicnicSeat && result.islandKey === focused.key && result.hit) {
       const cell = lawnCellAt(focused.frame, result)
       // On the vacated seat, a friend's visible sprite still wins over the blanket.
-      if (cell.col === vacantPicnicSeat.col && cell.row === vacantPicnicSeat.row) {
+      if (cell && cell.col === vacantPicnicSeat.col && cell.row === vacantPicnicSeat.row) {
         onTap?.({ ...result, hit: hitTest(focused.drawables, result.x, result.y) })
         return
       }
@@ -1032,60 +1205,79 @@ export function IsoWorldCanvas({
       if (e.scale > 1.2) runOnJS(onPinch)(1)
       else if (e.scale < 0.83) runOnJS(onPinch)(-1)
     })
+  const canvasHostRef = useRef<View>(null)
+  useEffect(() => {
+    if (Platform.OS !== "web") return undefined
+    const node = canvasHostRef.current as unknown as HTMLElement | null
+    if (!node?.addEventListener) return undefined
+    // Gesture.Tap resolves on pointerup before touch browsers fire trailing compatibility
+    // mouse/click events. Cancelling touchend on the canvas stops ghost clicks from hitting
+    // newly mounted sheets or popups.
+    const preventGhostClick = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault()
+    }
+    node.addEventListener("touchend", preventGhostClick, { passive: false })
+    return () => node.removeEventListener("touchend", preventGhostClick)
+  }, [])
+
   const sea = bitmapImage(seaTile(detailedSea))
   // Cover even very wide viewports at the minimum device-pixel zoom.
   const seaMargin = Math.max(width, height) * ratio + 128
   return (
     <GestureHandlerRootView style={styles.fill}>
-      <GestureDetector gesture={Gesture.Race(pinch, Gesture.Exclusive(pan, tap))}>
-        <Canvas style={styles.fill} accessibilityLabel={accessibilityLabel}>
-          <Group transform={transform} antiAlias={false}>
-            <Rect
-              x={minX - seaMargin}
-              y={minY - seaMargin}
-              width={bounds.width + seaMargin * 2}
-              height={bounds.height + seaMargin * 2}
-            >
-              <ImageShader
-                image={sea}
-                tx={repeat}
-                ty={repeat}
-                rect={{ x: 0, y: 0, width: SEA_TILE.width, height: SEA_TILE.height }}
-                sampling={sampling}
-              />
-            </Rect>
-            {props.map((prop) => (
-              <SeaPropNode key={prop.key} prop={prop} tick={tick} detailed={detailedSea} />
-            ))}
-            {ordered.map((island) => (
-              <IslandNodes
-                key={island.key}
-                island={island}
-                tick={tick}
-                focused={island.key === focused.key}
-                animateFoliage={!reduceMotion}
-                matureTrees={matureTrees}
-                selectedKey={selectedKey}
-                hideSelectionCaret={popupOpenOnSelected}
-                guideTiles={island.key === focused.key ? guideTiles : undefined}
-                previewTile={island.key === focused.key ? previewTile : undefined}
-                signs={signs}
-                signZoom={signZoom}
-                ratio={ratio}
-                constructionViewport={showConstruction ? viewport : undefined}
-              />
-            ))}
-            {voyage && (
-              <Boat
-                path={voyage.path}
-                progress={boatProgress}
-                avatar={voyage.avatar}
-                detailed={detailedSea}
-              />
-            )}
-          </Group>
-        </Canvas>
-      </GestureDetector>
+      <View ref={canvasHostRef} style={styles.fill}>
+        <GestureDetector gesture={Gesture.Race(pinch, Gesture.Exclusive(pan, tap))}>
+          <Canvas style={styles.fill} accessibilityLabel={accessibilityLabel}>
+            <Group transform={transform} antiAlias={false}>
+              <Rect
+                x={minX - seaMargin}
+                y={minY - seaMargin}
+                width={bounds.width + seaMargin * 2}
+                height={bounds.height + seaMargin * 2}
+              >
+                <ImageShader
+                  image={sea}
+                  tx={repeat}
+                  ty={repeat}
+                  rect={{ x: 0, y: 0, width: SEA_TILE.width, height: SEA_TILE.height }}
+                  sampling={sampling}
+                />
+              </Rect>
+              {props.map((prop) => (
+                <SeaPropNode key={prop.key} prop={prop} tick={tick} detailed={detailedSea} />
+              ))}
+              {ordered.map((island) => (
+                <IslandNodes
+                  key={island.key}
+                  island={island}
+                  tick={tick}
+                  focused={island.key === focused.key}
+                  animateFoliage={!reduceMotion}
+                  matureTrees={matureTrees}
+                  selectedKey={selectedKey}
+                  hideSelectionCaret={popupOpenOnSelected}
+                  guideTiles={island.key === focused.key ? guideTiles : undefined}
+                  previewTile={island.key === focused.key ? previewTile : undefined}
+                  signs={signs}
+                  signZoom={signZoom}
+                  ratio={ratio}
+                  constructionViewport={showConstruction ? viewport : undefined}
+                  reveal={reveal}
+                  revealProgress={revealProgress}
+                />
+              ))}
+              {voyage && (
+                <Boat
+                  path={voyage.path}
+                  progress={boatProgress}
+                  avatar={voyage.avatar}
+                  detailed={detailedSea}
+                />
+              )}
+            </Group>
+          </Canvas>
+        </GestureDetector>
+      </View>
       {enabled &&
         fixtureTriggers?.map((trigger) => {
           const drawable = focused.drawables.find((d) => d.key === fixtureKey(trigger.id))

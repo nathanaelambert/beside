@@ -15,9 +15,11 @@ import {
 } from "@nestjs/common";
 import {
   ApiBearerAuth,
+  ApiBadRequestResponse,
   ApiBody,
   ApiCreatedResponse,
   ApiConflictResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -256,6 +258,34 @@ export class DomainController {
       request.actor.id,
       homebaseId,
       input.plantStarterOakSchema.parse(body),
+    );
+  }
+  @Post("homebases/:homebaseId/garden/expansions/:zoneId")
+  @HttpCode(200)
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiParam({
+    name: "zoneId",
+    enum: [...input.expansionZoneIdSchema.options],
+    enumName: "ExpansionZoneId",
+  })
+  @ApiOkResponse({ schema: ref("HomebaseGarden") })
+  @ApiBadRequestResponse({ schema: ref("Error") })
+  @ApiForbiddenResponse({
+    description: "A registered account is required",
+    schema: ref("Error"),
+  })
+  @ApiNotFoundResponse({ schema: ref("Error") })
+  @ApiConflictResponse({ schema: ref("Error") })
+  @ApiOperation({ summary: "Clear an eligible island expansion" })
+  unlockExpansion(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") homebaseId: string,
+    @Param("zoneId") zoneId: string,
+  ) {
+    return this.garden.unlockExpansion(
+      request.actor.id,
+      homebaseId,
+      input.expansionZoneIdSchema.parse(zoneId),
     );
   }
   @Put("homebases/:homebaseId/garden/rewards/:rewardId")

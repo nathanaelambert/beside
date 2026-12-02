@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type {
+  ExpansionZoneId,
   HomebaseGarden,
   PlaceRewardInput,
   PlantStarterOakInput,
@@ -17,11 +18,20 @@ import {
   type MeadowPoint,
   type PlacementRejection,
 } from "@beside/domain/garden";
+import { MEADOW_LAYOUT_ID } from "@beside/domain/island-layout";
+import {
+  islandExpansionProgress,
+  unlockedIslandZones,
+} from "@beside/domain/island-expansions";
 import type { PoolClient } from "pg";
 import { DatabaseService } from "./db/database.service.ts";
 import { rewardBuildReadyAt } from "./reward-construction.ts";
 
 function rejectPlacement(rejection: PlacementRejection | null) {
+  if (rejection === "locked-zone")
+    throw new BadRequestException(
+      "Clear that island area before placing there.",
+    );
   if (rejection)
     throw new BadRequestException(
       rejection === "occupied"
@@ -52,15 +62,18 @@ export class GardenService {
         throw new ConflictException(
           "This home base already has its starter oak.",
         );
-      rejectPlacement(checkMeadowPlacement(position, garden.rewards));
+      rejectPlacement(
+        checkMeadowPlacement(
+          position,
+          garden.rewards,
+          unlockedIslandZones(garden.expansions),
+        ),
+      );
       await client.query(
         "INSERT INTO homebase_starter_oak (homebase_id, x, y) VALUES ($1, $2, $3)",
         [homebaseId, x, y],
       );
-      return {
-        ...garden,
-        oak: { x, y, itemId: starterOakItemId },
-      } satisfies HomebaseGarden;
+      return this.read(client, userId, homebaseId);
     });
   }
 
@@ -92,7 +105,13 @@ export class GardenService {
         ...(garden.oak ? [garden.oak] : []),
         ...garden.rewards.filter((row) => row.rewardId !== rewardId),
       ];
-      rejectPlacement(checkMeadowPlacement(position, others));
+      rejectPlacement(
+        checkMeadowPlacement(
+          position,
+          others,
+          unlockedIslandZones(garden.expansions),
+        ),
+      );
       await client.query(
         `INSERT INTO reward_placement (reward_id, x, y, placed_by, placed_at)
          VALUES ($1, $2, $3, $4, now())
@@ -109,20 +128,49 @@ export class GardenService {
     });
   }
 
+  unlockExpansion(userId: string, homebaseId: string, zoneId: ExpansionZoneId) {
+    return this.database.transaction(true, async (client) => {
+      const garden = await this.read(client, userId, homebaseId);
+      const expansion = garden.expansions.find((row) => row.zoneId === zoneId)!;
+      if (expansion.status === "unlocked") return garden;
+      if (expansion.status !== "eligible")
+        throw new ConflictException(
+          "Complete this island area's requirements before clearing it.",
+        );
+
+      await client.query(
+        `INSERT INTO homebase_expansion (homebase_id, zone_id, unlocked_by_user_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (homebase_id, zone_id) DO NOTHING`,
+        [homebaseId, zoneId, userId],
+      );
+      return this.read(client, userId, homebaseId);
+    });
+  }
+
   private async read(
     client: PoolClient,
     userId: string,
     homebaseId: string,
   ): Promise<HomebaseGarden> {
-    const { rows } = await client.query<{ x: number | null; y: number | null }>(
-      `SELECT oak.x, oak.y
+    const { rows } = await client.query<{
+      x: number | null;
+      y: number | null;
+      earnedRewards: number;
+    }>(
+      `SELECT oak.x, oak.y, (
+         SELECT count(DISTINCT r.id)::int FROM reward AS r
+         WHERE r.homebase_id = member.connection_id AND r.obtained_at IS NOT NULL
+       ) AS "earnedRewards"
        FROM homebase_member AS member
        LEFT JOIN homebase_starter_oak AS oak ON oak.homebase_id = member.connection_id
        WHERE member.connection_id = $1 AND member.user_id = $2`,
       [homebaseId, userId],
     );
     if (!rows.length) throw new NotFoundException("Home base not found.");
-    const { x, y } = rows[0]!;
+    const { x, y, earnedRewards } = rows[0]!;
+    const oak: HomebaseGarden["oak"] =
+      x === null || y === null ? null : { x, y, itemId: starterOakItemId };
     const placed = await client.query<{
       rewardId: string;
       itemId: string;
@@ -141,9 +189,31 @@ export class GardenService {
        ORDER BY p.placed_at, p.reward_id`,
       [homebaseId],
     );
+    const expansions = await client.query<{
+      zoneId: ExpansionZoneId;
+      unlockedAt: Date;
+      unlockedByUserId: string | null;
+    }>(
+      `SELECT zone_id AS "zoneId", unlocked_at AS "unlockedAt",
+         unlocked_by_user_id AS "unlockedByUserId"
+       FROM homebase_expansion WHERE homebase_id = $1`,
+      [homebaseId],
+    );
     return {
+      layoutId: MEADOW_LAYOUT_ID,
+      expansions: islandExpansionProgress(
+        expansions.rows.map((row) => ({
+          ...row,
+          unlockedAt: row.unlockedAt.toISOString(),
+        })),
+        {
+          starterOak: oak ? 1 : 0,
+          earnedRewards,
+          placedRewards: placed.rows.length,
+        },
+      ),
       serverTime: new Date().toISOString(),
-      oak: x === null || y === null ? null : { x, y, itemId: starterOakItemId },
+      oak,
       rewards: placed.rows.map((row): RewardPlacement => ({
         ...row,
         placedAt: row.placedAt.toISOString(),

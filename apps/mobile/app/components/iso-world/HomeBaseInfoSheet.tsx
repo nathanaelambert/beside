@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { Pressable, ScrollView, StyleSheet, View } from "react-native"
-import type { ApiHomebase } from "@beside/api-client"
+import type { ApiHomebase, IslandExpansion } from "@beside/api-client"
+import type { ExpansionZoneId } from "@beside/api-client/garden"
 import type { PixelArt } from "@beside/rewards"
 import Animated, {
   useAnimatedStyle,
@@ -17,7 +18,9 @@ import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 
+import { IslandMapCard } from "./IslandMapCard"
 import { IslandSwitcher } from "./IslandSwitcher"
+import { SheetScrim } from "./SheetScrim"
 
 // Miniature coastal lighthouse emblem for the header crest (10×14 at 2.2×).
 const lighthouseCrestArt: PixelArt = {
@@ -86,10 +89,15 @@ export function HomeBaseInfoSheet({
   placedCount,
   hasOak,
   travelDisabled,
+  expansions = [],
+  onSelectZone,
   onTravel,
   onRecenter,
   onClose,
 }: {
+  /** The island's expansion zones, shown on the "Your island" map. */
+  expansions?: readonly IslandExpansion[]
+  onSelectZone?: (zone: ExpansionZoneId) => void
   homebase: ApiHomebase
   members: readonly { id: string; name: string }[]
   avatars: readonly Avatar[]
@@ -123,114 +131,136 @@ export function HomeBaseInfoSheet({
 
   return (
     <View style={styles.overlay} pointerEvents="box-none" testID="homebase-info-sheet">
-      <Pressable accessible={false} style={styles.scrim} onPress={onClose} />
+      <SheetScrim onClose={onClose} />
       <Animated.View
         style={[styles.sheet, { paddingBottom: Math.max(12, insets.bottom + 2) }, revealStyle]}
       >
         <View style={styles.topHighlight} pointerEvents="none" />
         <View style={styles.grabber} />
-        <View style={styles.header}>
-          <View style={styles.crest}>
-            <View style={styles.crestShadow} />
-            <PixelArtSprite art={lighthouseCrestArt} scale={2.2} />
-          </View>
-          <View style={styles.headerText}>
-            <Text text="HOME BASE" style={worldEyebrow} />
-            <Text
-              testID="homebase-name"
-              text={homebase.name}
-              weight="semiBold"
-              accessibilityRole="header"
-              style={styles.title}
-            />
-          </View>
-          <Pressable
-            testID="homebase-info-close"
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Close home base details"
-            onPress={onClose}
-            style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
-          >
-            <PixelArtSprite art={closeGlyphArt} scale={2} />
-          </Pressable>
-        </View>
-
-        <View style={styles.summaryCard}>
-          <View style={styles.metaRow}>
-            <Text testID="homebase-member-count" text={stats} style={styles.stats} />
-            {hasOak && (
-              <View style={styles.oakBadge}>
-                <PixelArtSprite art={oakSprigArt} scale={2} />
-                <Text
-                  testID="homebase-starter-oak"
-                  text="Oak planted"
-                  weight="medium"
-                  style={styles.oakText}
-                />
-              </View>
-            )}
-          </View>
-          {!!avatars.length && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={[styles.roster, avatars.length <= 4 && styles.rosterCentered]}
+        <ScrollView
+          style={styles.body}
+          contentContainerStyle={styles.bodyContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.header}>
+            <View style={styles.crest}>
+              <View style={styles.crestShadow} />
+              <PixelArtSprite art={lighthouseCrestArt} scale={2.2} />
+            </View>
+            <View style={styles.headerText}>
+              <Text text="HOME BASE" style={worldEyebrow} />
+              <Text
+                testID="homebase-name"
+                text={homebase.name}
+                weight="semiBold"
+                accessibilityRole="header"
+                style={styles.title}
+              />
+            </View>
+            <Pressable
+              testID="homebase-info-close"
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Close home base details"
+              onPress={onClose}
+              style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
             >
-              {avatars.map((avatar) => (
-                <View key={avatar.key} style={styles.memberChip}>
-                  <View style={styles.avatarStage}>
-                    <View style={styles.avatarGroundShadow} />
-                    <RewardSprite
-                      item={{
-                        id: avatar.key,
-                        name: avatar.name,
-                        category: "Friends",
-                        artifact: avatar.frames.idle,
-                      }}
-                      scale={avatarThumbnailScale(avatar, 2.3)}
-                    />
-                  </View>
+              <PixelArtSprite art={closeGlyphArt} scale={2} />
+            </Pressable>
+          </View>
+
+          <View style={styles.summaryCard}>
+            <View style={styles.metaRow}>
+              <Text testID="homebase-member-count" text={stats} style={styles.stats} />
+              {hasOak && (
+                <View style={styles.oakBadge}>
+                  <PixelArtSprite art={oakSprigArt} scale={2} />
                   <Text
-                    text={avatar.name.split(" ")[0] ?? avatar.name}
+                    testID="homebase-starter-oak"
+                    text="Oak planted"
                     weight="medium"
-                    style={styles.memberName}
-                    numberOfLines={1}
+                    style={styles.oakText}
                   />
                 </View>
-              ))}
-            </ScrollView>
-          )}
-        </View>
-
-        {bases.length > 1 && (
-          <View style={styles.section}>
-            <Text text="SAIL TO ANOTHER ISLAND" style={worldEyebrow} />
-            <IslandSwitcher
-              bases={bases}
-              focusedId={homebase.id}
-              disabled={travelDisabled}
-              onTravel={(id) => {
-                onClose()
-                onTravel(id)
-              }}
-            />
+              )}
+            </View>
+            {!!avatars.length && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={[
+                  styles.roster,
+                  avatars.length <= 4 && styles.rosterCentered,
+                ]}
+              >
+                {avatars.map((avatar) => (
+                  <View key={avatar.key} style={styles.memberChip}>
+                    <View style={styles.avatarStage}>
+                      <View style={styles.avatarGroundShadow} />
+                      <RewardSprite
+                        item={{
+                          id: avatar.key,
+                          name: avatar.name,
+                          category: "Friends",
+                          artifact: avatar.frames.idle,
+                        }}
+                        scale={avatarThumbnailScale(avatar, 2.3)}
+                      />
+                    </View>
+                    <Text
+                      text={avatar.name.split(" ")[0] ?? avatar.name}
+                      weight="medium"
+                      style={styles.memberName}
+                      numberOfLines={1}
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+            )}
           </View>
-        )}
 
-        <Pressable
-          testID="homebase-recenter"
-          accessibilityRole="button"
-          accessibilityLabel="Recenter on your friends"
-          onPress={() => {
-            onRecenter()
-            onClose()
-          }}
-          style={({ pressed }) => [styles.recenterButton, pressed && styles.recenterPressed]}
-        >
-          <PixelArtSprite art={compassArt} scale={2} />
-          <Text text="Recenter on your friends" weight="medium" style={styles.recenterText} />
-        </Pressable>
+          {expansions.length > 0 && onSelectZone && (
+            <View style={styles.section}>
+              <Text text="YOUR ISLAND" style={worldEyebrow} />
+              <IslandMapCard
+                expansions={expansions}
+                onSelectZone={(zone) => {
+                  onClose()
+                  onSelectZone(zone)
+                }}
+              />
+            </View>
+          )}
+
+          {bases.length > 1 && (
+            <View style={styles.section}>
+              <Text text="SAIL TO ANOTHER ISLAND" style={worldEyebrow} />
+              <IslandSwitcher
+                bases={bases}
+                focusedId={homebase.id}
+                disabled={travelDisabled}
+                onTravel={(id) => {
+                  onClose()
+                  onTravel(id)
+                }}
+              />
+            </View>
+          )}
+
+          <Pressable
+            testID="homebase-recenter"
+            accessibilityRole="button"
+            accessibilityLabel="Recenter on your friends"
+            onPress={() => {
+              onRecenter()
+              onClose()
+            }}
+            style={({ pressed }) => [styles.recenterButton, pressed && styles.recenterPressed]}
+          >
+            <PixelArtSprite art={compassArt} scale={2} />
+            <Text text="Recenter on your friends" weight="medium" style={styles.recenterText} />
+          </Pressable>
+        </ScrollView>
       </Animated.View>
     </View>
   )
@@ -253,6 +283,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 48,
   },
+  body: { flexShrink: 1 },
+  bodyContent: { gap: 14 },
   close: {
     alignItems: "center",
     borderRadius: 18,
@@ -326,10 +358,6 @@ const styles = StyleSheet.create({
   recenterText: { color: world.text, fontSize: 14, lineHeight: 20 },
   roster: { gap: 10, paddingTop: 2 },
   rosterCentered: { flexGrow: 1, justifyContent: "space-around" },
-  scrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: world.scrim,
-  },
   section: { gap: 4 },
   sheet: {
     alignSelf: "center",
@@ -341,6 +369,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     boxShadow: "0 -6px 20px rgba(23, 38, 28, 0.24)",
     gap: 14,
+    maxHeight: "92%",
     maxWidth: 520,
     overflow: "hidden",
     paddingHorizontal: 18,

@@ -1,4 +1,16 @@
-import { Ground, groundAt, WORLD_HEIGHT, WORLD_WIDTH } from "@beside/api-client/garden"
+import {
+  Ground,
+  groundAt,
+  ISLAND_MAX_COL,
+  ISLAND_MAX_ROW,
+  ISLAND_MIN_COL,
+  ISLAND_MIN_ROW,
+  islandCellKind,
+  islandHeightAt,
+  MEADOW_LAYOUT_ID,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from "@beside/api-client/garden"
 
 import { hash } from "./bitmap"
 import { CELL, LEVEL } from "./projection"
@@ -19,7 +31,12 @@ export interface Tile {
 export interface TileMap {
   cols: number
   rows: number
+  /** Signed origin of the tile grid; tiles[0] is (minCol, minRow). Defaults to (0, 0). */
+  minCol?: number
+  minRow?: number
   tiles: Tile[]
+  /** The shared organic island layout, painted by the raycast coast renderer. */
+  layout?: typeof MEADOW_LAYOUT_ID
   coast?: CoastMaterial
   coastFinish?: "picnic-headland"
   /** Opt-in surface art; tile shape, elevations and placement are unchanged. */
@@ -28,9 +45,18 @@ export interface TileMap {
   surfaceFinish?: "fine-grain"
 }
 
+/** Inclusive-exclusive tile extents of a map, honouring signed origins. */
+export function mapBounds(map: Pick<TileMap, "cols" | "rows" | "minCol" | "minRow">) {
+  const minCol = map.minCol ?? 0
+  const minRow = map.minRow ?? 0
+  return { minCol, minRow, endCol: minCol + map.cols, endRow: minRow + map.rows }
+}
+
 export function tileAt(map: TileMap, col: number, row: number): Tile | undefined {
-  if (col < 0 || row < 0 || col >= map.cols || row >= map.rows) return undefined
-  const tile = map.tiles[row * map.cols + col]
+  const c = col - (map.minCol ?? 0)
+  const r = row - (map.minRow ?? 0)
+  if (c < 0 || r < 0 || c >= map.cols || r >= map.rows) return undefined
+  const tile = map.tiles[r * map.cols + c]
   return tile?.kind === "void" ? undefined : tile
 }
 
@@ -76,6 +102,39 @@ export function meadowTileMap(): TileMap {
     }
   meadow = { cols, rows, tiles }
   return meadow
+}
+
+let island: TileMap | undefined
+
+/**
+ * The whole organic home island (meadow-v1), from (-10, -7) to (25, 18). Cells come straight from
+ * the shared layout, so the core meadow keeps its exact census, and every expansion cell is
+ * classified by the same rules the API uses. Woodland now sits at ground level (its canopy is
+ * drawn as trees), the pond stays sunk, and Mossback's terraces rise in eight-pixel steps.
+ */
+export function islandTileMap(): TileMap {
+  if (island) return island
+  const cols = ISLAND_MAX_COL - ISLAND_MIN_COL + 1
+  const rows = ISLAND_MAX_ROW - ISLAND_MIN_ROW + 1
+  const tiles: Tile[] = []
+  for (let row = ISLAND_MIN_ROW; row <= ISLAND_MAX_ROW; row++)
+    for (let col = ISLAND_MIN_COL; col <= ISLAND_MAX_COL; col++) {
+      const kind = islandCellKind(col, row)
+      const tile = makeTile(col, row, kind)
+      if (kind === "forest") tile.lift = 0
+      else if (kind !== "void" && kind !== "water")
+        tile.lift = Math.max(0, islandHeightAt(col + 0.5, row + 0.5))
+      tiles.push(tile)
+    }
+  island = {
+    cols,
+    rows,
+    minCol: ISLAND_MIN_COL,
+    minRow: ISLAND_MIN_ROW,
+    tiles,
+    layout: MEADOW_LAYOUT_ID,
+  }
+  return island
 }
 
 /** Build a small hand-authored map from rows of characters (used by the activity vignette). */

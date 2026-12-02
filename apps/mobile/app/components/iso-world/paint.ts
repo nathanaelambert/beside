@@ -78,7 +78,14 @@ function exposedPathEdge(map: TileMap, tile: Tile, u: number, v: number) {
   )
 }
 
-function topColor(map: TileMap, tile: Tile, fu: number, fv: number, x: number, y: number) {
+export function tileTopColor(
+  map: TileMap,
+  tile: Tile,
+  fu: number,
+  fv: number,
+  x: number,
+  y: number,
+) {
   const kind: TileKind = tile.kind
   const detailed = map.art === "detailed"
   const homeFinish = map.surfaceFinish === "fine-grain"
@@ -223,7 +230,7 @@ export function visitTileTop(
 /** Paint a tile's top face. `ox`/`oy` shift the output (for standalone block bitmaps). */
 function paintTop(bitmap: Bitmap, frame: MapFrame, map: TileMap, tile: Tile, ox = 0, oy = 0) {
   visitTileTop(frame, tile, (x, y, u, v) =>
-    put(bitmap, x - ox, y - oy, topColor(map, tile, u, v, x, y + tile.lift)),
+    put(bitmap, x - ox, y - oy, tileTopColor(map, tile, u, v, x, y + tile.lift)),
   )
 }
 

@@ -549,9 +549,39 @@ const GLYPHS: Record<string, string[]> = {
   "'": ["#", "#", ".", ".", ".", ".", "."],
   "&": [".##..", "#..#.", "#.#..", ".#...", "#.#.#", "#..#.", ".##.#"],
   "?": [".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."],
+  "·": ["...", "...", "...", ".#.", "...", "...", "..."],
+  "!": ["#", "#", "#", "#", "#", ".", "#"],
 }
 
-function glyphFor(char: string) {
+/** Burn `text` into a bitmap in the sign font: a highlight row under each dark stroke. */
+export function drawSignText(
+  bitmap: Bitmap,
+  text: string,
+  x: number,
+  y: number,
+  ink: string,
+  highlight?: string,
+) {
+  let cursor = x
+  for (const char of text) {
+    const glyph = glyphFor(char)
+    if (highlight)
+      glyph.forEach((row, gy) =>
+        [...row].forEach((cell, gx) => {
+          if (cell === "#") put(bitmap, cursor + gx, y + gy + 1, highlight)
+        }),
+      )
+    glyph.forEach((row, gy) =>
+      [...row].forEach((cell, gx) => {
+        if (cell === "#") put(bitmap, cursor + gx, y + gy, ink)
+      }),
+    )
+    cursor += glyph[0]!.length + 1
+  }
+  return cursor - x - 1
+}
+
+export function glyphFor(char: string) {
   const plain = char.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase()
   if (plain === "’" || plain === "‘") return GLYPHS["'"]!
   return GLYPHS[plain] ?? GLYPHS["?"]!

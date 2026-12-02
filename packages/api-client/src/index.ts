@@ -14,6 +14,7 @@ import type {
   CreateLogInput,
   CreateMilestoneInput,
   CreateSubjectInput,
+  ExpansionZoneId,
   HomebaseGarden,
   InviteStatus,
   JoinAsGuestInput,
@@ -169,6 +170,15 @@ export class BesideClient {
       `/homebases/${encodeURIComponent(homebaseId)}/garden/starter-oak`,
       "POST",
       position,
+    );
+  }
+  unlockHomebaseExpansion(
+    homebaseId: string,
+    zoneId: ExpansionZoneId,
+  ): Promise<HomebaseGarden> {
+    return this.request<HomebaseGarden>(
+      `/homebases/${encodeURIComponent(homebaseId)}/garden/expansions/${encodeURIComponent(zoneId)}`,
+      "POST",
     );
   }
   /** Place or move an earned reward in the home base's meadow. */

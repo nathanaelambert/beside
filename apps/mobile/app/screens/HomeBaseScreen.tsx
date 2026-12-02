@@ -9,13 +9,18 @@ import {
   View,
 } from "react-native"
 import { ApiError, rewardLevel, type ApiState, type HomebaseGarden } from "@beside/api-client"
-import type { MeadowPoint } from "@beside/api-client/garden"
+import {
+  islandTrailheads as ZONE_TRAILHEADS,
+  type ExpansionZoneId,
+  type MeadowPoint,
+} from "@beside/api-client/garden"
 import { useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { AccountUpgradeSheet } from "@/components/AccountUpgradeSheet"
 import { InviteQrSheet } from "@/components/InviteQrSheet"
 import {
+  defaultZoom,
   focusedIslandLayers,
   snapZoom,
   stepZoom,
@@ -35,10 +40,12 @@ import { IslandDetailCard } from "@/components/iso-world/IslandDetailCard"
 import type { FixtureKind } from "@/components/iso-world/islandFixturesArt"
 import {
   IsoWorldCanvas,
+  prewarmIsland,
   type FixturePopup,
   type FixtureTrigger,
 } from "@/components/iso-world/IsoWorldCanvas"
 import { lawnAccess, lawnWalk, meadowCell } from "@/components/iso-world/lawnWalk"
+import { HARBOR_FOCUS } from "@/components/iso-world/passage"
 import { plantArtStage, plantStageLabel } from "@/components/iso-world/plantGrowth"
 import { meadowToIso, type ScreenPoint } from "@/components/iso-world/projection"
 import {
@@ -52,14 +59,18 @@ import {
   itemDrawables,
   opaqueAt,
   sortDrawables,
+  ZONE_FOCUS,
   type HitTarget,
   type HomeGardenItem,
 } from "@/components/iso-world/scene"
-import { useArchipelagoTravel } from "@/components/iso-world/useArchipelagoTravel"
+import { SeaPassage } from "@/components/iso-world/SeaPassage"
+import { useArchipelagoTravel, type Passage } from "@/components/iso-world/useArchipelagoTravel"
 import { useHomeArchipelago } from "@/components/iso-world/useHomeArchipelago"
 import { useLawnWalk } from "@/components/iso-world/useLawnWalk"
 import { useRewardCountdown } from "@/components/iso-world/useRewardCountdown"
 import { hasGrowthArt, type TreeArtStage } from "@/components/iso-world/worldDetailArt"
+import type { ZoneReveal } from "@/components/iso-world/ZoneLayer"
+import { ZoneUnlockSheet } from "@/components/iso-world/ZoneUnlockSheet"
 import { avatarThumbnailScale } from "@/components/pixel-world/detailedAvatars"
 import { PlaceRewardPanel } from "@/components/pixel-world/PlaceRewardPanel"
 import { PlantOakPanel } from "@/components/pixel-world/PlantOakPanel"
@@ -83,9 +94,11 @@ const picnicFeet = ({ x, y }: MeadowPoint): MeadowPoint => ({ x, y: homeAvatarY(
 function placementMessage(rejection: string | null) {
   return rejection === "occupied"
     ? "That spot is occupied."
-    : rejection
-      ? "Choose a clear patch of lawn."
-      : ""
+    : rejection === "locked-zone"
+      ? "Clear the trail before planting there."
+      : rejection
+        ? "Choose a clear patch of lawn."
+        : ""
 }
 
 function RewardBuildStatus({ deadline, visible }: { deadline?: number; visible: boolean }) {
@@ -113,16 +126,76 @@ function HomeArchipelagoScreen({
   userId,
 }: AppStackScreenProps<"HomeBase"> & { userId?: string }) {
   const [attempt, setAttempt] = useState(0)
+  const [docking, setDocking] = useState(false)
+  const [passageError, setPassageError] = useState("")
   const archipelago = useHomeArchipelago(userId, route.params?.connectionId, attempt)
+  const { focusIsland, prepareIsland, focused } = archipelago
+  const myAvatar = focused?.avatars.find((avatar) => avatar.key === userId)
+  const onSwap = useCallback((id: string) => focusIsland(id), [focusIsland])
+  const onArrive = useCallback(
+    (id: string) => {
+      navigation.setParams({ connectionId: id })
+      setDocking(true)
+    },
+    [navigation],
+  )
+  useEffect(() => {
+    if (!docking) return
+    const id = setTimeout(() => setDocking(false), 900)
+    return () => clearTimeout(id)
+  }, [docking])
+  const travel = useArchipelagoTravel({
+    focusedId: focused?.homebase.id,
+    avatar: myAvatar,
+    prepare: prepareIsland,
+    onSwap,
+    onArrive,
+    onError: (id) => {
+      const name = archipelago.data?.bases.find((base) => base.id === id)?.name
+      setPassageError(`We couldn’t reach ${name ?? "that island"}. Try again.`)
+    },
+  })
+  const { passage } = travel
+  // Paint the destination (its colours and zone overlays) while the boat rows out.
+  const destination = passage?.phase === "departing" ? passage.toId : undefined
+  useEffect(() => {
+    if (!destination) return
+    const layer = archipelago.islands.find((island) => island.homebase.id === destination)?.layer
+    if (!layer) return
+    const id = setTimeout(() => prewarmIsland(layer), 120)
+    return () => clearTimeout(id)
+  }, [destination, archipelago.islands])
+  const ratio = PixelRatio.get()
+  const [width, setWidth] = useState(0)
   return (
-    <HomeIslandScreen
-      key={archipelago.focused?.homebase.id ?? route.params?.connectionId ?? "loading"}
-      navigation={navigation}
-      route={route}
-      userId={userId}
-      archipelago={archipelago}
-      retry={() => setAttempt((value) => value + 1)}
-    />
+    <View style={styles.fill} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <HomeIslandScreen
+        key={focused?.homebase.id ?? route.params?.connectionId ?? "loading"}
+        navigation={navigation}
+        route={route}
+        userId={userId}
+        archipelago={archipelago}
+        passage={passage}
+        glide={!!passage || docking}
+        passageError={passageError}
+        clearPassageError={() => setPassageError("")}
+        sailTo={(id) => {
+          setPassageError("")
+          return travel.travel(id)
+        }}
+        retry={() => setAttempt((value) => value + 1)}
+      />
+      {passage && passage.phase !== "loading" && (
+        <SeaPassage
+          passage={passage}
+          zoom={defaultZoom(width, ratio)}
+          reducedMotion={travel.reducedMotion}
+          onSwap={travel.swap}
+          onArrive={travel.arrive}
+          onSkip={travel.skip}
+        />
+      )}
+    </View>
   )
 }
 
@@ -131,10 +204,20 @@ function HomeIslandScreen({
   route,
   userId,
   archipelago,
+  passage,
+  glide,
+  passageError,
+  clearPassageError,
+  sailTo: startPassage,
   retry,
 }: AppStackScreenProps<"HomeBase"> & {
   userId?: string
   archipelago: ReturnType<typeof useHomeArchipelago>
+  passage?: Passage
+  glide: boolean
+  passageError: string
+  clearPassageError: () => void
+  sailTo: (id: string) => boolean
   retry: () => void
 }) {
   const insets = useSafeAreaInsets()
@@ -142,6 +225,10 @@ function HomeIslandScreen({
   const [showInvite, setShowInvite] = useState(false)
   const [accountAction, setAccountAction] = useState<{ run?: () => void } | null>(null)
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>()
+  const [zoneSheet, setZoneSheet] = useState<ExpansionZoneId>()
+  const [unlocking, setUnlocking] = useState(false)
+  const [zoneError, setZoneError] = useState("")
+  const [reveal, setReveal] = useState<ZoneReveal>()
   const [openFixture, setOpenFixture] = useState<PopupFixture>()
   const [walkTap, setWalkTap] = useState<ScreenPoint>()
   const dismissWalk = useCallback(() => setWalkTap(undefined), [])
@@ -150,6 +237,7 @@ function HomeIslandScreen({
     dismissWalk()
     setOpenFixture(undefined)
     setActiveSheet(undefined)
+    setZoneSheet(undefined)
     setAccountAction({ run })
   }
 
@@ -215,6 +303,22 @@ function HomeIslandScreen({
 
   const members = focused?.members ?? []
   const avatars = focused?.avatars
+  const expansions = useMemo(() => focused?.garden?.expansions ?? [], [focused?.garden])
+  const unlockedZones = useMemo(
+    () => expansions.filter(({ status }) => status === "unlocked").map(({ zoneId }) => zoneId),
+    [expansions],
+  )
+  // Locked trailheads keep their barrier cell, so nobody walks into the rope.
+  const barrierCells = useMemo(
+    () =>
+      expansions
+        .filter(({ status }) => status !== "unlocked")
+        .map(({ zoneId }) => {
+          const trailhead = ZONE_TRAILHEADS[zoneId]
+          return { col: Math.floor(trailhead.u), row: Math.floor(trailhead.v) }
+        }),
+    [expansions],
+  )
   const worldItems = useMemo(() => focused?.items ?? [], [focused?.items])
   const scene = focused?.scene
   const myMembership = shared?.state.memberships.find(
@@ -223,13 +327,18 @@ function HomeIslandScreen({
   const myAvatar = myMembership && avatars?.find((avatar) => avatar.key === myMembership.userId)
   const lawn = useMemo(() => {
     if (!scene || !myAvatar || !avatars) return undefined
-    return lawnAccess(scene.map, [...worldItems.map(meadowCell), ...fixtureBlockedCells], {
-      seat: picnicFeet(myAvatar),
-      members: avatars
-        .filter((avatar) => avatar.key !== myAvatar.key)
-        .map((avatar) => meadowCell(picnicFeet(avatar))),
-    })
-  }, [avatars, myAvatar, scene, worldItems])
+    return lawnAccess(
+      scene.map,
+      [...worldItems.map(meadowCell), ...fixtureBlockedCells, ...barrierCells],
+      {
+        seat: picnicFeet(myAvatar),
+        members: avatars
+          .filter((avatar) => avatar.key !== myAvatar.key)
+          .map((avatar) => meadowCell(picnicFeet(avatar))),
+      },
+      unlockedZones,
+    )
+  }, [avatars, myAvatar, scene, worldItems, barrierCells, unlockedZones])
   const walkActive = screenFocused && appActive && !refreshing
   const { feet, walking, walk, stop } = useLawnWalk(lawn, walkActive)
   useLayoutEffect(dismissWalk, [dismissWalk, lawn])
@@ -244,17 +353,11 @@ function HomeIslandScreen({
     return () => subscription.remove()
   }, [dismissWalk, stop])
 
-  const multipleIslands = islands.length > 1
-  const stops = useMemo(() => zoomStops(PixelRatio.get(), multipleIslands), [multipleIslands])
-  const defaultZoom = size.width >= 700 ? 3 : 2
-  const autoZoom = multipleIslands ? snapZoom(defaultZoom, stops) : defaultZoom
-  const currentZoom = multipleIslands ? snapZoom(zoom ?? autoZoom, stops) : (zoom ?? autoZoom)
-  const changeZoom = (direction: 1 | -1) =>
-    setZoom(
-      multipleIslands
-        ? stepZoom(currentZoom, direction, stops)
-        : Math.max(1, Math.min(4, currentZoom + direction)),
-    )
+  // One organic island per canvas, with stops that zoom out far enough to see all of it.
+  const stops = useMemo(() => zoomStops(PixelRatio.get(), true), [])
+  const autoZoom = defaultZoom(size.width, PixelRatio.get())
+  const currentZoom = passage ? autoZoom : snapZoom(zoom ?? autoZoom, stops)
+  const changeZoom = (direction: 1 | -1) => setZoom(stepZoom(currentZoom, direction, stops))
 
   const baseLayers = useMemo(
     () =>
@@ -270,20 +373,8 @@ function HomeIslandScreen({
     [islands, homebase?.id, feet, myAvatar],
   )
 
-  const onArrive = useCallback(
-    (id: string) => {
-      focusIsland(id)
-      navigation.setParams({ connectionId: id })
-    },
-    [focusIsland, navigation],
-  )
-  const { voyage, travel, arrive } = useArchipelagoTravel({
-    layers: baseLayers,
-    focusedId: homebase?.id,
-    avatar: myAvatar,
-    arrivalZoom: autoZoom,
-    onArrive,
-  })
+  void focusIsland
+  const voyage = passage
 
   function sailTo(id: string) {
     if (walking || plantingLock.current || voyage || busy || id === homebase?.id) return
@@ -291,10 +382,11 @@ function HomeIslandScreen({
     setWalkTap(undefined)
     setOpenFixture(undefined)
     setActiveSheet(undefined)
+    setZoneSheet(undefined)
     setPlanting(undefined)
     setGardenError("")
     setFocus(undefined)
-    travel(id)
+    startPassage(id)
   }
 
   const selected = avatars?.find((avatar) => avatar.key === selectedKey)
@@ -342,7 +434,10 @@ function HomeIslandScreen({
     ],
     [oak, placements, movingId, feet],
   )
-  const guideTiles = useMemo(() => (editing ? plantableTiles(occupied) : []), [editing, occupied])
+  const guideTiles = useMemo(
+    () => (editing ? plantableTiles(occupied, unlockedZones) : []),
+    [editing, occupied, unlockedZones],
+  )
   const guide = guideTiles.map(({ col, row }) => ({ x: col * 16 + 8, y: row * 16 + 8 }))
   const previewItemId = target?.kind === "reward" ? target.itemId : oakAt({ x: 0, y: 0 }).itemId
   const movingItem = movingId
@@ -391,7 +486,10 @@ function HomeIslandScreen({
             facades,
           )
         : []
-    return focusedIslandLayers(editedLayers, homebase?.id, userId, !!voyage, preview)
+    // Only the focused island is drawn; during a passage its rower is out on the boat.
+    return focusedIslandLayers(editedLayers, homebase?.id, userId, !!voyage, preview).filter(
+      (layer) => layer.key === homebase?.id,
+    )
   }, [
     baseLayers,
     homebase?.id,
@@ -414,7 +512,9 @@ function HomeIslandScreen({
     !planting &&
     !showInvite &&
     !accountAction &&
-    !activeSheet
+    !activeSheet &&
+    !zoneSheet &&
+    !reveal
   const canWalk = canInteractWorld && walkActive
 
   function findWalk(tap: ScreenPoint) {
@@ -474,7 +574,10 @@ function HomeIslandScreen({
       homebaseId,
       target: { kind: "reward", rewardId, itemId },
       position: nextSuggestion(
-        plantableTiles(others).map(({ col, row }) => ({ x: col * 16 + 8, y: row * 16 + 8 })),
+        plantableTiles(others, unlockedZones).map(({ col, row }) => ({
+          x: col * 16 + 8,
+          y: row * 16 + 8,
+        })),
         friends,
       ),
     })
@@ -513,6 +616,59 @@ function HomeIslandScreen({
       linkedReward.current(homebase.id, shared.state, focused.garden)
   }, [busy, voyage, walking, homebase, shared, focused?.garden])
 
+  function openZone(zoneId: ExpansionZoneId) {
+    if (walking || plantingLock.current || voyage || editing || !homebase) return
+    const expansion = expansions.find((item) => item.zoneId === zoneId)
+    setWalkTap(undefined)
+    setSelectedKey(undefined)
+    setOpenFixture(undefined)
+    setActiveSheet(undefined)
+    setZoneError("")
+    if (!expansion || expansion.status === "unlocked") {
+      // A discovered zone: just take a look.
+      const { u, v } = ZONE_FOCUS[zoneId]
+      setFocus({ x: u * 16, y: v * 16 })
+      setCameraReset((value) => value + 1)
+      return
+    }
+    setZoneSheet(zoneId)
+  }
+
+  async function clearTrail() {
+    const zoneId = zoneSheet
+    if (!zoneId || !homebase || unlocking || !viewSession.current) return
+    const session = viewSession.current
+    const homebaseId = homebase.id
+    const update = beginGardenUpdate(homebaseId)
+    setUnlocking(true)
+    setZoneError("")
+    try {
+      const garden = await besideApi.unlockHomebaseExpansion(homebaseId, zoneId)
+      if (!update(garden) || viewSession.current !== session) return
+      setZoneSheet(undefined)
+      setReveal({ zoneId, key: `${zoneId}-${Date.now()}` })
+      const { u, v } = ZONE_FOCUS[zoneId]
+      setFocus({ x: u * 16, y: v * 16 })
+      setCameraReset((value) => value + 1)
+    } catch (e) {
+      if (viewSession.current !== session) return
+      setZoneError(
+        e instanceof ApiError && (e.status === 400 || e.status === 409)
+          ? e.message
+          : "We couldn’t clear the trail. Try again.",
+      )
+      update(undefined)
+      try {
+        const garden = await besideApi.homebaseGarden(homebaseId)
+        if (viewSession.current === session) beginGardenUpdate(homebaseId)(garden)
+      } catch {
+        // Keep the current zones if the refresh fails too.
+      }
+    } finally {
+      setUnlocking(false)
+    }
+  }
+
   function activateFixture(kind: FixtureKind) {
     if (walking || plantingLock.current || voyage || editing || !homebase) return
     setWalkTap(undefined)
@@ -542,26 +698,30 @@ function HomeIslandScreen({
     x: number
     y: number
   }) {
-    if (walking || plantingLock.current || voyage) return
-    if (multipleIslands && islandKey && islandKey !== homebase?.id) {
-      sailTo(islandKey)
-      return
-    }
+    if (walking || plantingLock.current || voyage || reveal) return
     if (!editing || !homebase || !target) {
       if (hit?.type === "fixture") {
         activateFixture(hit.id)
         return
       }
+      if (hit?.type === "zone") {
+        openZone(hit.id)
+        return
+      }
       setOpenFixture(undefined)
       const tap = { x, y }
-      const onMeadow = !hit && (!multipleIslands || islandKey === homebase?.id)
+      const onMeadow = !hit && (!islandKey || islandKey === homebase?.id || islandKey === "single")
       setWalkTap(onMeadow && findWalk(tap) ? tap : undefined)
       setSelectedKey(
         hit?.type === "avatar" && selectedOwnAvatar && hit.id === selectedKey ? undefined : hit?.id,
       )
       return
     }
-    const { point, rejection } = plantingTap(scene!.frame, x, y, occupied)
+    if (hit?.type === "zone") {
+      setGardenError(placementMessage("locked-zone"))
+      return
+    }
+    const { point, rejection } = plantingTap(scene!.frame, x, y, occupied, unlockedZones)
     setPlanting({ homebaseId: homebase.id, target, position: rejection ? undefined : point })
     setGardenError(placementMessage(rejection))
   }
@@ -867,30 +1027,33 @@ function HomeIslandScreen({
           <>
             <IsoWorldCanvas
               {...size}
-              {...(multipleIslands
-                ? { islands: layers, focusIslandKey: homebase.id }
-                : {
-                    map: scene!.map,
-                    frame: scene!.frame,
-                    drawables: layers[0]!.drawables,
-                  })}
-              voyage={voyage}
+              map={layers[0]!.map}
+              frame={layers[0]!.frame}
+              drawables={layers[0]!.drawables}
+              zones={layers[0]!.zones}
+              palette={layers[0]!.palette}
               showConstruction={showConstruction}
-              onArrival={arrive}
               zoom={currentZoom}
+              glide={glide}
+              reveal={reveal}
+              onRevealEnd={() => setReveal(undefined)}
               focus={
-                position
-                  ? meadowToIso(position.x, position.y)
-                  : focus && !editing
-                    ? meadowToIso(focus.x, focus.y)
-                    : homeFocus
+                passage
+                  ? HARBOR_FOCUS
+                  : position
+                    ? meadowToIso(position.x, position.y)
+                    : focus && !editing
+                      ? meadowToIso(focus.x, focus.y)
+                      : homeFocus
               }
               sheetTarget={
-                activeSheet === "bulletin"
-                  ? { ...ISLAND_FIXTURES.bulletin, topRatio: 0.37 }
-                  : activeSheet === "lighthouse"
-                    ? { ...ISLAND_FIXTURES.lighthouse, topRatio: 0.36 }
-                    : undefined
+                zoneSheet
+                  ? { ...ZONE_FOCUS[zoneSheet], topRatio: 0.24 }
+                  : activeSheet === "bulletin"
+                    ? { ...ISLAND_FIXTURES.bulletin, topRatio: 0.37 }
+                    : activeSheet === "lighthouse"
+                      ? { ...ISLAND_FIXTURES.lighthouse, topRatio: 0.36 }
+                      : undefined
               }
               resetCamera={cameraReset}
               selectedKey={canvasSelectedKey}
@@ -923,7 +1086,7 @@ function HomeIslandScreen({
               onTap={tapWorld}
               onPinch={changeZoom}
               detailedSea
-              accessibilityLabel={`${homebase.name}, an island garden. ${members.length} members: ${members.map((member) => member.name).join(", ")}. ${multipleIslands ? "Tap another island or the lighthouse to sail there. " : ""}${editing ? `Tap a marked lawn tile to preview the ${placingItem?.name ?? "oak"}, or use Suggest spot.` : "Drag to explore, pinch to zoom. Tap the bulletin board for activities, lighthouse for home base details, mailbox to invite, dock crate to plant or place keepsakes, free lawn to move, your avatar for profile and account, or a friend or reward to learn about it."}`}
+              accessibilityLabel={`${homebase.name}, an island garden. ${members.length} members: ${members.map((member) => member.name).join(", ")}. ${islands.length > 1 ? "Tap the lighthouse to sail to another island. " : ""}${expansions.some(({ status }) => status !== "unlocked") ? "Tap a misty trail to see what it takes to clear it. " : ""}${editing ? `Tap a marked lawn tile to preview the ${placingItem?.name ?? "oak"}, or use Suggest spot.` : "Drag to explore, pinch to zoom. Tap the bulletin board for activities, lighthouse for home base details, mailbox to invite, dock crate to plant or place keepsakes, free lawn to move, your avatar for profile and account, or a friend or reward to learn about it."}`}
             />
             {(editing || voyage) && (
               <View
@@ -944,7 +1107,9 @@ function HomeIslandScreen({
                       ? target?.kind === "reward"
                         ? "Marked spots are free lawn"
                         : "Marked spots are plantable"
-                      : "Sailing…"
+                      : passage?.phase === "loading"
+                        ? "Readying the boat…"
+                        : "Sailing…"
                   }
                   style={styles.labelText}
                 />
@@ -965,10 +1130,27 @@ function HomeIslandScreen({
         )}
       </View>
 
-      {!editing && (!!error || !!gardenError) && (
+      {!editing && (!!error || !!gardenError || !!passageError) && (
         <View style={[styles.floatingNotice, { top: Math.max(16, insets.top + 8) }]}>
           {!!gardenError && (
             <Text text={gardenError} accessibilityRole="alert" style={styles.error} />
+          )}
+          {!!passageError && (
+            <View style={styles.noticeRow}>
+              <Text
+                text={passageError}
+                accessibilityRole="alert"
+                style={[styles.error, styles.flex]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss"
+                onPress={clearPassageError}
+                style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+              >
+                <Text text="OK" weight="medium" style={styles.smallText} />
+              </Pressable>
+            </View>
           )}
           {!!error && (
             <View style={styles.noticeRow}>
@@ -1125,6 +1307,8 @@ function HomeIslandScreen({
           placedCount={placements.length}
           hasOak={!!oak}
           travelDisabled={!!voyage || walking || savingOak || busy}
+          expansions={expansions}
+          onSelectZone={openZone}
           onTravel={sailTo}
           onRecenter={() => {
             setFocus(undefined)
@@ -1132,6 +1316,21 @@ function HomeIslandScreen({
             setCameraReset((value) => value + 1)
           }}
           onClose={() => setActiveSheet(undefined)}
+        />
+      )}
+
+      {zoneSheet && homebase && (
+        <ZoneUnlockSheet
+          expansion={expansions.find((item) => item.zoneId === zoneSheet)!}
+          palette={focused?.layer.palette}
+          plantableSpots={zoneSpotCount(zoneSheet)}
+          busy={unlocking}
+          error={zoneError}
+          onUnlock={() => requireAccount(() => void clearTrail())}
+          onClose={() => {
+            setZoneSheet(undefined)
+            setZoneError("")
+          }}
         />
       )}
 
@@ -1189,11 +1388,23 @@ function HomeIslandScreen({
   )
 }
 
+/** Plantable tile centres a zone adds once its trail is clear (on an empty island). */
+const zoneSpots = new Map<ExpansionZoneId, number>()
+function zoneSpotCount(zone: ExpansionZoneId) {
+  let count = zoneSpots.get(zone)
+  if (count === undefined) {
+    count = plantableTiles([], [zone]).length - plantableTiles([], []).length
+    zoneSpots.set(zone, count)
+  }
+  return count
+}
+
 const styles = StyleSheet.create({
   body: { color: world.text, fontSize: 14, lineHeight: 22 },
   description: { color: world.muted, fontSize: 12, lineHeight: 17 },
   dot: { backgroundColor: world.leaf, height: 5, width: 5 },
   error: { color: world.error, fontSize: 13, lineHeight: 19 },
+  fill: { flex: 1 },
   flex: { flex: 1 },
   floatingNotice: {
     alignSelf: "center",

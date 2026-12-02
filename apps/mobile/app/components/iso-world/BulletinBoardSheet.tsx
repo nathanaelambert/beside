@@ -18,6 +18,8 @@ import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 
+import { SheetScrim } from "./SheetScrim"
+
 type ActivityRow = {
   activity: ApiState["activities"][number]
   summary: string
@@ -192,7 +194,7 @@ export function BulletinBoardSheet({
 
   return (
     <View style={styles.overlay} pointerEvents="box-none" testID="bulletin-board-sheet">
-      <Pressable accessible={false} style={styles.scrim} onPress={onClose} />
+      <SheetScrim onClose={onClose} />
       <Animated.View
         style={[styles.sheet, { paddingBottom: Math.max(14, insets.bottom + 2) }, revealStyle]}
       >
@@ -421,10 +423,6 @@ const styles = StyleSheet.create({
   primaryText: { color: world.onForest, fontSize: 15, lineHeight: 20 },
   rowContent: { flex: 1, gap: 3 },
   rowTitle: { color: world.ink, fontSize: 16, lineHeight: 22 },
-  scrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: world.scrim,
-  },
   sheet: {
     alignSelf: "center",
     backgroundColor: world.paper,

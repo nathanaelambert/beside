@@ -1,6 +1,44 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { ApiError, BesideClient } from "./index.ts";
+import { ApiError, BesideClient, type HomebaseGarden } from "./index.ts";
+
+it("unlocks an expansion with bearer authorization and returns the garden snapshot", async () => {
+  const garden: HomebaseGarden = {
+    layoutId: "meadow-v1",
+    oak: { itemId: "oak-tree", x: 104, y: 104 },
+    rewards: [],
+    expansions: [
+      {
+        zoneId: "driftwood-cove",
+        status: "unlocked",
+        requirements: [{ kind: "starterOak", required: 1, current: 1 }],
+        unlockedAt: "2026-12-02T12:00:00.000Z",
+        unlockedByUserId: "u1",
+      },
+    ],
+  };
+  const client = new BesideClient(
+    "https://api.example.test",
+    async (url, init) => {
+      assert.equal(
+        String(url),
+        "https://api.example.test/api/v1/homebases/base%2F1/garden/expansions/driftwood-cove",
+      );
+      assert.equal(init?.method, "POST");
+      assert.equal(init?.body, undefined);
+      assert.equal(
+        new Headers(init?.headers).get("Authorization"),
+        "Bearer island-session",
+      );
+      return Response.json(garden);
+    },
+  );
+  client.setToken("island-session");
+  assert.deepEqual(
+    await client.unlockHomebaseExpansion("base/1", "driftwood-cove"),
+    garden,
+  );
+});
 
 it("exposes recurring schedules with bearer authorization and encoded identifiers", async () => {
   const calls: { url: string; init?: RequestInit }[] = [];

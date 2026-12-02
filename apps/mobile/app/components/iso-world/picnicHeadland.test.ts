@@ -3,12 +3,19 @@ import { JETTY, MOORING, SEA_LIFT } from "./archipelagoProps"
 import { createBitmap, rgb, type Bitmap } from "./bitmap"
 import { paintCoastFoam, picnicShoreContact, picnicShoreInfluence } from "./coastArt"
 import { paintBlock, paintGround, SLAB, waterGlints } from "./paint"
-import { isoToScreen } from "./projection"
-import { buildHomeScene } from "./scene"
-import { tileAt } from "./tilemap"
+import { isoToScreen, mapFrame } from "./projection"
+import { meadowTileMap, tileAt, type TileMap } from "./tilemap"
 import { voyagePath } from "./voyage"
 
-const { frame, map } = buildHomeScene({ avatars: [], items: [] })
+// The legacy 18 × 15 headland finish, still used by the rectangular meadow renderer.
+const map: TileMap = {
+  ...meadowTileMap(),
+  art: "detailed",
+  coast: "sandstone",
+  coastFinish: "picnic-headland",
+  surfaceFinish: "fine-grain",
+}
+const frame = mapFrame(map.cols, map.rows)
 const baseline = { ...map, coastFinish: undefined }
 const alpha = ({ rgba }: Bitmap) => rgba.filter((_, i) => i % 4 === 3)
 

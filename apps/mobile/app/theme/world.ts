@@ -29,6 +29,8 @@ export const world = {
   canvas: "#2b4632",
   /** Open water around the isometric island. */
   sea: "#2f5d6b",
+  /** Lit shallows behind the miniature island map. */
+  mapSea: "#3f7b84",
   /** Pixel-art outline color shared by avatars and sprites. */
   outline: "#3b2a2e",
   /** Warm paper top-edge highlight inside outlined cards and sheets. */

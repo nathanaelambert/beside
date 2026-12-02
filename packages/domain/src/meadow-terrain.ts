@@ -13,6 +13,7 @@ export const Ground = {
   Shore: 4,
   Dock: 5,
   Blanket: 6,
+  Riser: 7,
 } as const;
 export type GroundKind = (typeof Ground)[keyof typeof Ground];
 

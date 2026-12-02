@@ -1,6 +1,45 @@
-import { checkMeadowPlacement, meadowPlacements, type MeadowPoint } from "@beside/api-client/garden"
+import {
+  checkMeadowPlacement,
+  meadowPlacements,
+  type ExpansionZoneId,
+  type MeadowPoint,
+  type PlacementRejection,
+} from "@beside/api-client/garden"
 
+import { surfacePoint, type SurfaceKind } from "./coastPaint"
 import { CELL, screenToIso, type MapFrame } from "./projection"
+
+export interface GroundPoint {
+  u: number
+  v: number
+  /**
+   * What the pixel shows: a flat ground top, a stone stair face, a cliff / riser / bank face, or
+   * the open sea. Off the organic island every tap is on the flat lawn plane ("top").
+   */
+  surface: SurfaceKind
+  /**
+   * True where you can stand: a flat top or a stair face. False over open sea and bare cliff,
+   * riser or bank faces, so a tap never falls through to a tile behind or above that pixel.
+   */
+  ground: boolean
+}
+
+/**
+ * The ground point under a frame pixel. On the organic island this is the visible surface from
+ * the raycast (so a tap on a raised terrace lands on that terrace, and a tap on its stone steps
+ * stays walkable); elsewhere the lawn plane.
+ */
+export function groundPointAt(frame: MapFrame, x: number, y: number): GroundPoint {
+  if (frame.layout) {
+    const point = surfacePoint(frame, x, y)
+    if (!point) return { ...screenToIso(frame, x, y), surface: "sea", ground: false }
+    const { u, v, surface } = point
+    return { u, v, surface, ground: surface === "top" || surface === "stair" }
+  }
+  return { ...screenToIso(frame, x, y), surface: "top", ground: true }
+}
+
+const mod = (n: number, m: number) => ((n % m) + m) % m
 
 /** The picnic blanket where friends gather. */
 export const homeFocus = { u: 7.2, v: 7.9 }
@@ -18,20 +57,30 @@ export function plantingTap(
   x: number,
   y: number,
   occupied: readonly MeadowPoint[] = [],
+  unlockedZones: readonly ExpansionZoneId[] = [],
 ) {
-  const { u, v } = screenToIso(frame, x, y)
+  const { u, v, surface } = groundPointAt(frame, x, y)
   const col = Math.floor(u)
   const row = Math.floor(v)
   const point = tileCentre(col, row)
-  const rejection = checkMeadowPlacement(point, occupied)
+  // Only a genuine flat top takes a planting: a stair, bank, cliff or riser face (or the sea)
+  // never snaps onto the lawn tile above or beside it.
+  const rejection: PlacementRejection | null =
+    surface === "top" ? checkMeadowPlacement(point, occupied, unlockedZones) : "terrain"
   return { col, row, point, rejection }
 }
 
-/** Tile centres accepted by the same oak/reward rule the API enforces. */
-export function plantableTiles(occupied: readonly MeadowPoint[] = []) {
-  return meadowPlacements(occupied)
-    .filter(({ x, y }) => x % CELL === CELL / 2 && y % CELL === CELL / 2)
-    .map(({ x, y }) => ({ col: (x - CELL / 2) / CELL, row: (y - CELL / 2) / CELL }))
+/** Tile centres accepted by the same oak/reward rule the API enforces, in unlocked land. */
+export function plantableTiles(
+  occupied: readonly MeadowPoint[] = [],
+  unlockedZones: readonly ExpansionZoneId[] = [],
+) {
+  return (
+    meadowPlacements(occupied, unlockedZones)
+      // Signed coordinates: a remainder in [0, CELL) also for tiles west and north of the meadow.
+      .filter(({ x, y }) => mod(x, CELL) === CELL / 2 && mod(y, CELL) === CELL / 2)
+      .map(({ x, y }) => ({ col: (x - CELL / 2) / CELL, row: (y - CELL / 2) / CELL }))
+  )
 }
 
 /** Cycle through the guide, nearest to the friends first, for a gesture-free path. */

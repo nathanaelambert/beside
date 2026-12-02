@@ -9,12 +9,13 @@ import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-han
 import { useReducedMotion } from "react-native-reanimated"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 
+import { stepZoom, zoomStops } from "@/components/iso-world/archipelago"
 import { flowerFamilyArt } from "@/components/iso-world/flowerFamilyArt"
 import { plantableTiles, tileCentre } from "@/components/iso-world/homeWorld"
 import type { FixtureKind } from "@/components/iso-world/islandFixturesArt"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { isoToScreen, type ScreenPoint } from "@/components/iso-world/projection"
-import { fixtureKey, hitTest } from "@/components/iso-world/scene"
+import { fixtureKey, hitTest, prewarmHomeIsland } from "@/components/iso-world/scene"
 import * as homeArchipelago from "@/components/iso-world/useHomeArchipelago"
 import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
 import { useAuth, type AuthContextType } from "@/context/AuthContext"
@@ -46,11 +47,14 @@ jest.mock("react-native-reanimated", () => ({
   }),
   useAnimatedStyle: (build: () => unknown) => build(),
   withTiming: (value: number) => value,
+  cancelAnimation: jest.fn(),
+  Easing: { linear: (t: number) => t },
 }))
 jest.mock("@shopify/react-native-skia", () => ({
   Canvas: jest.requireActual("react-native").View,
   Group: () => null,
   Image: () => null,
+  ImageShader: () => null,
   Path: () => null,
   Rect: () => null,
   useImage: () => null,
@@ -62,6 +66,7 @@ jest.mock("@/components/iso-world/skia", () => ({
 }))
 jest.mock("@/components/iso-world/IsoWorldCanvas", () => ({
   IsoWorldCanvas: jest.fn(),
+  prewarmIsland: jest.fn(),
 }))
 jest.mock("@/components/BesideMark", () => ({ PixelArtSprite: () => null }))
 jest.mock("@/components/RewardSprite", () => ({ RewardSprite: () => null }))
@@ -75,6 +80,7 @@ jest.mock("@/services/api/beside", () => ({
     homebaseGarden: jest.fn(),
     plantStarterOak: jest.fn(),
     placeReward: jest.fn(),
+    unlockHomebaseExpansion: jest.fn(),
     schedules: jest.fn(),
   },
 }))
@@ -112,8 +118,16 @@ const state: ApiState = {
   milestones: [],
   rewards: [],
 }
-const plantedGarden = { oak: { x: 104, y: 104, itemId: "oak-tree" as const }, rewards: [] }
+const gardenLayout = { layoutId: "meadow-v1" as const, expansions: [] }
+const plantedGarden = {
+  ...gardenLayout,
+  oak: { x: 104, y: 104, itemId: "oak-tree" as const },
+  rewards: [],
+}
 const roster = "Our garden, an island garden. 2 members: Alice Green, Bob Brown."
+
+// The shared island raster is built once per file, outside any render or waitFor.
+beforeAll(prewarmHomeIsland)
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -135,7 +149,10 @@ beforeEach(() => {
   jest.mocked(useReducedMotion).mockReturnValue(true)
   jest.mocked(besideApi.homebases).mockResolvedValue([base])
   jest.mocked(besideApi.state).mockResolvedValue(state)
-  jest.mocked(besideApi.homebaseGarden).mockReset().mockResolvedValue({ oak: null, rewards: [] })
+  jest
+    .mocked(besideApi.homebaseGarden)
+    .mockReset()
+    .mockResolvedValue({ ...gardenLayout, oak: null, rewards: [] })
   jest.mocked(besideApi.plantStarterOak).mockReset().mockResolvedValue(plantedGarden)
   jest.mocked(besideApi.placeReward).mockReset()
   jest.mocked(besideApi.schedules).mockReset().mockResolvedValue([])
@@ -185,6 +202,21 @@ const focusedDrawables = () => {
   return props.drawables!
 }
 const avatarDrawable = (id: string) => focusedDrawables().find((d) => d.key === `avatar-${id}`)!
+const focusedName = () => canvasProps().accessibilityLabel!.split(",")[0]
+
+/** Sail from the lighthouse sheet: the destination loads first, then the passage starts. */
+async function sailFromLighthouse(screen: ReturnType<typeof openScreen>, name: string) {
+  tapFixture("lighthouse")
+  fireEvent.press(screen.getByRole("button", { name: `Sail to ${name}` }))
+  await waitFor(() => expect(screen.getByTestId("sea-passage")).toBeTruthy())
+}
+
+/** Tap through the passage to the docked destination. */
+function skipPassage(screen: ReturnType<typeof openScreen>) {
+  fireEvent.press(screen.getByTestId("sea-passage-skip"))
+  expect(screen.queryByTestId("sea-passage")).toBeNull()
+  screen.layoutWorld()
+}
 
 async function waitForWorld() {
   await waitFor(() => expect(IsoWorldCanvas).toHaveBeenCalled())
@@ -689,7 +721,7 @@ it.each([390, 900])("preserves the roster and normal framing at width %i", async
 it("keeps the losing member's 409 notice after refreshing the shared oak", async () => {
   jest
     .mocked(besideApi.homebaseGarden)
-    .mockResolvedValueOnce({ oak: null, rewards: [] })
+    .mockResolvedValueOnce({ ...gardenLayout, oak: null, rewards: [] })
     .mockResolvedValueOnce(plantedGarden)
   jest.mocked(besideApi.plantStarterOak).mockRejectedValue(new ApiError(409, "Already planted"))
   const screen = openScreen()
@@ -714,7 +746,8 @@ it("focuses the camera on the confirmed oak and supports pinch zoom and lighthou
   expect(canvasProps().focus).toEqual({ u: tile.col + 0.5, v: tile.row + 0.5 })
   expect(canvasProps().selectedKey).toBe("starter-oak")
   act(() => canvasProps().onPinch!(1))
-  expect(canvasProps().zoom).toBe(3)
+  // Crisp stops: whole device pixels per art pixel, one step closer.
+  expect(canvasProps().zoom).toBe(stepZoom(2, 1, zoomStops(PixelRatio.get(), true)))
   tapFixture("lighthouse")
   fireEvent.press(screen.getByTestId("homebase-recenter"))
   expect(canvasProps().focus).toEqual({ u: 7.2, v: 7.9 })
@@ -724,7 +757,7 @@ it("focuses the camera on the confirmed oak and supports pinch zoom and lighthou
 it("offers retry and hides the oak crate if the refresh after a 409 fails", async () => {
   jest
     .mocked(besideApi.homebaseGarden)
-    .mockResolvedValueOnce({ oak: null, rewards: [] })
+    .mockResolvedValueOnce({ ...gardenLayout, oak: null, rewards: [] })
     .mockRejectedValueOnce(new Error("Offline"))
   jest.mocked(besideApi.plantStarterOak).mockRejectedValue(new ApiError(409, "Already planted"))
   const screen = openScreen()
@@ -889,7 +922,11 @@ it("dismisses a still-reachable preview when a garden update relocates the avata
     expect(canvasProps().previewTile).toEqual({ col: 7, row: 5 })
 
     act(() => {
-      beginGardenUpdate(base.id)({ oak: null, rewards: [rewardPlacement(tileCentre(8, 5))] })
+      beginGardenUpdate(base.id)({
+        ...gardenLayout,
+        oak: null,
+        rewards: [rewardPlacement(tileCentre(8, 5))],
+      })
     })
     expect(avatarDrawable("alice")).toMatchObject({ baseX: seat.baseX, baseY: seat.baseY })
     expect(canvasProps().previewTile).toBeUndefined()
@@ -932,7 +969,7 @@ it("cancels a walk at backgrounding and waits for the foreground garden refresh 
     expect(canvasProps().walkAction).toBeUndefined()
 
     await act(async () =>
-      resolveGarden({ oak: null, rewards: [rewardPlacement(tileCentre(8, 6))] }),
+      resolveGarden({ ...gardenLayout, oak: null, rewards: [rewardPlacement(tileCentre(8, 6))] }),
     )
     expect(avatarDrawable("alice").baseY).toBe(stoppedAt.baseY)
     expect(canvasProps().walkAction).toBeUndefined()
@@ -992,7 +1029,9 @@ it.each(["preview", "settled", "walking"] as const)(
 
       const beforeRefresh = avatarDrawable("alice")
       const reward = rewardPlacement(tileCentre(8, walking ? 6 : 5))
-      jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [reward] })
+      jest
+        .mocked(besideApi.homebaseGarden)
+        .mockResolvedValue({ ...gardenLayout, oak: null, rewards: [reward] })
       await changeAppState("background")
       await changeAppState("active")
       expect(canvasProps().drawables!.some(({ key }) => key === "reward-earned")).toBe(true)
@@ -1008,7 +1047,9 @@ it.each(["preview", "settled", "walking"] as const)(
         expect(avatarDrawable("alice").baseY).toBe(beforeRefresh.baseY)
       }
 
-      jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [] })
+      jest
+        .mocked(besideApi.homebaseGarden)
+        .mockResolvedValue({ ...gardenLayout, oak: null, rewards: [] })
       await changeAppState("background")
       await changeAppState("active")
       expect(canvasProps().drawables!.some(({ key }) => key === "reward-earned")).toBe(false)
@@ -1028,7 +1069,9 @@ it("refreshes reward levels and construction on foreground without resetting sel
   const spot = tileCentre(positions[0]!.col, positions[0]!.row)
   const saved = rewardPlacement(spot)
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
-  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [saved] })
+  jest
+    .mocked(besideApi.homebaseGarden)
+    .mockResolvedValue({ ...gardenLayout, oak: null, rewards: [saved] })
   const screen = openScreen(390, { rewardId: "earned" })
   try {
     await screen.findByText("Level 5 · 4 upgrades")
@@ -1046,6 +1089,7 @@ it("refreshes reward levels and construction on foreground without resetting sel
       rewards: [{ ...earnedState.rewards[0]!, upgradeCount: 5, buildReadyAt }],
     })
     jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+      ...gardenLayout,
       oak: null,
       serverTime,
       rewards: [{ ...saved, upgradeCount: 5, buildReadyAt }],
@@ -1138,7 +1182,9 @@ it("uses saved reward occupancy when offering oak tiles", async () => {
   const first = plantableTiles()[0]!
   const saved = rewardPlacement(tileCentre(first.col, first.row))
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
-  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [saved] })
+  jest
+    .mocked(besideApi.homebaseGarden)
+    .mockResolvedValue({ ...gardenLayout, oak: null, rewards: [saved] })
   const screen = openScreen()
   await waitForWorld()
   runFixtureAction("crate", "start-planting-oak")
@@ -1173,6 +1219,7 @@ it("refreshes shared occupancy after a placement race without closing the reward
   runFixtureAction("crate", "homebase-place-reward")
   const tile = canvasProps().previewTile!
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+    ...gardenLayout,
     oak: { ...tileCentre(tile.col, tile.row), itemId: "oak-tree" },
     rewards: [],
   })
@@ -1222,7 +1269,9 @@ function mockArchipelago() {
   jest.mocked(besideApi.state).mockResolvedValue(archipelagoState)
   jest
     .mocked(besideApi.homebaseGarden)
-    .mockImplementation(async (id) => (id === base.id ? plantedGarden : { oak: null, rewards: [] }))
+    .mockImplementation(async (id) =>
+      id === base.id ? plantedGarden : { ...gardenLayout, oak: null, rewards: [] },
+    )
 }
 
 it("clears the local move preview while sailing and on arrival", async () => {
@@ -1237,22 +1286,33 @@ it("clears the local move preview while sailing and on arrival", async () => {
   jest.mocked(useReducedMotion).mockReturnValue(false)
   const point = tapTile(8, 8)
   expect(canvasProps().previewTile).toEqual({ col: 8, row: 8 })
-  act(() => canvasProps().onTap!({ islandKey: secondBase.id, x: 0, y: 0 }))
-  expect(canvasProps().voyage).toBeDefined()
+  await sailFromLighthouse(screen, secondBase.name)
   expect(canvasProps().previewTile).toBeUndefined()
   expect(canvasProps().walkAction).toBeUndefined()
-  act(() => canvasProps().onTap!({ ...point, islandKey: base.id }))
+  // The rower is out on the boat while the camera frames the harbor.
+  expect(focusedDrawables().some((d) => d.key === "avatar-alice")).toBe(false)
+  act(() => canvasProps().onTap!({ ...point, islandKey: "single" }))
   expect(canvasProps().walkAction).toBeUndefined()
-  act(() => canvasProps().onArrival!())
-  screen.layoutWorld()
-  expect(canvasProps().focusIslandKey).toBe(secondBase.id)
+  skipPassage(screen)
+  expect(focusedName()).toBe(secondBase.name)
   expect(canvasProps().previewTile).toBeUndefined()
   expect(canvasProps().walkAction).toBeUndefined()
-  act(() => canvasProps().onTap!({ islandKey: base.id, x: 0, y: 0 }))
-  act(() => canvasProps().onArrival!())
-  screen.layoutWorld()
-  expect(canvasProps().focusIslandKey).toBe(base.id)
-  expect(avatarDrawable("alice")).toBe(start)
+  await sailFromLighthouse(screen, base.name)
+  skipPassage(screen)
+  expect(focusedName()).toBe(base.name)
+  expect(avatarDrawable("alice")).toMatchObject({ baseX: start.baseX, baseY: start.baseY })
+})
+
+it("loads the destination before leaving, and stays put with a notice if it cannot", async () => {
+  mockArchipelago()
+  const screen = openScreen()
+  await waitForWorld()
+  jest.mocked(besideApi.homebaseGarden).mockRejectedValueOnce(new Error("Offline"))
+  tapFixture("lighthouse")
+  fireEvent.press(screen.getByRole("button", { name: `Sail to ${secondBase.name}` }))
+  await screen.findByText(`We couldn’t reach ${secondBase.name}. Try again.`)
+  expect(screen.queryByTestId("sea-passage")).toBeNull()
+  expect(focusedName()).toBe(base.name)
 })
 
 it("accepts the canvas's single-island key when selecting and planting", async () => {
@@ -1267,10 +1327,10 @@ it("accepts the canvas's single-island key when selecting and planting", async (
   expect(besideApi.plantStarterOak).toHaveBeenCalledWith(base.id, tileCentre(tile.col, tile.row))
 })
 
-it("cancels a departure preview while sailing and places only the destination's reward", async () => {
+it("drops an unfinished placement before sailing and places only the destination's reward", async () => {
   mockArchipelago()
-  jest.mocked(useReducedMotion).mockReturnValue(false)
   jest.mocked(besideApi.placeReward).mockImplementation(async (_id, rewardId, position) => ({
+    ...gardenLayout,
     oak: null,
     rewards: [{ ...rewardPlacement(position), rewardId, itemId: "pink-tulip" }],
   }))
@@ -1279,19 +1339,14 @@ it("cancels a departure preview while sailing and places only the destination's 
   runFixtureAction("crate", "homebase-place-reward")
   expect(screen.getByTestId("place-reward-panel")).toBeTruthy()
   const departurePreview = canvasProps().previewTile!
-  act(() => canvasProps().onTap!({ islandKey: secondBase.id, x: 0, y: 0 }))
-  expect(canvasProps().voyage).toBeDefined()
+  fireEvent.press(screen.getByText("Cancel"))
+  await sailFromLighthouse(screen, secondBase.name)
   expect(screen.queryByTestId("place-reward-panel")).toBeNull()
   expect(canvasProps().previewTile).toBeUndefined()
   expect(canvasProps().fixturePopup).toBeUndefined()
-  expect(
-    canvasProps().islands!.every(
-      (island) => !island.drawables.some((d) => d.key === "placement-preview"),
-    ),
-  ).toBe(true)
-  act(() => canvasProps().onArrival!())
-  screen.layoutWorld()
-  expect(canvasProps().focusIslandKey).toBe(secondBase.id)
+  expect(focusedDrawables().some((d) => d.key === "placement-preview")).toBe(false)
+  skipPassage(screen)
+  expect(focusedName()).toBe(secondBase.name)
   tapFixture("lighthouse")
   expect(screen.getByTestId("homebase-name").props.children).toBe(secondBase.name)
   fireEvent.press(screen.getByTestId("homebase-info-close"))
@@ -1307,11 +1362,6 @@ it("cancels a departure preview while sailing and places only the destination's 
     "other-earned",
     tileCentre(tile.col, tile.row),
   )
-  expect(
-    canvasProps()
-      .islands!.find((i) => i.key === base.id)!
-      .drawables.some((d) => d.key === "reward-other-earned"),
-  ).toBe(false)
 })
 
 it("sails from the lighthouse sheet and uses each island's saved oak and rewards when moving", async () => {
@@ -1325,17 +1375,18 @@ it("sails from the lighthouse sheet and uses each island's saved oak and rewards
   jest
     .mocked(besideApi.homebaseGarden)
     .mockImplementation(async (id) =>
-      id === base.id ? { oak: null, rewards: [] } : { ...plantedGarden, rewards: [saved] },
+      id === base.id
+        ? { ...gardenLayout, oak: null, rewards: [] }
+        : { ...plantedGarden, rewards: [saved] },
     )
   const screen = openScreen()
   await waitForWorld()
-  tapFixture("lighthouse")
-  fireEvent.press(screen.getByRole("button", { name: "Sail to Other island" }))
-  screen.layoutWorld()
+  await sailFromLighthouse(screen, secondBase.name)
+  skipPassage(screen)
   expect(focusedDrawables().some((d) => d.key === fixtureKey("crate"))).toBe(false)
   act(() =>
     canvasProps().onTap!({
-      islandKey: secondBase.id,
+      islandKey: "single",
       x: 0,
       y: 0,
       hit: { type: "item", id: "reward-other-earned", itemId: "pink-tulip" },
@@ -1345,11 +1396,7 @@ it("sails from the lighthouse sheet and uses each island's saved oak and rewards
   expect(canvasProps().guideTiles).toContainEqual(placedTile)
   for (const tile of canvasProps().guideTiles!)
     expect(checkMeadowPlacement(tileCentre(tile.col, tile.row), [plantedGarden.oak])).toBeNull()
-  expect(
-    canvasProps()
-      .islands!.find((i) => i.key === secondBase.id)!
-      .drawables.some((d) => d.key === "reward-other-earned"),
-  ).toBe(false)
+  expect(focusedDrawables().some((d) => d.key === "reward-other-earned")).toBe(false)
 })
 
 it.each([false, true])(
@@ -1391,18 +1438,16 @@ it.each([false, true])(
     expect(canvasProps().fixturePopup?.actions[0]?.label).toContain("Blush tulip")
     expect(canvasProps().focus).toEqual({ u: 7.2, v: 7.9 })
     expect(canvasProps().previewTile).toBeUndefined()
-    expect(
-      canvasProps()
-        .islands!.find((i) => i.key === secondBase.id)!
-        .drawables.some((d) => d.key === "reward-earned"),
-    ).toBe(false)
+    expect(focusedDrawables().some((d) => d.key === "reward-earned")).toBe(false)
     expect(besideApi.placeReward).toHaveBeenCalledTimes(1)
   },
 )
 
 it("does not publish an old oak conflict or refresh error on a newly selected island", async () => {
   mockArchipelago()
-  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [] })
+  jest
+    .mocked(besideApi.homebaseGarden)
+    .mockResolvedValue({ ...gardenLayout, oak: null, rewards: [] })
   jest.mocked(besideApi.plantStarterOak).mockRejectedValue(new ApiError(409, "Already planted"))
   const screen = openScreen()
   await waitForWorld()
@@ -1437,6 +1482,7 @@ it("waits for the linked reward's island before consuming a new route's placemen
     screen.navigation.setParams.mock.calls.filter(([params]) => "rewardId" in params),
   ).toHaveLength(1)
   jest.mocked(besideApi.placeReward).mockImplementation(async (_baseId, rewardId, position) => ({
+    ...gardenLayout,
     oak: null,
     rewards: [{ ...rewardPlacement(position), rewardId, itemId: "pink-tulip" }],
   }))
@@ -1454,7 +1500,9 @@ it("retains a foreground upgrade when an older move response arrives and reconci
   const start = tileCentre(tile.col, tile.row)
   const saved = { ...rewardPlacement(start), upgradeCount: 4, buildReadyAt: null }
   jest.mocked(besideApi.state).mockResolvedValue(earnedState)
-  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [saved] })
+  jest
+    .mocked(besideApi.homebaseGarden)
+    .mockResolvedValue({ ...gardenLayout, oak: null, rewards: [saved] })
   let resolveMove!: (garden: HomebaseGarden) => void
   let resolveRead!: (garden: HomebaseGarden) => void
   jest.mocked(besideApi.placeReward).mockReturnValue(
@@ -1482,7 +1530,7 @@ it("retains a foreground upgrade when an older move response arrives and reconci
     })
     jest
       .mocked(besideApi.homebaseGarden)
-      .mockResolvedValueOnce({ oak: null, serverTime, rewards: [upgraded] })
+      .mockResolvedValueOnce({ ...gardenLayout, oak: null, serverTime, rewards: [upgraded] })
       .mockReturnValueOnce(
         new Promise((resolve) => {
           resolveRead = resolve
@@ -1494,6 +1542,7 @@ it("retains a foreground upgrade when an older move response arrives and reconci
 
     await act(async () =>
       resolveMove({
+        ...gardenLayout,
         oak: null,
         serverTime: "2026-12-01T09:59:59.000Z",
         rewards: [{ ...saved, ...destination }],
@@ -1504,7 +1553,12 @@ it("retains a foreground upgrade when an older move response arrives and reconci
     expect(screen.getByText(/^Building · \d+s$/)).toBeTruthy()
 
     await act(async () =>
-      resolveRead({ oak: null, serverTime, rewards: [{ ...upgraded, ...destination }] }),
+      resolveRead({
+        ...gardenLayout,
+        oak: null,
+        serverTime,
+        rewards: [{ ...upgraded, ...destination }],
+      }),
     )
     const item = canvasProps().drawables!.find((drawable) => drawable.key === "reward-earned")!
     const expected = isoToScreen(canvasProps().frame!, preview.col + 0.5, preview.row + 0.5)
@@ -1557,6 +1611,7 @@ it("previews a pre-upgraded cottage at its level, behind-sorted against standing
     ],
   })
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+    ...gardenLayout,
     oak: null,
     rewards: [
       {
@@ -1582,4 +1637,148 @@ it("previews a pre-upgraded cottage at its level, behind-sorted against standing
   expect(rear).toBeGreaterThanOrEqual(0)
   expect(rear).toBeLessThan(plum)
   expect(plum).toBeLessThan(drawables.indexOf(preview))
+})
+
+// --- Option A expansion zones ----------------------------------------------------------------
+
+type ZoneStatus = "locked" | "eligible" | "unlocked"
+function zoneGarden(
+  statuses: Partial<Record<"driftwood-cove" | "mossback-rise" | "gull-point", ZoneStatus>> = {},
+  oak: typeof plantedGarden.oak | null = plantedGarden.oak,
+): HomebaseGarden {
+  const zone = (
+    zoneId: "driftwood-cove" | "mossback-rise" | "gull-point",
+    fallback: ZoneStatus,
+  ) => ({
+    zoneId,
+    status: statuses[zoneId] ?? fallback,
+    unlockedAt: statuses[zoneId] === "unlocked" ? "2026-12-01T00:00:00.000Z" : null,
+    unlockedByUserId: statuses[zoneId] === "unlocked" ? "alice" : null,
+  })
+  return {
+    layoutId: "meadow-v1",
+    oak,
+    rewards: [],
+    expansions: [
+      {
+        ...zone("driftwood-cove", "eligible"),
+        requirements: [{ kind: "starterOak", required: 1, current: oak ? 1 : 0 }],
+      },
+      {
+        ...zone("mossback-rise", "locked"),
+        requirements: [
+          { kind: "zoneUnlocked", zoneId: "driftwood-cove", required: 1, current: 0 },
+          { kind: "earnedRewards", required: 2, current: 1 },
+          { kind: "placedRewards", required: 1, current: 0 },
+        ],
+      },
+      {
+        ...zone("gull-point", "locked"),
+        requirements: [
+          { kind: "zoneUnlocked", zoneId: "mossback-rise", required: 1, current: 0 },
+          { kind: "earnedRewards", required: 5, current: 1 },
+          { kind: "placedRewards", required: 3, current: 0 },
+        ],
+      },
+    ],
+  }
+}
+
+const tapZone = (id: "driftwood-cove" | "mossback-rise" | "gull-point") =>
+  act(() => canvasProps().onTap!({ x: 0, y: 0, islandKey: "single", hit: { type: "zone", id } }))
+
+it("opens a ready trail, clears it for a member, and plays the reveal", async () => {
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue(zoneGarden())
+  jest
+    .mocked(besideApi.unlockHomebaseExpansion)
+    .mockReset()
+    .mockResolvedValue(zoneGarden({ "driftwood-cove": "unlocked" }))
+  const screen = openScreen()
+  await waitForWorld()
+  expect(canvasProps().zones?.map(({ zoneId, status }) => `${zoneId}:${status}`)).toEqual([
+    "driftwood-cove:eligible",
+    "mossback-rise:locked",
+    "gull-point:locked",
+  ])
+  // Each locked trailhead has a tappable barrier in the scene.
+  expect(focusedDrawables().find((d) => d.key === "zone-driftwood-cove")?.hit).toEqual({
+    type: "zone",
+    id: "driftwood-cove",
+  })
+  tapZone("driftwood-cove")
+  expect(screen.getByTestId("zone-unlock-sheet")).toBeTruthy()
+  expect(screen.getByTestId("zone-unlock-name").props.children).toBe("Driftwood Cove")
+  expect(canvasProps().sheetTarget).toMatchObject({ u: -4.2, v: 8.6 })
+  expect(screen.getByTestId("zone-requirement-starterOak")).toBeTruthy()
+  await act(async () => fireEvent.press(screen.getByTestId("zone-unlock-confirm")))
+  expect(besideApi.unlockHomebaseExpansion).toHaveBeenCalledWith(base.id, "driftwood-cove")
+  expect(screen.queryByTestId("zone-unlock-sheet")).toBeNull()
+  expect(canvasProps().reveal?.zoneId).toBe("driftwood-cove")
+  expect(canvasProps().zones?.find((z) => z.zoneId === "driftwood-cove")?.status).toBe("unlocked")
+  expect(focusedDrawables().some((d) => d.key === "landmark-driftwood-cove")).toBe(true)
+  expect(focusedDrawables().some((d) => d.key === "zone-driftwood-cove")).toBe(false)
+  act(() => canvasProps().onRevealEnd!())
+  expect(canvasProps().reveal).toBeUndefined()
+})
+
+it("shows what a locked trail still needs, and asks guests to save their account first", async () => {
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue(zoneGarden())
+  jest.mocked(besideApi.unlockHomebaseExpansion).mockReset()
+  const auth = jest.mocked(useAuth).getMockImplementation()!()
+  jest
+    .mocked(useAuth)
+    .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
+  const screen = openScreen()
+  await waitForWorld()
+  tapZone("mossback-rise")
+  expect(screen.getByTestId("zone-unlock-locked")).toBeTruthy()
+  expect(screen.queryByTestId("zone-unlock-confirm")).toBeNull()
+  expect(screen.getByText("3 steps to go · Clear Driftwood Cove first")).toBeTruthy()
+  fireEvent.press(screen.getByTestId("zone-unlock-close"))
+  tapZone("driftwood-cove")
+  fireEvent.press(screen.getByTestId("zone-unlock-confirm"))
+  expect(screen.getByTestId("account-upgrade-sheet")).toBeTruthy()
+  expect(besideApi.unlockHomebaseExpansion).not.toHaveBeenCalled()
+})
+
+it("lists every zone on the lighthouse island map and opens a trail from it", async () => {
+  jest
+    .mocked(besideApi.homebaseGarden)
+    .mockResolvedValue(zoneGarden({ "driftwood-cove": "unlocked" }))
+  const screen = openScreen()
+  await waitForWorld()
+  tapFixture("lighthouse")
+  expect(screen.getByTestId("island-map-card")).toBeTruthy()
+  expect(screen.getByTestId("island-zone-status-driftwood-cove").props.children).toBe("Discovered")
+  expect(screen.getByTestId("island-zone-status-gull-point").props.children).toBe("0 of 3 steps")
+  fireEvent.press(screen.getByTestId("island-zone-mossback-rise"))
+  expect(screen.queryByTestId("homebase-info-sheet")).toBeNull()
+  expect(screen.getByTestId("zone-unlock-name").props.children).toBe("Mossback Rise")
+})
+
+it("keeps planting inside unlocked land and opens the cove once its trail is clear", async () => {
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue(zoneGarden({}, null))
+  const { changeAppState, restore } = mockAppState()
+  try {
+    const screen = openScreen()
+    await waitForWorld()
+    runFixtureAction("crate", "start-planting-oak")
+    expect(canvasProps().guideTiles!.every(({ col, row }) => col >= 0 && row >= 0)).toBe(true)
+    tapTile(-3, 8)
+    expect(canvasProps().previewTile).toBeUndefined()
+    expect(screen.getByText("Clear the trail before planting there.")).toBeTruthy()
+    fireEvent.press(screen.getByText("Cancel"))
+
+    jest
+      .mocked(besideApi.homebaseGarden)
+      .mockResolvedValue(zoneGarden({ "driftwood-cove": "unlocked" }, null))
+    await changeAppState("background")
+    await changeAppState("active")
+    runFixtureAction("crate", "start-planting-oak")
+    expect(canvasProps().guideTiles!.some(({ col }) => col < 0)).toBe(true)
+    tapTile(-3, 8)
+    expect(canvasProps().previewTile).toEqual({ col: -3, row: 8 })
+  } finally {
+    restore()
+  }
 })

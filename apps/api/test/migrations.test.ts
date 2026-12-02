@@ -91,7 +91,7 @@ it(
 );
 
 it(
-  "migrates legacy PostgreSQL data through reward upgrades and cottage styles, preserving progress, placements and invites",
+  "migrates legacy PostgreSQL data through signed island expansions, preserving progress, placements and invites",
   { skip: !process.env.TEST_DATABASE_URL },
   async () => {
     const pool = createPool(process.env.TEST_DATABASE_URL!);
@@ -211,6 +211,18 @@ it(
       await client.query(
         await readFile(
           new URL(
+            "../src/db/migrations/005_homebase_starter_oak.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      await client.query(
+        "INSERT INTO homebase_starter_oak VALUES ('mn', 216, 224)",
+      );
+      await client.query(
+        await readFile(
+          new URL(
             "../src/db/migrations/008_reward_agreements_and_placements.sql",
             import.meta.url,
           ),
@@ -270,6 +282,81 @@ it(
           "utf8",
         ),
       );
+      await client.query(
+        await readFile(
+          new URL(
+            "../src/db/migrations/012_island_expansions.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const oak = await client.query(
+        "SELECT x, y FROM homebase_starter_oak WHERE homebase_id = 'mn'",
+      );
+      assert.deepEqual(oak.rows, [{ x: 216, y: 224 }]);
+      const legacyPlacement = await client.query(
+        "SELECT x, y FROM reward_placement WHERE reward_id = $1",
+        [placed.id],
+      );
+      assert.deepEqual(legacyPlacement.rows, [{ x: 104, y: 104 }]);
+
+      for (const [table, key, id] of [
+        ["homebase_starter_oak", "homebase_id", "mn"],
+        ["reward_placement", "reward_id", placed.id],
+      ] as const) {
+        const setPosition = (x: number, y: number) =>
+          client.query(`UPDATE ${table} SET x = $1, y = $2 WHERE ${key} = $3`, [
+            x,
+            y,
+            id,
+          ]);
+        for (const [x, y] of [
+          [-160, -112],
+          [408, 296],
+        ] as const) {
+          assert.equal((await setPosition(x, y)).rowCount, 1);
+        }
+        for (const [x, y] of [
+          [-168, 0],
+          [0, -120],
+          [416, 0],
+          [0, 304],
+          [-7, 8],
+          [8, -7],
+        ] as const) {
+          await client.query("SAVEPOINT invalid_coordinate");
+          await assert.rejects(setPosition(x, y), { code: "23514" });
+          await client.query("ROLLBACK TO SAVEPOINT invalid_coordinate");
+          await client.query("RELEASE SAVEPOINT invalid_coordinate");
+        }
+      }
+      await client.query(
+        "INSERT INTO homebase (id, name) VALUES ('expansion-test', 'Expansion test')",
+      );
+      const insertExpansion = (base: string, zone: string) =>
+        client.query(
+          "INSERT INTO homebase_expansion (homebase_id, zone_id, unlocked_by_user_id) VALUES ($1, $2, 'mosaab')",
+          [base, zone],
+        );
+      for (const zone of ["driftwood-cove", "mossback-rise", "gull-point"])
+        await insertExpansion("expansion-test", zone);
+      for (const [base, zone, code] of [
+        ["expansion-test", "driftwood-cove", "23505"],
+        ["expansion-test", "missing-zone", "23514"],
+        ["missing-base", "driftwood-cove", "23503"],
+      ] as const) {
+        await client.query("SAVEPOINT invalid_expansion");
+        await assert.rejects(insertExpansion(base, zone), { code });
+        await client.query("ROLLBACK TO SAVEPOINT invalid_expansion");
+        await client.query("RELEASE SAVEPOINT invalid_expansion");
+      }
+      await client.query("DELETE FROM homebase WHERE id = 'expansion-test'");
+      assert.equal(
+        (await client.query("SELECT zone_id FROM homebase_expansion")).rowCount,
+        0,
+      );
+
       const snapshot = await loadDatabase(client);
       assert.ok(
         snapshot.memberships.every(

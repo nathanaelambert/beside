@@ -10,19 +10,12 @@ import { selectHomebase } from "@/services/api/homebase"
 import { rewardsToPlace } from "@/utils/rewardChoice"
 import { loadString, saveString } from "@/utils/storage"
 
-import { archipelagoLayout, type IslandLayer } from "./archipelago"
-import { islandSign, islandVariantSeed } from "./archipelagoProps"
+import type { IslandLayer } from "./archipelago"
+import { islandVariantSeed } from "./archipelagoProps"
 import { rewardKey } from "./homeWorld"
 import { assignIslandPalettes, recolorTerrain } from "./islandPalettes"
 import { plantGrowthMidpoint } from "./plantGrowth"
-import {
-  buildHomeScene,
-  catalogue,
-  sortDrawables,
-  spriteDrawable,
-  type HomeSceneInput,
-} from "./scene"
-import { detailedSpriteBitmap } from "./worldDetailArt"
+import { buildHomeScene, catalogue, sortDrawables, type HomeSceneInput } from "./scene"
 import { avatarsForMembers, memberAvatarAppearances } from "../pixel-world/avatars"
 import { detailedAvatar } from "../pixel-world/detailedAvatars"
 import { oakAt } from "../pixel-world/starterOak"
@@ -229,9 +222,28 @@ export function useHomeArchipelago(
       return true
     }
   }, [])
+  /**
+   * Loads a home base's garden ahead of sailing there, publishing it like any refresh.
+   * Rejects (leaving the current island untouched) when the garden can't be fetched.
+   */
+  const prepareIsland = useCallback(
+    async (id: string) => {
+      const homebase = data?.bases.find((base) => base.id === id)
+      if (!homebase) throw new Error("Unknown home base")
+      const revision = gardenRevisions.current.get(id)
+      const snapshot = await loadGardenSnapshot(id)
+      if (acceptGardenRefresh(gardenRevisions.current, id, revision))
+        setData((current) =>
+          current?.bases.some((base) => base.id === id)
+            ? { ...current, gardens: { ...current.gardens, [id]: snapshot } }
+            : current,
+        )
+      return { name: homebase.name }
+    },
+    [data?.bases],
+  )
   const islands = useMemo(() => {
     if (!data) return []
-    const offsets = archipelagoLayout(data.order)
     const multiple = data.bases.length > 1
     // Your oldest island keeps the original colours; the others get their own.
     const palettes = multiple ? assignIslandPalettes(data.bases.map((base) => base.id)) : {}
@@ -301,27 +313,20 @@ export function useHomeArchipelago(
           hasOpenActivity,
           crate,
         },
+        expansions: garden?.expansions?.map(({ zoneId, status }) => ({ zoneId, status })),
       })
       const palette = palettes[id] ?? 0
-      // Signs hang over each island's north corner, out in the channel above it.
-      const signAt = { u: 0, v: 0, lift: 8 }
-      const sign = (here: boolean) => {
-        const sprite = islandSign(homebase.name, here, true)
-        return { ...sprite, bitmap: detailedSpriteBitmap(sprite.bitmap, "sign") }
-      }
+      // One focused island per canvas: every island sits at the origin of its own sea.
       const layer: IslandLayer = {
         key: id,
         map: scene.map,
         frame: scene.frame,
-        offset: offsets[id]!,
+        offset: { x: 0, y: 0 },
         palette,
+        zones: scene.zones,
         drawables: multiple
           ? sortDrawables(recolorTerrain(scene.drawables, palette))
           : scene.drawables,
-        sign: multiple ? spriteDrawable(scene.frame, "sign", sign(false), signAt) : undefined,
-        signHere: multiple
-          ? spriteDrawable(scene.frame, "sign-here", sign(true), signAt)
-          : undefined,
       }
       return [{ homebase, members, avatars, garden, items, scene, layer }]
     })
@@ -334,6 +339,7 @@ export function useHomeArchipelago(
     focused,
     focusIsland,
     beginGardenUpdate,
+    prepareIsland,
     busy,
     refreshing,
     error,

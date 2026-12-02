@@ -1,7 +1,10 @@
 import { hash, noise, put, rgb, type Bitmap } from "./bitmap"
+import { wetSandRamp } from "./meadowArt"
 import { HALF_W, isoToScreen, type MapFrame } from "./projection"
 import { tileAt, type CoastMaterial, type Tile, type TileMap } from "./tilemap"
 import { shoreFoamColor } from "./waterArt"
+
+const { abs, floor, max, min, round } = Math
 
 const stones = {
   sandstone: ["#73583f", "#8f7354", "#ab906d", "#c2a37a"],
@@ -23,8 +26,8 @@ const wetStone = {
 export function shorelineBoulderColor(x: number, y: number, level: number, wet = false) {
   if (wet) return wetStone.granite[level > 1 ? 1 : 0]
   const chip = noise(x + y * 0.42, y, 4, 124)
-  const seam = (x + Math.floor(y * 0.75)) % 9 === 0 && chip > 0.48
-  const face = seam ? Math.max(0, level - 1) : level + (chip > 0.66 ? 1 : 0)
+  const seam = (x + floor(y * 0.75)) % 9 === 0 && chip > 0.48
+  const face = seam ? max(0, level - 1) : level + (chip > 0.66 ? 1 : 0)
   return sunlitStone.sandstone[face]!
 }
 
@@ -49,9 +52,9 @@ export function coastRock(
     if (height - depth < 2.15 + n * 1.65) return wetStone[material][n > 0.45 ? 1 : 0]
     // Offset the ledges along the face, with muted fissures and a light-catching cap.
     const terrace = depth + (noise(x, y, 13, 81) - 0.5) * 3.5
-    const row = Math.floor(terrace / 5.2)
+    const row = floor(terrace / 5.2)
     const across = x + row * 6 + (noise(x, y, 8, 82) - 0.5) * 5
-    const block = Math.floor(across / 11)
+    const block = floor(across / 11)
     const joint = across - block * 11
     const shade = hash(block, row, 17)
     const ledge = terrace - row * 5.2
@@ -59,11 +62,11 @@ export function coastRock(
     const chip = joint < 0.8 && ledge > 1.3 && shade > 0.26
     const cap = ledge < 1.15 && joint > 1.25
     const facet = chip ? light : 1 + light + (shade > 0.62 ? 1 : 0) + (cap ? 1 : 0)
-    return sunlitStone[material][Math.min(facet, 4)]!
+    return sunlitStone[material][min(facet, 4)]!
   }
-  if (depth < 2 + Math.floor(4 * n)) return n > 0.52 ? "#789653" : "#4b713e"
+  if (depth < 2 + floor(4 * n)) return n > 0.52 ? "#789653" : "#4b713e"
   const grain = (hash(x, y, 23) - 0.5) * 0.2
-  const index = Math.max(0, Math.min(3, Math.floor((n + grain) * 5) - (face === "right" ? 1 : 0)))
+  const index = max(0, min(3, floor((n + grain) * 5) - (face === "right" ? 1 : 0)))
   return stones[material][index]!
 }
 
@@ -91,10 +94,7 @@ export function picnicShoreInfluence(
   )
     return 0
   const position = tile.col + along
-  return Math.max(
-    0,
-    Math.min(1, (position - picnicShoreStart) / 0.92, (picnicShoreEnd - position) / 0.92),
-  )
+  return max(0, min(1, (position - picnicShoreStart) / 0.92, (picnicShoreEnd - position) / 0.92))
 }
 
 function shoreBlend(before: string, after: string, weight: number) {
@@ -105,7 +105,7 @@ function shoreBlend(before: string, after: string, weight: number) {
     "#" +
     a
       .map((n, i) =>
-        Math.round(n + (b[i]! - n) * weight)
+        round(n + (b[i]! - n) * weight)
           .toString(16)
           .padStart(2, "0"),
       )
@@ -166,9 +166,9 @@ export function picnicShoreContact(along: number, weight: number, outline: strin
 
 /** Fine gray-olive fissures terminate in the stone rather than covering a whole column. */
 function shoreCleavage(along: number, strata: number) {
-  if (strata > 0.26 && strata < 0.61 && Math.abs(along - (27 - 6 * strata)) < 1.25) return true
-  if (strata > 0.41 && strata < 0.76 && Math.abs(along - (59 + 6 * strata)) < 1.2) return true
-  return strata > 0.27 && strata < 0.63 && Math.abs(along - (103 - 6 * strata)) < 1.34
+  if (strata > 0.26 && strata < 0.61 && abs(along - (27 - 6 * strata)) < 1.25) return true
+  if (strata > 0.41 && strata < 0.76 && abs(along - (59 + 6 * strata)) < 1.2) return true
+  return strata > 0.27 && strata < 0.63 && abs(along - (103 - 6 * strata)) < 1.34
 }
 
 /** Small broken courses inside the dry limestone, not a second shoreline mask. */
@@ -179,13 +179,13 @@ function shoreStoneFacet(color: string, along: number, strata: number) {
     !(color === limestoneFace.sun || color === limestoneFace.mid || color === limestoneFace.turn)
   )
     return color
-  const course = Math.floor(strata * 3)
+  const course = floor(strata * 3)
   const step = along + course * 4
-  const block = Math.floor(step / 9)
+  const block = floor(step / 9)
   const offset = step - block * 9
   const wear = hash(block, course, 271)
   const seam = 0.41 + (wear - 0.5) * 0.16
-  if (wear > 0.53 && Math.abs(strata - seam) < 0.045 && offset > 1 && offset < 6)
+  if (wear > 0.53 && abs(strata - seam) < 0.045 && offset > 1 && offset < 6)
     return shoreBlend(color, limestoneFace.joint, 0.42)
   if (wear > 0.61 && offset > 1 && offset < 8 && strata < seam)
     return shoreBlend(color, limestoneFace.cap, 0.32)
@@ -206,7 +206,7 @@ export function picnicShoreFinish(
   const strata = depth / height
   const shelf = ledges.find(({ from, to }) => along >= from && along < to)
   const spacing = shelf ? along - shelf.from : 0
-  const entrance = shelf ? Math.min(1, Math.max(0, (7 - spacing) / 7)) : 1
+  const entrance = shelf ? min(1, max(0, (7 - spacing) / 7)) : 1
   const shaded = !shelf || (spacing < 4 && shelf.to - shelf.from < 20)
   const moss = 1.2 + entrance * 1.4 + (along > 53 && along < 67 ? 0.63 : 0)
   let color: string
@@ -222,7 +222,7 @@ export function picnicShoreFinish(
   } else {
     const cut = along > 18 && along < 29 ? 0.055 : along > 74 && along < 86 ? -0.051 : 0
     const top = shelf.shelf + entrance * 0.1 + cut
-    const progress = Math.max(0, Math.min(1, (strata - top) / (0.84 - top)))
+    const progress = max(0, min(1, (strata - top) / (0.84 - top)))
     const returnAt = shelf.neck + (shelf.foot - shelf.neck) * progress
     const rawWash = shoreWash(along)
     const wetAt = 0.8 + (along < returnAt - 7 ? 0.05 : -0.04) - (rawWash ? 0.09 : 0)
@@ -268,10 +268,10 @@ function picnicShoreWater(x: number, y: number, drift: number, weight: number, a
 
 /** Original-art pavers along the bay's walkway. */
 export function coastPaving(u: number, v: number, grain: number, soil: string) {
-  const lane = Math.floor(u * 3)
+  const lane = floor(u * 3)
   const along = u * 3 - lane - 0.5
   const across = v - (lane % 2 ? 0.52 : 0.46)
-  if (Math.abs(along) + Math.abs(across) * 0.75 > 0.52 || Math.abs(across) > 0.32) return soil
+  if (abs(along) + abs(across) * 0.75 > 0.52 || abs(across) > 0.32) return soil
   return across > 0.24 || along > 0.36 ? "#a98e67" : grain > 0.78 ? "#e6d0a3" : "#cdb68b"
 }
 
@@ -290,8 +290,8 @@ export function paintCoastFoam(bitmap: Bitmap, frame: MapFrame, map: TileMap, sl
       const a = isoToScreen(frame, tile.col + u0, tile.row + v0, -slab)
       const b = isoToScreen(frame, tile.col + u1, tile.row + v1, -slab)
       for (let i = 1; i < 16; i++) {
-        const x = Math.round(a.x + ((b.x - a.x) * i) / 16)
-        const y = Math.round(a.y + ((b.y - a.y) * i) / 16)
+        const x = round(a.x + ((b.x - a.x) * i) / 16)
+        const y = round(a.y + ((b.y - a.y) * i) / 16)
         const picnicShore = picnicShoreInfluence(map, tile, dc, dr, i / 16)
         for (let drift = 1; drift < 6; drift++) {
           const salt = hash(x, y + drift, 91)
@@ -313,4 +313,135 @@ export function paintCoastFoam(bitmap: Bitmap, frame: MapFrame, map: TileMap, sl
       }
     }
   }
+}
+
+// --- Organic coast faces ---------------------------------------------------------------------
+// The raycast island paints every exposed cliff pixel through `coastFaceColor`, with the face's
+// depth below its moss lip, its height above the waterline and a lambert term from the blurred
+// coast normal. Every colour comes from these fixed ramps.
+
+export type CoastFaceStyle = "cove" | "harbor" | "sandstone" | "crag" | "terrace"
+
+/** Five-step lit ramps (deep shadow → sunlit cap) per regional rock. */
+export const coastFaceRamps: Record<CoastFaceStyle, readonly string[]> = {
+  cove: ["#9a8a66", "#ad9c74", "#c1ae84", "#d2c095", "#e2d2aa"],
+  harbor: ["#7e735d", "#8e8066", "#a18f72", "#b7a37f", "#c6b493"],
+  sandstone: ["#645443", "#857153", "#a08a65", "#bca47b", "#d3bd93"],
+  crag: ["#38423f", "#47524d", "#5a655e", "#717c73", "#8e978c"],
+  terrace: ["#8a856d", "#a29c82", "#b9b398", "#cdc7ac", "#ddd8bf"],
+}
+export const coastWetBand: Record<CoastFaceStyle, readonly [string, string]> = {
+  cove: ["#7f816a", "#958f6f"],
+  harbor: ["#586e5e", "#6e7a63"],
+  sandstone: ["#5b6652", "#717762"],
+  crag: ["#2f4643", "#3f5650"],
+  terrace: ["#56695c", "#6b7a68"],
+}
+export const coastMoss = {
+  light: "#93a65c",
+  mid: "#78904f",
+  base: "#5f7a45",
+  shadow: "#4d6444",
+  undercut: "#3e463a",
+  undercutLight: "#545748",
+} as const
+/** The dark line where rock enters the sea, so the island sits in the water. */
+export const waterlineContact = "#2f4b48"
+export const stairTread = ["#d6d0b4", "#b4ad92", "#8f8970"] as const
+
+/** Ordered 4 × 4 Bayer threshold in [0, 1). */
+const bayerMatrix = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5] as const
+export const bayerAt = (x: number, y: number) => (bayerMatrix[(y & 3) * 4 + (x & 3)]! + 0.5) / 16
+
+export interface FaceSample {
+  style: CoastFaceStyle
+  /** Screen pixel. */
+  x: number
+  y: number
+  /** Pixels below the face's top edge. */
+  depth: number
+  /** Pixels above the waterline contact (0 = the contact row). */
+  fromBottom: number
+  /** Elevation of the face's top edge, in art pixels. */
+  top: number
+  /** -1 (turned away from the light) to 1 (facing it). */
+  lit: number
+  /** Arc length along the coast, for per-stretch variety. */
+  along: number
+  /** True for a coastal cliff standing in the sea; false for an inland riser or bank. */
+  sea: boolean
+  /** Full height of this face in pixels (top minus foot). */
+  height: number
+}
+
+/** Mossy teeth hang a varying length from each lip, in groups of 2-3 pixels. */
+export function mossLipLength(x: number, style: CoastFaceStyle) {
+  if (style === "cove") return 1
+  const group = floor((x + floor(hash(x >> 3, 0, 401) * 3)) / 3)
+  const tooth = hash(group, 1, 402)
+  const base = style === "crag" ? 1.4 : style === "terrace" ? 2.2 : 1.8
+  return (
+    base +
+    (tooth > 0.78 ? 2.6 : tooth > 0.5 ? 1.2 : tooth > 0.3 ? 0.4 : 0) +
+    (x % 2 && tooth > 0.85 ? 0.8 : 0)
+  )
+}
+
+export function coastFaceColor(f: FaceSample): string {
+  const { style, x, y, depth, fromBottom, top, lit, along, sea, height } = f
+  const ramp = coastFaceRamps[style]
+  if (sea && fromBottom === 0) return waterlineContact
+  if (style === "cove") {
+    // A soft sand lip down to the swash, darker and wetter towards the waterline.
+    if (sea && fromBottom <= 1) return wetSandRamp[1]
+    return depth < 1.6 ? beachLip[1] : beachLip[0]
+  }
+  // Short risers keep most of their height as lit stone: the lip and undercut scale down.
+  const lip = min(mossLipLength(x, style), 1.6 + height * 0.2)
+  const undercut = height >= 12 ? 2 : 1
+  if (depth < lip) {
+    if (depth < 1) return lit > 0.2 ? coastMoss.light : coastMoss.mid
+    return depth > lip - 1 ? coastMoss.shadow : lit > 0 ? coastMoss.mid : coastMoss.base
+  }
+  // A dark undercut under the overhang, lighter where the lip is short.
+  if (depth < lip + undercut)
+    return lip > 2.5 && depth < lip + 1 ? coastMoss.undercut : coastMoss.undercutLight
+  const wetBand = sea ? 2 + (hash(x >> 1, 7, 403) > 0.6 ? 1 : 0) : 0
+  if (sea && fromBottom <= wetBand) return coastWetBand[style][fromBottom <= 1 ? 0 : 1]
+  // Horizontal strata, offset by elevation so neighbouring columns share their ledges.
+  const crag = style === "crag"
+  const elevation = top - depth + (noise(x, along * 4, crag ? 7 : 11, 404) - 0.5) * (crag ? 6 : 3)
+  const course = crag ? 5 : style === "terrace" ? 6 : 5
+  const band = floor(elevation / course)
+  const inBand = elevation - band * course
+  const blockWidth = crag ? 7 + floor(hash(band, 3, 409) * 6) : style === "sandstone" ? 12 : 9
+  const across = x + band * 5 + (noise(x, band, 6, 405) - 0.5) * (crag ? 7 : 4)
+  const block = floor(across / blockWidth)
+  const joint = across - block * blockWidth
+  const shade = hash(block, band, 406)
+  let level = lit > 0.55 ? 3 : lit > 0.12 ? 2 : lit > -0.35 ? 1 : 0
+  if (shade > 0.72) level += 1
+  else if (shade < 0.2) level -= 1
+  // The top course of each ledge catches the sun; the bottom row sits in shadow.
+  if (inBand > course - 1.05) level += 1
+  else if (inBand < 0.9) level -= 1
+  // Vertical fissures break the courses (crags get more, sandstone fewer).
+  // They are partial: each runs only part-way down its course, so blocks never close into boxes.
+  const fissureRate = style === "crag" ? 0.26 : style === "sandstone" ? 0.18 : 0.26
+  if (
+    joint < 0.9 &&
+    hash(block, band, 407) < fissureRate &&
+    inBand > hash(block, band, 410) * course * 0.55
+  )
+    level = min(level, 0)
+  if (style === "crag" && hash(x, y, 408) > 0.97) level -= 1
+  return ramp[max(0, min(4, level))]!
+}
+
+const beachLip = ["#a99d77", "#bfae86"] as const
+
+/** Dark stone stairs where the north trail climbs a terrace riser. */
+export function stairColor(depth: number, lit: number) {
+  const step = floor(depth) % 3
+  return step === 0 ? stairTread[lit > 0 ? 0 : 1] : step === 1 ? stairTread[1] : stairTread[2]
 }

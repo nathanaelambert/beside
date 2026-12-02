@@ -1,7 +1,7 @@
 import type { ScreenPoint } from "./projection"
 import { isoToScreen, screenToIso, type MapFrame } from "./projection"
-import { hitTest, opaqueAt, type Drawable } from "./scene"
-import type { TileMap } from "./tilemap"
+import { hitTest, opaqueAt, type Drawable, type ZoneState } from "./scene"
+import { mapBounds, type TileMap } from "./tilemap"
 
 export interface IslandLayer {
   key: string
@@ -15,6 +15,8 @@ export interface IslandLayer {
   signHere?: Drawable
   /** Index into islandPalettes: the island's grass and blanket colours. */
   palette?: number
+  /** Expansion zones on an organic island, with their unlock state. */
+  zones?: readonly ZoneState[]
 }
 
 export const ISLAND_SIZE = { width: 552, height: 348 }
@@ -64,13 +66,14 @@ export function onIsland(island: IslandLayer, point: ScreenPoint, padding = 0) {
   const x = point.x - island.offset.x
   const y = point.y - island.offset.y
   // Test both top and slab planes, conservatively treating the island's pond as land too.
+  const { minCol, minRow, endCol, endRow } = mapBounds(island.map)
   return [0, -14].some((lift) => {
     const { u, v } = screenToIso(island.frame, x, y, lift)
     return (
-      u >= -padding &&
-      v >= -padding &&
-      u <= island.map.cols + padding &&
-      v <= island.map.rows + padding
+      u >= minCol - padding &&
+      v >= minRow - padding &&
+      u <= endCol + padding &&
+      v <= endRow + padding
     )
   })
 }
@@ -152,6 +155,11 @@ export function zoomStops(pixelRatio: number, multipleIslands: boolean) {
 export function signScale(pixelRatio: number) {
   const ratio = Math.max(1, pixelRatio)
   return Math.max(2, Math.round(ratio * 1.34)) / ratio
+}
+
+/** The opening zoom for a viewport: closer on wide screens, snapped to a crisp stop. */
+export function defaultZoom(width: number, pixelRatio: number) {
+  return snapZoom(width >= 700 ? 3 : 2, zoomStops(pixelRatio, true))
 }
 
 export function stepZoom(zoom: number, direction: 1 | -1, stops: readonly number[]) {

@@ -1,1 +1,1 @@
-export const latestMigration = "011_homebase_avatars_and_guests.sql";
+export const latestMigration = "012_island_expansions.sql";

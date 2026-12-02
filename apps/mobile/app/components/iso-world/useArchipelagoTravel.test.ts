@@ -1,9 +1,5 @@
-import { act, renderHook } from "@testing-library/react-native"
-import { useReducedMotion } from "react-native-reanimated"
+import { act, renderHook, waitFor } from "@testing-library/react-native"
 
-import { archipelagoLayout, type IslandLayer } from "./archipelago"
-import { homeFrame } from "./scene"
-import { meadowTileMap } from "./tilemap"
 import { useArchipelagoTravel } from "./useArchipelagoTravel"
 import { avatarsForMembers } from "../pixel-world/avatars"
 
@@ -11,54 +7,85 @@ jest.mock("@react-navigation/native", () => ({
   useFocusEffect: (callback: () => void) =>
     jest.requireActual("react").useEffect(callback, [callback]),
 }))
-jest.mock("react-native-reanimated", () => ({ useReducedMotion: jest.fn() }))
+jest.mock("react-native-reanimated", () => ({ useReducedMotion: jest.fn(() => false) }))
 
-const offsets = archipelagoLayout(["project", "family", "crew"])
-const layers: IslandLayer[] = Object.entries(offsets).map(([key, offset]) => ({
-  key,
-  offset,
-  map: meadowTileMap(),
-  frame: homeFrame,
-  drawables: [],
-}))
 const avatar = avatarsForMembers([{ id: "you", name: "Mosaab" }])[0]!
 
-beforeEach(() => {
-  jest.mocked(useReducedMotion).mockReturnValue(false)
-})
-
-it("locks travel until the arrival callback, then changes focus exactly once", () => {
+function setup(prepare = jest.fn(async (id: string) => ({ name: `Island ${id}` }))) {
+  const onSwap = jest.fn()
   const onArrive = jest.fn()
-  const { result } = renderHook(() =>
-    useArchipelagoTravel({ layers, focusedId: "project", avatar, arrivalZoom: 2, onArrive }),
+  const onError = jest.fn()
+  const hook = renderHook(() =>
+    useArchipelagoTravel({ focusedId: "project", avatar, prepare, onSwap, onArrive, onError }),
   )
+  return { ...hook, prepare, onSwap, onArrive, onError }
+}
+
+it("loads the destination first, then departs, swaps behind the mist and docks once", async () => {
+  const { result, prepare, onSwap, onArrive } = setup()
   act(() => {
     expect(result.current.travel("family")).toBe(true)
   })
-  expect(onArrive).not.toHaveBeenCalled()
-  expect(result.current.voyage?.avatar.key).toBe("you")
-  const path = result.current.voyage?.path
+  expect(result.current.passage?.phase).toBe("loading")
+  expect(prepare).toHaveBeenCalledWith("family")
+  await waitFor(() => expect(result.current.passage?.phase).toBe("departing"))
+  expect(result.current.passage).toMatchObject({
+    toId: "family",
+    destinationName: "Island family",
+    avatar: { key: "you" },
+  })
+  // Only one passage at a time.
   act(() => {
     expect(result.current.travel("crew")).toBe(false)
   })
-  expect(result.current.voyage?.path).toBe(path)
+  expect(onSwap).not.toHaveBeenCalled()
+  act(() => result.current.swap())
+  expect(onSwap).toHaveBeenCalledWith("family")
+  expect(result.current.passage?.phase).toBe("arriving")
+  act(() => result.current.swap())
+  expect(onSwap).toHaveBeenCalledTimes(1)
+  expect(onArrive).not.toHaveBeenCalled()
   act(() => result.current.arrive())
-  expect(onArrive).toHaveBeenCalledTimes(1)
   expect(onArrive).toHaveBeenCalledWith("family")
-  expect(result.current.voyage).toBeUndefined()
+  expect(result.current.passage).toBeUndefined()
   act(() => result.current.arrive())
   expect(onArrive).toHaveBeenCalledTimes(1)
 })
 
-it("cuts directly to the destination with reduced motion", () => {
-  jest.mocked(useReducedMotion).mockReturnValue(true)
-  const onArrive = jest.fn()
-  const { result } = renderHook(() =>
-    useArchipelagoTravel({ layers, focusedId: "project", avatar, arrivalZoom: 2, onArrive }),
+it("leaves the current island untouched when the destination cannot load", async () => {
+  const { result, onSwap, onArrive, onError } = setup(
+    jest.fn(async (_id: string): Promise<{ name: string }> => {
+      throw new Error("Offline")
+    }),
   )
   act(() => {
     result.current.travel("family")
   })
-  expect(onArrive).toHaveBeenCalledWith("family")
-  expect(result.current.voyage).toBeUndefined()
+  await waitFor(() => expect(result.current.passage).toBeUndefined())
+  expect(onError).toHaveBeenCalledWith("family")
+  expect(onSwap).not.toHaveBeenCalled()
+  expect(onArrive).not.toHaveBeenCalled()
+})
+
+it("skips straight to the docked destination, swapping first if still departing", async () => {
+  const { result, onSwap, onArrive } = setup()
+  act(() => {
+    result.current.travel("crew")
+  })
+  // Skipping while the garden loads does nothing.
+  act(() => result.current.skip())
+  expect(onArrive).not.toHaveBeenCalled()
+  await waitFor(() => expect(result.current.passage?.phase).toBe("departing"))
+  act(() => result.current.skip())
+  expect(onSwap).toHaveBeenCalledWith("crew")
+  expect(onArrive).toHaveBeenCalledWith("crew")
+  expect(result.current.passage).toBeUndefined()
+})
+
+it("ignores travel to the island you are already on", () => {
+  const { result, prepare } = setup()
+  act(() => {
+    expect(result.current.travel("project")).toBe(false)
+  })
+  expect(prepare).not.toHaveBeenCalled()
 })

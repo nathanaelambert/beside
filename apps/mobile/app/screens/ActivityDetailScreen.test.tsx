@@ -112,7 +112,12 @@ beforeEach(() => {
   jest.mocked(besideApi.state).mockResolvedValue(snapshot)
   jest.mocked(besideApi.schedules).mockResolvedValue([])
   jest.mocked(besideApi.rewardAgreements).mockResolvedValue([])
-  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [] })
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+    layoutId: "meadow-v1",
+    expansions: [],
+    oak: null,
+    rewards: [],
+  })
   jest
     .mocked(besideApi.createMilestone)
     .mockResolvedValue({ entityId: "second-read", duplicate: false })

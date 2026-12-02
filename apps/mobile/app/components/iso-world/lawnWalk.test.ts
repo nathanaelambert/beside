@@ -1,7 +1,8 @@
 import { tileCentre } from "./homeWorld"
 import { lawnAccess, lawnWalk, meadowCell } from "./lawnWalk"
 import { isoToScreen, mapFrame } from "./projection"
-import { meadowTileMap, tileAt, tileMapFromRows } from "./tilemap"
+import { homeFrame } from "./scene"
+import { islandTileMap, meadowTileMap, tileAt, tileMapFromRows } from "./tilemap"
 
 it("takes the shortest open route around water and props, across path and blanket", () => {
   const map = tileMapFromRows(["ggggg", "gbwpg", "ggpgg"])
@@ -135,4 +136,35 @@ it("prefers an open detour to cutting across a seated member's blanket cell", ()
     tileCentre(2, 1),
     tileCentre(2, 0),
   ])
+})
+
+describe("organic island", () => {
+  const map = islandTileMap()
+  const frame = homeFrame
+  const tap = (col: number, row: number) =>
+    isoToScreen(frame, col + 0.5, row + 0.5, Math.max(0, tileAt(map, col, row)?.lift ?? 0))
+
+  it("keeps walkers out of locked expansions and lets them through a cleared trailhead", () => {
+    const start = tileCentre(2, 7)
+    expect(tileAt(map, -3, 7)?.kind).toBe("grass")
+    expect(lawnWalk(lawnAccess(map, []), frame, start, tap(-3, 7))).toBeUndefined()
+    const walk = lawnWalk(
+      lawnAccess(map, [], undefined, ["driftwood-cove"]),
+      frame,
+      start,
+      tap(-3, 7),
+    )
+    expect(walk?.cell).toEqual({ col: -3, row: 7 })
+    // The route leaves the meadow through the west trailhead's path.
+    expect(walk?.route.map(meadowCell)).toContainEqual({ col: 0, row: 7 })
+    expect(walk?.route.map(meadowCell)).toContainEqual({ col: -1, row: 7 })
+  })
+
+  it("climbs Mossback's terraces only on the north trail", () => {
+    const start = tileCentre(6, 2)
+    const access = lawnAccess(map, [], undefined, ["mossback-rise"])
+    const walk = lawnWalk(access, frame, start, tap(6, -3))
+    expect(walk?.cell).toEqual({ col: 6, row: -3 })
+    expect(walk?.route.map(meadowCell).every(({ col }) => col === 6)).toBe(true)
+  })
 })
