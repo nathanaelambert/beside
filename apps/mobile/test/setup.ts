@@ -12,6 +12,12 @@ const RenderableImage = forwardRef<unknown, ReactNative.ImageProps>(
   },
 )
 
+// The Expo native streaming module is not loaded by Jest; use its web-equivalent
+// transport. Streaming frames are exercised in api-client and browser E2E tests.
+jest.doMock("expo/fetch", () => ({
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init),
+}))
+
 // libraries to mock
 jest.doMock("react-native", () => {
   // Extend ReactNative

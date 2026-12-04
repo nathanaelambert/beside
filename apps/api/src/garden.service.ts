@@ -25,6 +25,8 @@ import {
 } from "@beside/domain/island-expansions";
 import type { PoolClient } from "pg";
 import { DatabaseService } from "./db/database.service.ts";
+import { readFirstTour, startFirstTour } from "./first-island-tour.ts";
+import { createBoardMilestone } from "./intro-board-milestone.ts";
 import { rewardBuildReadyAt } from "./reward-construction.ts";
 
 function rejectPlacement(rejection: PlacementRejection | null) {
@@ -51,6 +53,50 @@ export class GardenService {
     return this.database.transaction(false, (client) =>
       this.read(client, userId, homebaseId),
     );
+  }
+
+  startTour(userId: string, homebaseId: string) {
+    return this.database.transaction(true, async (c) => {
+      await startFirstTour(c, homebaseId, userId);
+      return this.read(c, userId, homebaseId);
+    });
+  }
+
+  createIntroMilestone(userId: string, homebaseId: string, name: string) {
+    return this.database.transaction(true, async (c) => {
+      const current = await this.read(c, userId, homebaseId);
+      if (current.introMilestone) return current;
+      await createBoardMilestone(c, userId, homebaseId, name, current);
+      return this.read(c, userId, homebaseId);
+    });
+  }
+
+  completeIntroWalk(
+    userId: string,
+    homebaseId: string,
+    destination: MeadowPoint,
+    guest: boolean,
+  ) {
+    return this.database.transaction(true, async (c) => {
+      const garden = await this.read(c, userId, homebaseId); // includes membership authorization
+      if (garden.introReward?.earned) return garden;
+      if (!guest && !garden.oak)
+        throw new ConflictException(
+          "Plant the island oak before the welcome walk.",
+        );
+      rejectPlacement(
+        checkMeadowPlacement(
+          destination,
+          [...garden.rewards, ...(garden.oak ? [garden.oak] : [])],
+          unlockedIslandZones(garden.expansions),
+        ),
+      );
+      await c.query(
+        "INSERT INTO player_intro_completion(player_id) VALUES ($1) ON CONFLICT (player_id) DO NOTHING",
+        [userId],
+      );
+      return this.read(c, userId, homebaseId);
+    });
   }
 
   plant(userId: string, homebaseId: string, position: PlantStarterOakInput) {
@@ -100,7 +146,12 @@ export class GardenService {
           "This reward lands once everyone completes its milestone.",
         );
       const current = garden.rewards.find((row) => row.rewardId === rewardId);
-      if (current?.x === x && current.y === y) return garden;
+      // The transaction already holds the shared write lock. A late build is not a move.
+      if (
+        current &&
+        (position.onlyIfUnplaced || (current.x === x && current.y === y))
+      )
+        return garden;
       const others: MeadowPoint[] = [
         ...(garden.oak ? [garden.oak] : []),
         ...garden.rewards.filter((row) => row.rewardId !== rewardId),
@@ -156,19 +207,26 @@ export class GardenService {
     const { rows } = await client.query<{
       x: number | null;
       y: number | null;
-      earnedRewards: number;
+      revision: string;
+      intro_earned: boolean;
+      intro_id: string | null;
+      intro_activity_id: string | null;
+      intro_name: string | null;
+      intro_completed: boolean;
     }>(
-      `SELECT oak.x, oak.y, (
-         SELECT count(DISTINCT r.id)::int FROM reward AS r
-         WHERE r.homebase_id = member.connection_id AND r.obtained_at IS NOT NULL
-       ) AS "earnedRewards"
-       FROM homebase_member AS member
+      `SELECT oak.x, oak.y, h.garden_revision::text AS revision,
+       EXISTS (SELECT 1 FROM player_intro_completion p WHERE p.player_id=member.user_id) AS intro_earned,
+       personal.id AS intro_id, personal.activity_id AS intro_activity_id, personal.name AS intro_name,
+       EXISTS (SELECT 1 FROM activity_log l WHERE l.milestone_id=personal.id AND l.author_user_id=member.user_id AND l.is_success) AS intro_completed
+       FROM homebase_member AS member JOIN homebase h ON h.id = member.connection_id
        LEFT JOIN homebase_starter_oak AS oak ON oak.homebase_id = member.connection_id
+       LEFT JOIN intro_board_milestone b ON b.player_id=member.user_id AND b.homebase_id=h.id
+       LEFT JOIN milestone personal ON personal.id=b.milestone_id
        WHERE member.connection_id = $1 AND member.user_id = $2`,
       [homebaseId, userId],
     );
     if (!rows.length) throw new NotFoundException("Home base not found.");
-    const { x, y, earnedRewards } = rows[0]!;
+    const { x, y, revision } = rows[0]!;
     const oak: HomebaseGarden["oak"] =
       x === null || y === null ? null : { x, y, itemId: starterOakItemId };
     const placed = await client.query<{
@@ -189,6 +247,18 @@ export class GardenService {
        ORDER BY p.placed_at, p.reward_id`,
       [homebaseId],
     );
+    const waiting = await client.query<{
+      id: string;
+      itemId: string;
+      obtainedAt: Date;
+    }>(
+      `SELECT r.id, r.item_id AS "itemId", r.obtained_at AS "obtainedAt"
+       FROM reward r
+       WHERE r.homebase_id = $1 AND r.obtained_at IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM reward_placement p WHERE p.reward_id = r.id)
+       ORDER BY r.obtained_at, r.row_order`,
+      [homebaseId],
+    );
     const expansions = await client.query<{
       zoneId: ExpansionZoneId;
       unlockedAt: Date;
@@ -200,7 +270,22 @@ export class GardenService {
       [homebaseId],
     );
     return {
+      firstTour: await readFirstTour(client, homebaseId, userId),
+      introReward: { points: 10, earned: rows[0]!.intro_earned },
+      introMilestone: rows[0]!.intro_id
+        ? {
+            id: rows[0]!.intro_id,
+            activityId: rows[0]!.intro_activity_id!,
+            name: rows[0]!.intro_name!,
+            completed: rows[0]!.intro_completed,
+          }
+        : null,
       layoutId: MEADOW_LAYOUT_ID,
+      revision,
+      unplacedRewards: waiting.rows.map((reward) => ({
+        ...reward,
+        obtainedAt: reward.obtainedAt.toISOString(),
+      })),
       expansions: islandExpansionProgress(
         expansions.rows.map((row) => ({
           ...row,
@@ -208,7 +293,7 @@ export class GardenService {
         })),
         {
           starterOak: oak ? 1 : 0,
-          earnedRewards,
+          earnedRewards: waiting.rows.length + placed.rows.length,
           placedRewards: placed.rows.length,
         },
       ),

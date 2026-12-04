@@ -7,16 +7,25 @@ import { inviteQrArt, inviteUrl } from "@/utils/inviteQr"
 
 import { activityWorldStyles, WorldButton } from "./ActivityWorld"
 import { PixelArtSprite } from "./BesideMark"
+import { InviteRosterStatus } from "./iso-world/IslandArrival"
+import type { IslandArrival } from "./iso-world/useHomebaseLive"
+import type { Avatar } from "./pixel-world/avatars"
 import { Screen } from "./Screen"
 import { Text } from "./Text"
 
 export function InviteQrSheet({
   homebaseName,
   inviteCode,
+  memberCount,
+  arrival,
+  arrivalAvatar,
   onClose,
 }: {
   homebaseName: string
   inviteCode: string
+  memberCount?: number
+  arrival?: IslandArrival
+  arrivalAvatar?: Avatar
   onClose: () => void
 }) {
   const url = inviteUrl(inviteCode, Platform.OS === "web" ? window.location.origin : undefined)
@@ -75,6 +84,9 @@ export function InviteQrSheet({
               />
               <WorldButton text="Close" style={styles.action} onPress={onClose} />
             </View>
+            {memberCount !== undefined && (
+              <InviteRosterStatus count={memberCount} arrival={arrival} avatar={arrivalAvatar} />
+            )}
           </View>
         </Screen>
       </SafeAreaView>

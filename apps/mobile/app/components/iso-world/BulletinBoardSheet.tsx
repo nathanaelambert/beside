@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native"
-import type { ApiState } from "@beside/api-client"
+import type { ApiState, HomebaseGarden } from "@beside/api-client"
 import type { PixelArt } from "@beside/rewards"
 import Animated, {
   useAnimatedStyle,
@@ -18,6 +18,13 @@ import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 
+import { BoardMilestoneDraft, BoardMilestoneNote, type BoardDraft } from "./BoardMilestone"
+import {
+  MilestoneFocusOverlay,
+  MilestoneHintSkip,
+  useMilestoneFocus,
+  useMilestoneHint,
+} from "./MilestoneFocus"
 import { SheetScrim } from "./SheetScrim"
 
 type ActivityRow = {
@@ -110,6 +117,8 @@ export function BulletinBoardSheet({
   connectionId,
   homebaseName,
   state,
+  draft,
+  milestone,
   onSelectActivity,
   onCreateActivity,
   onClose,
@@ -117,13 +126,26 @@ export function BulletinBoardSheet({
   connectionId: string
   homebaseName: string
   state: ApiState
-  onSelectActivity: (activityId: string) => void
+  draft?: BoardDraft
+  milestone?: HomebaseGarden["introMilestone"]
+  onSelectActivity: (activityId: string, guideMilestoneId?: string) => void
   onCreateActivity: () => void
   onClose: () => void
 }) {
   const insets = useSafeAreaInsets()
   const reduceMotion = useReducedMotion()
   const reveal = useSharedValue(reduceMotion ? 1 : 0)
+  const milestoneActivityId =
+    milestone?.activityId ??
+    (milestone ? state.milestones.find((m) => m.id === milestone.id)?.activityId : undefined)
+  // Never guide a note into completion in the same opening in which the player saved it.
+  const entryNote = useRef(!draft && !milestone?.completed ? milestone?.id : undefined).current
+  const hint = useMilestoneHint(
+    entryNote && entryNote === milestone?.id && !milestone.completed && milestoneActivityId
+      ? entryNote
+      : undefined,
+  )
+  const focus = useMilestoneFocus(hint.active)
   const [rows, setRows] = useState<ActivityRow[]>()
   const [loading, setLoading] = useState(true)
 
@@ -136,7 +158,9 @@ export function BulletinBoardSheet({
     const serverNow = Date.parse(state.serverTime ?? "")
     const now = Number.isFinite(serverNow) ? serverNow : Date.now()
     const activities = state.activities
-      .filter((activity) => activity.connectionId === connectionId)
+      .filter(
+        (activity) => activity.connectionId === connectionId && activity.id !== milestoneActivityId,
+      )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     const items = new Map(state.rewardItems.map((item) => [item.id, item]))
     const rewards = new Map(state.rewards.map((reward) => [reward.id, reward]))
@@ -185,7 +209,7 @@ export function BulletinBoardSheet({
     return () => {
       active = false
     }
-  }, [connectionId, state])
+  }, [connectionId, state, milestoneActivityId])
 
   const revealStyle = useAnimatedStyle(() => ({
     opacity: reveal.value,
@@ -193,7 +217,14 @@ export function BulletinBoardSheet({
   }))
 
   return (
-    <View style={styles.overlay} pointerEvents="box-none" testID="bulletin-board-sheet">
+    <View
+      ref={focus.host}
+      collapsable={false}
+      onLayout={focus.measure}
+      style={styles.overlay}
+      pointerEvents="box-none"
+      testID="bulletin-board-sheet"
+    >
       <SheetScrim onClose={onClose} />
       <Animated.View
         style={[styles.sheet, { paddingBottom: Math.max(14, insets.bottom + 2) }, revealStyle]}
@@ -230,9 +261,35 @@ export function BulletinBoardSheet({
         <ScrollView
           style={styles.list}
           contentContainerStyle={styles.listContent}
+          onScroll={hint.active ? focus.measure : undefined}
+          scrollEventThrottle={16}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {!rows?.length ? (
+          {draft ? (
+            <BoardMilestoneDraft {...draft} />
+          ) : milestone ? (
+            <>
+              <View ref={focus.target} onLayout={focus.measure} collapsable={false}>
+                <BoardMilestoneNote
+                  milestone={milestone}
+                  onOpen={
+                    milestoneActivityId
+                      ? () =>
+                          onSelectActivity(
+                            milestoneActivityId,
+                            hint.active ? milestone.id : undefined,
+                          )
+                      : undefined
+                  }
+                />
+              </View>
+              {hint.active && (
+                <MilestoneHintSkip testID="intro-return-board-guide-skip" onPress={hint.skip} />
+              )}
+            </>
+          ) : null}
+          {draft || (milestone && !rows?.length) ? null : !rows?.length ? (
             <View style={styles.empty}>
               <View style={styles.tack} pointerEvents="none">
                 <PixelArtSprite art={pushpinArt} scale={2} />
@@ -305,15 +362,18 @@ export function BulletinBoardSheet({
           )}
         </ScrollView>
 
-        <Pressable
-          testID="homebase-create-activity"
-          accessibilityRole="button"
-          onPress={onCreateActivity}
-          style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
-        >
-          <Text text="Post new activity" weight="semiBold" style={styles.primaryText} />
-        </Pressable>
+        {!draft && (
+          <Pressable
+            testID="homebase-create-activity"
+            accessibilityRole="button"
+            onPress={onCreateActivity}
+            style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
+          >
+            <Text text="Post new activity" weight="semiBold" style={styles.primaryText} />
+          </Pressable>
+        )}
       </Animated.View>
+      {hint.active && <MilestoneFocusOverlay box={focus.box} testID="intro-return-board-guide" />}
     </View>
   )
 }

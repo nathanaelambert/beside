@@ -46,6 +46,7 @@ import {
 import type { Bitmap } from "./bitmap"
 import { paintIsland } from "./coastPaint"
 import { FoliageSprite } from "./FoliageSprite"
+import { greetingHopMs, greetingLift, greetingProgress, islandHelloArt } from "./islandArrivalArt"
 import { fixtureAlertBadgeArt, fixtureAlertBadgeAsset, type FixtureKind } from "./islandFixturesArt"
 import { recolor } from "./islandPalettes"
 import { lawnCellAt, type LawnCell } from "./lawnWalk"
@@ -65,7 +66,9 @@ import { activeDrawable, fixtureKey, hitTest, type Drawable, type HitTarget } fr
 import { artImage, bitmapImage, sampling } from "./skia"
 import { paintSurfaceFinish } from "./surfaceFinish"
 import { tileAt, type TileMap } from "./tilemap"
+import { TourSpotlight, tourMaskPath, tourWorldAnchor, type TourGuide } from "./TourSpotlight"
 import type { TreeFamilyId } from "./treeFamilyArt"
+import type { IslandArrival } from "./useHomebaseLive"
 import { useRewardCountdown } from "./useRewardCountdown"
 import { voyagePoint, type VoyagePath } from "./voyage"
 import { Boat } from "./VoyageBoat"
@@ -235,6 +238,55 @@ function AvatarFrames({
   )
 }
 
+function AvatarGreeting({
+  drawable,
+  avatar,
+  startedAt,
+}: {
+  drawable: Drawable
+  avatar: Avatar
+  startedAt: number
+}) {
+  const reduced = useReducedMotion()
+  const progress = useSharedValue(1)
+  useEffect(() => {
+    if (reduced) {
+      progress.value = 1
+      return
+    }
+    const initial = greetingProgress(startedAt)
+    progress.value = initial
+    progress.value = withTiming(1, {
+      duration: greetingHopMs * (1 - initial),
+      easing: Easing.linear,
+    })
+    return () => cancelAnimation(progress)
+  }, [progress, reduced, startedAt])
+  const hop = useDerivedValue(() => [{ translateY: -Math.round(greetingLift(progress.value, 6)) }])
+  const balloonWidth = islandHelloArt.pixels[0]!.length
+  const balloonHeight = islandHelloArt.pixels.length
+  return (
+    <Group transform={hop}>
+      <Image
+        image={artImage(avatar.frames.wave ?? avatar.frames.idle)}
+        x={drawable.x}
+        y={drawable.y}
+        width={drawable.width}
+        height={drawable.height}
+        sampling={sampling}
+      />
+      <Image
+        image={artImage(islandHelloArt)}
+        x={Math.round(drawable.baseX - balloonWidth / 2)}
+        y={Math.round(drawable.y - balloonHeight - 2)}
+        width={balloonWidth}
+        height={balloonHeight}
+        sampling={sampling}
+      />
+    </Group>
+  )
+}
+
 type SpriteNodeProps = {
   drawable: Drawable
   image: SkImage | null
@@ -337,12 +389,14 @@ const DrawableNode = memo(function DrawableNode({
   animateFoliage = false,
   matureTrees,
   selected = false,
+  greetingStart,
 }: {
   drawable: Drawable
   tick: SharedValue<number>
   animateFoliage?: boolean
   matureTrees?: MatureTrees
   selected?: boolean
+  greetingStart?: number
 }) {
   const { source, treeArt } = drawable
   const artAsset =
@@ -389,7 +443,16 @@ const DrawableNode = memo(function DrawableNode({
         </Group>
       )}
       {source.type === "avatar" ? (
-        <AvatarFrames drawable={drawable} avatar={source.avatar} tick={tick} />
+        greetingStart === undefined ? (
+          <AvatarFrames drawable={drawable} avatar={source.avatar} tick={tick} />
+        ) : (
+          <AvatarGreeting
+            key={greetingStart}
+            drawable={drawable}
+            avatar={source.avatar}
+            startedAt={greetingStart}
+          />
+        )
       ) : artAsset !== undefined && drawable.altArtAsset !== undefined ? (
         <PulsingAssetSprite
           drawable={drawable}
@@ -556,6 +619,7 @@ export type IsoWorldCanvasProps = SceneProps & {
     onPress: () => void
     extraActions?: readonly WorldPopupAction[]
   }
+  tourGuide?: TourGuide
   fixtureTriggers?: readonly FixtureTrigger[]
   fixturePopup?: FixturePopup
   vacantPicnicSeat?: LawnCell
@@ -567,6 +631,7 @@ export type IsoWorldCanvasProps = SceneProps & {
   interactive?: boolean
   accessibilityLabel?: string
   showConstruction?: boolean
+  memberArrival?: IslandArrival
   voyage?: CanvasVoyage
   onArrival?: () => void
   /** Clears a newly unlocked zone's scrub and mist in a stepped wave. */
@@ -683,6 +748,7 @@ const IslandNodes = memo(function IslandNodes({
   ratio,
   focused,
   constructionViewport,
+  memberArrival,
   animateFoliage,
   matureTrees,
   reveal,
@@ -701,6 +767,7 @@ const IslandNodes = memo(function IslandNodes({
   ratio: number
   focused: boolean
   constructionViewport?: Viewport
+  memberArrival?: IslandArrival
   animateFoliage: boolean
   matureTrees: MatureTrees
 }) {
@@ -805,6 +872,11 @@ const IslandNodes = memo(function IslandNodes({
             animateFoliage={animateFoliage && focused}
             matureTrees={matureTrees}
             selected={focused && drawable.key === selectedKey}
+            greetingStart={
+              focused && memberArrival && drawable.key === `avatar-${memberArrival.id}`
+                ? memberArrival.startedAt
+                : undefined
+            }
           />
         ),
       )}
@@ -863,6 +935,7 @@ export function IsoWorldCanvas({
   resetCamera = 0,
   selectedKey,
   editAvatarAction,
+  tourGuide,
   fixtureTriggers,
   fixturePopup,
   vacantPicnicSeat,
@@ -873,6 +946,7 @@ export function IsoWorldCanvas({
   interactive = true,
   accessibilityLabel,
   showConstruction,
+  memberArrival,
   onTap,
   onPinch,
   voyage,
@@ -932,8 +1006,13 @@ export function IsoWorldCanvas({
   const lastZoom = useRef(zoom)
   const preSheetCamera = useRef<{ x: number; y: number } | null>(null)
   const destination = islandPoint(focused, focus.u, focus.v)
-  const focusX = destination.x
-  const focusY = destination.y
+  const guideAnchor =
+    interactive && !voyage && tourGuide
+      ? tourWorldAnchor(focused, tourGuide.kind, previewTile)
+      : undefined
+  const focusX = guideAnchor?.x ?? destination.x
+  const focusY = guideAnchor?.y ?? destination.y
+  const guided = !!guideAnchor
   const minX = bounds.x
   const minY = bounds.y
   const maxX = bounds.x + bounds.width
@@ -960,7 +1039,13 @@ export function IsoWorldCanvas({
     if (voyage) return
     preSheetCamera.current = null
     const destX = clampAxis(width / 2 - focusX * zoom, width, minX, maxX, zoom)
-    const destY = clampAxis(height / 2 - focusY * zoom, height, minY, maxY, zoom)
+    const destY = clampAxis(
+      height * (guided ? 0.39 : 0.5) - focusY * zoom,
+      height,
+      minY,
+      maxY,
+      zoom,
+    )
     // The first frame is placed directly; later focus changes may glide.
     const firstFrame = !framed.current
     framed.current = true
@@ -974,7 +1059,7 @@ export function IsoWorldCanvas({
     lastZoom.current = zoom
     // Zoom is handled separately so manual zoom preserves the viewport's centre.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetCamera, width, height, focusX, focusY])
+  }, [resetCamera, width, height, focusX, focusY, guided])
 
   const sheetTargetU = sheetTarget?.u
   const sheetTargetV = sheetTarget?.v
@@ -1095,7 +1180,7 @@ export function IsoWorldCanvas({
     }
   })
   const signs = useDerivedValue<number>(() => (camera.value.zoom <= 1 ? 1 : 0))
-  const enabled = interactive && !voyage
+  const enabled = interactive && !voyage && !guided
   const avatarForEdit =
     enabled && editAvatarAction
       ? focused.drawables.find((drawable) => drawable.key === `avatar-${editAvatarAction.memberId}`)
@@ -1227,7 +1312,7 @@ export function IsoWorldCanvas({
     <GestureHandlerRootView style={styles.fill}>
       <View ref={canvasHostRef} style={styles.fill}>
         <GestureDetector gesture={Gesture.Race(pinch, Gesture.Exclusive(pan, tap))}>
-          <Canvas style={styles.fill} accessibilityLabel={accessibilityLabel}>
+          <Canvas style={styles.fill} accessibilityLabel={guided ? undefined : accessibilityLabel}>
             <Group transform={transform} antiAlias={false}>
               <Rect
                 x={minX - seaMargin}
@@ -1262,6 +1347,7 @@ export function IsoWorldCanvas({
                   signZoom={signZoom}
                   ratio={ratio}
                   constructionViewport={showConstruction ? viewport : undefined}
+                  memberArrival={memberArrival}
                   reveal={reveal}
                   revealProgress={revealProgress}
                 />
@@ -1272,6 +1358,16 @@ export function IsoWorldCanvas({
                   progress={boatProgress}
                   avatar={voyage.avatar}
                   detailed={detailedSea}
+                />
+              )}
+              {guideAnchor && (
+                <Path
+                  path={tourMaskPath(
+                    guideAnchor,
+                    zoom,
+                    (Math.max(width, height, bounds.width, bounds.height) * 4) / Math.min(zoom, 1),
+                  )}
+                  color="rgba(23, 38, 28, 0.48)"
                 />
               )}
             </Group>
@@ -1347,6 +1443,17 @@ export function IsoWorldCanvas({
           ratio={ratio}
           onPress={walkAction.onPress}
           onDismiss={walkAction.onDismiss}
+        />
+      )}
+      {guideAnchor && tourGuide && (
+        <TourSpotlight
+          key={tourGuide.kind}
+          guide={tourGuide}
+          anchor={guideAnchor}
+          camera={camera}
+          ratio={ratio}
+          width={width}
+          reduceMotion={reduceMotion}
         />
       )}
     </GestureHandlerRootView>

@@ -1,29 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AppState } from "react-native"
-import { ApiError, type ApiHomebase, type ApiState, type HomebaseGarden } from "@beside/api-client"
-import { initialMeadowItems } from "@beside/api-client/garden"
+import {
+  ApiError,
+  type ApiHomebase,
+  type ApiState,
+  type HomebaseGarden,
+  type HomebaseLive,
+} from "@beside/api-client"
 import { useFocusEffect } from "@react-navigation/native"
 
-import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { selectHomebase } from "@/services/api/homebase"
-import { rewardsToPlace } from "@/utils/rewardChoice"
 import { loadString, saveString } from "@/utils/storage"
 
-import type { IslandLayer } from "./archipelago"
-import { islandVariantSeed } from "./archipelagoProps"
-import { rewardKey } from "./homeWorld"
-import { assignIslandPalettes, recolorTerrain } from "./islandPalettes"
-import { plantGrowthMidpoint } from "./plantGrowth"
-import { buildHomeScene, catalogue, sortDrawables, type HomeSceneInput } from "./scene"
-import { avatarsForMembers, memberAvatarAppearances } from "../pixel-world/avatars"
-import { detailedAvatar } from "../pixel-world/detailedAvatars"
-import { oakAt } from "../pixel-world/starterOak"
+import {
+  renderIslandScene,
+  sameIslandInputs,
+  type CachedIslandScene,
+  type GardenSnapshot,
+} from "./homeArchipelagoScene"
+import { assignIslandPalettes } from "./islandPalettes"
+import { compareLiveCursor, useHomebaseLive } from "./useHomebaseLive"
 
-type GardenSnapshot = { garden: HomebaseGarden; receivedAt: number }
-
-async function loadGardenSnapshot(id: string): Promise<GardenSnapshot> {
-  const garden = await besideApi.homebaseGarden(id)
+async function loadGardenSnapshot(id: string, signal?: AbortSignal): Promise<GardenSnapshot> {
+  const garden = signal
+    ? await besideApi.homebaseGarden(id, signal)
+    : await besideApi.homebaseGarden(id)
   return { garden, receivedAt: performance.now() }
 }
 
@@ -43,6 +45,7 @@ type ArchipelagoData = {
   bases: ApiHomebase[]
   state: ApiState
   gardens: Record<string, GardenSnapshot | undefined>
+  rosters: Record<string, HomebaseLive["members"]>
   /** Membership order: islands keep fixed places on the map, wherever you open. */
   order: string[]
 }
@@ -53,6 +56,8 @@ export function useHomeArchipelago(
   attempt: number,
 ) {
   const [data, setData] = useState<ArchipelagoData | null>(null)
+  const latestData = useRef(data)
+  latestData.current = data
   const [focusedId, setFocusedId] = useState<string>()
   const [busy, setBusy] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -61,6 +66,7 @@ export function useHomeArchipelago(
   const gardenRequests = useRef(new Map<string, number>())
   // Earliest sprout-to-young time per build, so refreshes and moves never shrink a plant.
   const growthMidpoints = useRef(new Map<string, number>())
+  const cachedScenes = useRef(new Map<string, CachedIslandScene>())
   const requested = useRef(connectionId)
   requested.current = connectionId
   const currentFocus = useRef<string | undefined>(undefined)
@@ -98,7 +104,7 @@ export function useHomeArchipelago(
         setRefreshing(true)
         try {
           const [state, garden] = await Promise.all([besideApi.state(), loadGardenSnapshot(id)])
-          if (!active || request !== latestRefresh) return
+          if (!active || request !== latestRefresh || currentFocus.current !== id) return
           const freshGarden = acceptGardenRefresh(gardenRevisions.current, id, revision)
           setData((current) =>
             current?.bases.some((base) => base.id === id)
@@ -140,7 +146,7 @@ export function useHomeArchipelago(
                   setError(
                     e instanceof ApiError && e.status === 404
                       ? "This home base is no longer available. Please try again."
-                      : "We couldn’t load garden decorations. Please try again.",
+                      : "We couldnâ€™t load garden decorations. Please try again.",
                   )
                 return [base.id, undefined] as const
               }
@@ -165,13 +171,14 @@ export function useHomeArchipelago(
             gardens: Object.fromEntries(
               available.map(({ id }) => [id, fresh.has(id) ? fresh.get(id) : current?.gardens[id]]),
             ),
+            rosters: {},
             order: available.map((b) => b.id),
           }))
         })
         .catch(() => {
           if (active) {
             setData(null)
-            setError("We couldn’t open your home base. Please try again.")
+            setError("We couldnâ€™t open your home base. Please try again.")
           }
         })
         .finally(() => {
@@ -242,94 +249,76 @@ export function useHomeArchipelago(
     },
     [data?.bases],
   )
+  const receiveRoster = useCallback((id: string, members: NonNullable<HomebaseLive["members"]>) => {
+    if (currentFocus.current !== id) return
+    setData((current) => {
+      if (!current?.bases.some((base) => base.id === id)) return current
+      return { ...current, rosters: { ...current.rosters, [id]: members } }
+    })
+  }, [])
+
+  const syncGarden = useCallback(async (id: string, signaled: string, signal: AbortSignal) => {
+    const current = latestData.current?.gardens[id]?.garden.revision
+    if (currentFocus.current !== id || (current && compareLiveCursor(current, signaled) >= 0))
+      return
+    const revision = gardenRevisions.current.get(id)
+    const snapshot = await loadGardenSnapshot(id, signal)
+    if (signal.aborted || currentFocus.current !== id) return
+    if (!acceptGardenRefresh(gardenRevisions.current, id, revision)) {
+      const applied = latestData.current?.gardens[id]?.garden.revision
+      if (applied && compareLiveCursor(applied, signaled) >= 0) return
+      // A competing read/write won locally but hasn't caught up. Reuse the stream retry.
+      throw new Error("Island revision not yet applied")
+    }
+    setData((data) => {
+      if (
+        signal.aborted ||
+        currentFocus.current !== id ||
+        !data?.bases.some((base) => base.id === id)
+      )
+        return data
+      const current = data.gardens[id]?.garden.revision
+      const received = snapshot.garden.revision
+      if (current && received && compareLiveCursor(current, received) >= 0) return data
+      return { ...data, gardens: { ...data.gardens, [id]: snapshot } }
+    })
+  }, [])
+
+  const { arrival, buildStatus } = useHomebaseLive({
+    islandId: data && !busy && !refreshing ? focusedId : undefined,
+    viewerId: userId,
+    gardenRevision: focusedId ? data?.gardens[focusedId]?.garden.revision : undefined,
+    onMembers: receiveRoster,
+    onGarden: syncGarden,
+  })
+
   const islands = useMemo(() => {
     if (!data) return []
     const multiple = data.bases.length > 1
     // Your oldest island keeps the original colours; the others get their own.
     const palettes = multiple ? assignIslandPalettes(data.bases.map((base) => base.id)) : {}
-    return data.order.flatMap((id) => {
-      const homebase = data.bases.find((base) => base.id === id)
-      if (!homebase) return []
-      const members = data.state.memberships
-        .filter((member) => member.connectionId === id)
-        .map(
-          ({ userId }) =>
-            data.state.users.find((user) => user.id === userId) ?? { id: userId, name: "Member" },
-        )
-      const appearances = memberAvatarAppearances(data.state.memberships, id)
-      const avatars = avatarsForMembers(members, appearances).map(detailedAvatar)
-      const snapshot = data.gardens[id]
-      const garden = snapshot?.garden
-      const serverTime = Date.parse(garden?.serverTime ?? "")
-      const clientTime = (time: number) => snapshot!.receivedAt + time - serverTime
-      const items: HomeSceneInput["items"] = [
-        ...initialMeadowItems.filter((item) => catalogue.get(item.itemId)?.category === "Trees"),
-        ...(garden?.oak ? [oakAt(garden.oak)] : []),
-        ...(garden?.rewards ?? []).map((p) => {
-          const timed = !!snapshot && Number.isFinite(serverTime)
-          const buildDeadline =
-            p.buildReadyAt && timed ? clientTime(Date.parse(p.buildReadyAt)) : undefined
-          const midpoint = timed ? plantGrowthMidpoint(p, serverTime) : undefined
-          let growthYoungAt: number | undefined
-          if (midpoint !== undefined) {
-            const key = `${p.rewardId}@${p.buildReadyAt}`
-            const seen = growthMidpoints.current.get(key)
-            growthYoungAt = Math.min(seen ?? Infinity, clientTime(midpoint))
-            growthMidpoints.current.set(key, growthYoungAt)
-          }
-          return {
-            key: rewardKey(p.rewardId),
-            itemId: p.itemId,
-            x: p.x,
-            y: p.y,
-            upgradeCount: p.upgradeCount,
-            buildDeadline,
-            growthYoungAt,
-          }
-        }),
-      ]
-      const baseActivities = data.state.activities.filter(
-        (activity) => activity.connectionId === id,
-      )
-      const stateNow = Date.parse(data.state.serverTime ?? "")
-      const now = Number.isFinite(stateNow) ? stateNow : Date.now()
-      const hasOpenActivity = baseActivities.some(
-        (activity) => attendanceMilestones(data.state.milestones, activity.id, now).open.length > 0,
-      )
-      const placedIds = new Set((garden?.rewards ?? []).map((p) => p.rewardId))
-      const waitingRewards = rewardsToPlace(data.state, id, placedIds)
-      const canPlantOak = !!garden && !garden.oak
-      const crate = waitingRewards.length
-        ? { kind: "reward" as const, count: waitingRewards.length + (canPlantOak ? 1 : 0) }
-        : canPlantOak
-          ? { kind: "oak" as const, count: 1 }
-          : undefined
-      const scene = buildHomeScene({
-        avatars,
-        items,
-        variantSeed: multiple ? islandVariantSeed(id) : 0,
-        fixtures: {
-          hasActivities: baseActivities.length > 0,
-          hasOpenActivity,
-          crate,
-        },
-        expansions: garden?.expansions?.map(({ zoneId, status }) => ({ zoneId, status })),
-      })
-      const palette = palettes[id] ?? 0
-      // One focused island per canvas: every island sits at the origin of its own sea.
-      const layer: IslandLayer = {
-        key: id,
-        map: scene.map,
-        frame: scene.frame,
-        offset: { x: 0, y: 0 },
-        palette,
-        zones: scene.zones,
-        drawables: multiple
-          ? sortDrawables(recolorTerrain(scene.drawables, palette))
-          : scene.drawables,
+    const nextCache = new Map<string, CachedIslandScene>()
+    const views = data.order.flatMap((id) => {
+      const base = data.bases.find((base) => base.id === id)
+      if (!base) return []
+      const input = {
+        base,
+        state: data.state,
+        roster: data.rosters[id],
+        snapshot: data.gardens[id],
+        multiple,
+        palette: palettes[id] ?? 0,
       }
-      return [{ homebase, members, avatars, garden, items, scene, layer }]
+      const cached = cachedScenes.current.get(id)
+      const entry =
+        cached && sameIslandInputs(cached.input, input)
+          ? cached
+          : { input, view: renderIslandScene(input, growthMidpoints.current) }
+      nextCache.set(id, entry)
+      return [entry.view]
     })
+    cachedScenes.current = nextCache
+    return views
   }, [data])
   const focused = islands.find((island) => island.homebase.id === focusedId) ?? islands[0]
 
@@ -337,6 +326,8 @@ export function useHomeArchipelago(
     data,
     islands,
     focused,
+    arrival,
+    buildStatus,
     focusIsland,
     beginGardenUpdate,
     prepareIsland,

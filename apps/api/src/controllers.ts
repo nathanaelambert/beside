@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Inject,
   Param,
@@ -41,6 +42,7 @@ import {
 import { DatabaseService } from "./db/database.service.ts";
 import { DomainService } from "./domain.service.ts";
 import { GardenService } from "./garden.service.ts";
+import { HomebaseLiveService } from "./homebase-live.service.ts";
 import { RewardsService } from "./rewards.service.ts";
 import { list, ref } from "./openapi.ts";
 
@@ -158,6 +160,7 @@ export class DomainController {
     @Inject(DomainService) private readonly domain: DomainService,
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(GardenService) private readonly garden: GardenService,
+    @Inject(HomebaseLiveService) private readonly live: HomebaseLiveService,
     @Inject(RewardsService) private readonly rewardPlans: RewardsService,
   ) {}
   @Get("state")
@@ -230,6 +233,36 @@ export class DomainController {
       avatarAppearanceSchema.parse(body),
     );
   }
+  @Get("homebases/:homebaseId/live")
+  @GuestAccess()
+  @Header("Cache-Control", "private, no-store")
+  @ApiOperation({
+    summary: "Read change revisions and the public roster of your island",
+  })
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiQuery({ name: "membersVersion", required: false, type: String })
+  @ApiQuery({
+    name: "after",
+    required: false,
+    type: String,
+    description: "Last joinCursor; omit for a silent snapshot.",
+  })
+  @ApiOkResponse({ schema: ref("HomebaseLive") })
+  @ApiNotFoundResponse({
+    description: "Home base membership not found",
+    schema: ref("Error"),
+  })
+  homebaseLive(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") homebaseId: string,
+    @Query() query: unknown,
+  ) {
+    return this.live.read(
+      request.actor.id,
+      homebaseId,
+      input.homebaseLiveQuerySchema.parse(query),
+    );
+  }
   @Get("homebases/:homebaseId/garden")
   @GuestAccess()
   @ApiParam({ name: "homebaseId", type: String })
@@ -240,6 +273,61 @@ export class DomainController {
   ) {
     return this.garden.get(request.actor.id, homebaseId);
   }
+  @Put("homebases/:homebaseId/garden/intro-walk")
+  @GuestAccess()
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiBody({ schema: ref("PlantStarterOak") })
+  @ApiOperation({
+    summary: "Complete the personal welcome walk once per player",
+  })
+  @ApiOkResponse({ schema: ref("HomebaseGarden") })
+  completeIntroWalk(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.garden.completeIntroWalk(
+      request.actor.id,
+      id,
+      input.plantStarterOakSchema.parse(body),
+      request.actor.isGuest,
+    );
+  }
+
+  @Put("homebases/:homebaseId/garden/intro-milestone")
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiOperation({
+    summary:
+      "Create the player's first board milestone after the solo walk; retries return the same milestone.",
+  })
+  @ApiBody({ schema: ref("CreateIntroMilestone") })
+  @ApiOkResponse({ schema: ref("HomebaseGarden") })
+  @ApiConflictResponse({ description: "The solo lesson is not available." })
+  createIntroMilestone(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.garden.createIntroMilestone(
+      request.actor.id,
+      id,
+      input.createIntroMilestoneSchema.parse(body).name,
+    );
+  }
+
+  @Put("homebases/:homebaseId/garden/first-tour")
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiOperation({
+    summary: "Start this island's first cooperative milestone once",
+  })
+  @ApiOkResponse({ schema: ref("HomebaseGarden") })
+  startTour(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") id: string,
+  ) {
+    return this.garden.startTour(request.actor.id, id);
+  }
+
   @Post("homebases/:homebaseId/garden/starter-oak")
   @HttpCode(200)
   @ApiParam({ name: "homebaseId", type: String })
@@ -296,7 +384,7 @@ export class DomainController {
   @ApiOperation({
     summary: "Place or move an earned reward in the meadow",
     description:
-      "Any member can place a reward once everyone completed its milestone (409 before that), and move it later. Uses the starter oak's lawn rules; the oak and other placed rewards count as occupied. Retrying the same position is safe.",
+      "Any member can place a reward once everyone completed its milestone (409 before that), and move it later. Uses the starter oak's lawn rules; the oak and other placed rewards count as occupied. Set onlyIfUnplaced to return the existing placement unchanged if another member built first. Omit it for an intentional move. Retrying the same position is safe.",
   })
   placeReward(
     @Req() request: AuthenticatedRequest,

@@ -1,3 +1,4 @@
+import { consumeIslandStream } from "./island-stream.ts";
 import type {
   CreateScheduleInput,
   MilestoneSchedule,
@@ -16,6 +17,8 @@ import type {
   CreateSubjectInput,
   ExpansionZoneId,
   HomebaseGarden,
+  HomebaseLive,
+  HomebaseLiveQuery,
   InviteStatus,
   JoinAsGuestInput,
   LoginInput,
@@ -79,8 +82,12 @@ export class BesideClient {
     method = "GET",
     body?: unknown,
     token = this.token,
+    signal?: AbortSignal,
   ): Promise<T> {
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener("abort", cancel);
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const response = await this.fetcher(`${this.baseUrl}/api/v1${path}`, {
@@ -105,6 +112,7 @@ export class BesideClient {
       return (await response.json()) as T;
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener("abort", cancel);
     }
   }
   private async signIn(
@@ -160,9 +168,95 @@ export class BesideClient {
       appearance,
     );
   }
-  homebaseGarden(homebaseId: string) {
+  async watchHomebase(
+    homebaseId: string,
+    signal: AbortSignal,
+    receive: (event: HomebaseLive) => Promise<void>,
+  ) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal.aborted) cancel();
+    else signal.addEventListener("abort", cancel);
+    let timer: ReturnType<typeof setTimeout>;
+    const touch = () => {
+      clearTimeout(timer);
+      timer = setTimeout(cancel, 65_000);
+    };
+    touch();
+    try {
+      const response = await this.fetcher(
+        this.baseUrl +
+          "/api/v1/homebases/" +
+          encodeURIComponent(homebaseId) +
+          "/events",
+        {
+          signal: controller.signal,
+          headers: {
+            Accept: "text/event-stream",
+            ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
+          },
+        },
+      );
+      if (!response.ok)
+        throw new ApiError(response.status, "Cannot open island stream.");
+      if (
+        !response.body ||
+        !response.headers.get("content-type")?.startsWith("text/event-stream")
+      )
+        throw new Error("Missing island event stream.");
+      await consumeIslandStream(response.body, receive, touch);
+    } finally {
+      clearTimeout(timer!);
+      controller.abort();
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+
+  homebaseLive(
+    homebaseId: string,
+    query: HomebaseLiveQuery = {},
+    signal?: AbortSignal,
+  ) {
+    const params = new URLSearchParams();
+    if (query.membersVersion)
+      params.set("membersVersion", query.membersVersion);
+    if (query.after) params.set("after", query.after);
+    const suffix = params.toString();
+    return this.request<HomebaseLive>(
+      `/homebases/${encodeURIComponent(homebaseId)}/live${suffix ? `?${suffix}` : ""}`,
+      "GET",
+      undefined,
+      this.token,
+      signal,
+    );
+  }
+  homebaseGarden(homebaseId: string, signal?: AbortSignal) {
     return this.request<HomebaseGarden>(
       `/homebases/${encodeURIComponent(homebaseId)}/garden`,
+      "GET",
+      undefined,
+      this.token,
+      signal,
+    );
+  }
+  startFirstTour(homebaseId: string) {
+    return this.request<HomebaseGarden>(
+      `/homebases/${encodeURIComponent(homebaseId)}/garden/first-tour`,
+      "PUT",
+    );
+  }
+  completeIntroWalk(homebaseId: string, destination: PlantStarterOakInput) {
+    return this.request<HomebaseGarden>(
+      `/homebases/${encodeURIComponent(homebaseId)}/garden/intro-walk`,
+      "PUT",
+      destination,
+    );
+  }
+  createIntroMilestone(homebaseId: string, name: string) {
+    return this.request<HomebaseGarden>(
+      `/homebases/${encodeURIComponent(homebaseId)}/garden/intro-milestone`,
+      "PUT",
+      { name },
     );
   }
   plantStarterOak(homebaseId: string, position: PlantStarterOakInput) {

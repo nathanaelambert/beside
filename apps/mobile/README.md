@@ -96,7 +96,10 @@ first tap. Tap a marker to preview the oak, tap another to move it, or use
 **Suggest spot** without interacting with the canvas. The pond and occupied
 areas stay unmarked. **Plant oak** saves one tree per Home Base; a brief ring
 and the confirmation label appear on success. The ring is skipped with Reduce
-Motion, and other sessions show the saved tree when they load the garden.
+Motion. Other members viewing the island see the saved oak, expansion changes,
+and placed or upgraded rewards on the next successful check without reloading.
+Construction finishes visually at the scheduled server time, not on another
+network update.
 The camera widens on compact screens only while placing or confirming an oak;
 **Recenter** returns to the regular meadow view. If another member plants
 first, the garden refreshes and explains why your preview was not saved.
@@ -139,10 +142,21 @@ and include the mobile site's origin in the API's `CORS_ORIGINS` setting.
 
 ### Island invitation links
 
+The focused island opens an authenticated event stream. Initial and reconnect snapshots are silent; subsequent joins update the roster and map without polling or reloading. Backgrounding or leaving the island closes the subscription. A garden revision invalidates only that island’s garden. Avatar walking paths are not networked.
+
+
 A QR code or direct link can use `https://beside-mobile.vercel.app/join/<code>`
 or `beside://join/<code>`. The HTTPS link opens the join form in the browser
 when the native app is unavailable. Signed-in members join or focus the island.
 A guest who opens a different invitation can save their account before joining.
+
+While the Home Base is open and active, new QR/link admissions appear in the
+island member count, roster, and picnic scene. The newcomer hops once, smiles,
+raises a hand and says **Hello!**; Reduce Motion uses the same pose and balloon
+without the hop. If the invitation sheet is still open, the welcome appears
+below its QR and controls. Initial and reconnected snapshots reconcile the
+roster without greeting members who arrived while you were away. This updates
+shared garden and roster data, not other people's movement.
 
 For HTTPS links to open the installed native app, set `BESIDE_IOS_TEAM_ID` to
 the Apple Developer Team ID and `BESIDE_ANDROID_APP_LINK_FINGERPRINTS` to the

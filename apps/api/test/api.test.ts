@@ -13,6 +13,7 @@ import {
   type ApiState,
   type HomebaseGarden,
   type ExpansionZoneId,
+  type PlaceRewardInput,
 } from "@beside/domain/api";
 import { checkMeadowPlacement, meadowPlacements } from "@beside/domain/garden";
 
@@ -46,6 +47,7 @@ describe("public API contract without a database", () => {
     assert.match(body.openapi, /^3\./);
     assert.ok(body.paths["/api/v1/logs"].post);
     assert.ok(body.paths["/api/v1/homebases/{homebaseId}/garden"].get.security);
+    assert.ok(body.paths["/api/v1/homebases/{homebaseId}/live"].get.security);
     assert.ok(
       body.paths["/api/v1/homebases/{homebaseId}/garden/starter-oak"].post
         .security,
@@ -165,6 +167,9 @@ describe("public API contract without a database", () => {
   });
   it("requires a session and validates credentials before touching the database", async () => {
     await request(app.getHttpServer()).get("/api/v1/state").expect(401);
+    await request(app.getHttpServer())
+      .get("/api/v1/homebases/some-island/live")
+      .expect(401);
     const { body } = await request(app.getHttpServer())
       .post("/api/v1/auth/register")
       .send({ name: "Test", email: "invalid", password: "short" })
@@ -1126,6 +1131,15 @@ describe(
           .expect(200)
       ).body;
       const initial = placed.rewards[0]!;
+      const gardenRevision = async () =>
+        (
+          await request(server)
+            .get(`/api/v1/homebases/${base.id}/live`)
+            .set(auth(bob))
+            .expect(200)
+        ).body.gardenRevision;
+      assert.equal(await gardenRevision(), placed.revision);
+      let revisionBeforeUpgrade = placed.revision;
       assert.equal(initial.upgradeCount, 0);
       assert.ok(
         Date.parse(initial.buildReadyAt!) > Date.parse(initial.placedAt),
@@ -1165,6 +1179,7 @@ describe(
         }
         milestones.push(planned.entityId);
         await log(alice, planned.entityId);
+        assert.equal(await gardenRevision(), revisionBeforeUpgrade);
         const partial = await state(alice);
         const plan = partial.milestones.find((m) => m.id === planned.entityId)!;
         assert.deepEqual(
@@ -1190,6 +1205,9 @@ describe(
           false,
           true,
         ]);
+        const upgraded = await gardenRevision();
+        assert.notEqual(upgraded, revisionBeforeUpgrade);
+        revisionBeforeUpgrade = upgraded;
         const completed = await state(bob);
         const credited = completed.milestones.find(
           (m) => m.id === planned.entityId,
@@ -1654,6 +1672,263 @@ describe(
         }),
         (error: unknown) => (error as { code: string }).code === "23505",
       );
+    });
+    it("credits concurrent welcome walks once per player without crediting the island", async () => {
+      const base = await create(alice, "homebases", { name: "Walk practice" });
+      const garden = "/api/v1/homebases/" + base.id + "/garden";
+      const server = app.getHttpServer();
+      const oak = meadowPlacements()[0]!;
+      const destination = meadowPlacements([oak])[0]!;
+      const claim = (actor: Session, point = destination) =>
+        request(server)
+          .put(garden + "/intro-walk")
+          .set(auth(actor))
+          .send(point);
+      await request(server)
+        .put(garden + "/intro-walk")
+        .send(destination)
+        .expect(401);
+      await claim(stranger).expect(404);
+      await claim(alice).expect(409);
+      await request(server)
+        .post(garden + "/starter-oak")
+        .set(auth(alice))
+        .send(oak)
+        .expect(200);
+      await claim(alice, { x: destination.x + 1, y: destination.y }).expect(
+        400,
+      );
+      await create(bob, "homebases/join", { inviteCode: base.inviteCode }, 200);
+      const { body: before } = await request(server)
+        .get(garden)
+        .set(auth(bob))
+        .expect(200);
+      const replies = await Promise.all([
+        claim(alice).expect(200),
+        claim(alice).expect(200),
+      ]);
+      for (const { body } of replies) {
+        assert.deepEqual(body.introReward, { points: 10, earned: true });
+        assert.equal(body.firstTour.points, before.firstTour.points);
+      }
+      const { body: other } = await request(server)
+        .get(garden)
+        .set(auth(bob))
+        .expect(200);
+      assert.deepEqual(other.introReward, { points: 10, earned: false });
+      const count = await app
+        .get(DatabaseService)
+        .transaction(false, (c) =>
+          c.query(
+            "SELECT player_id FROM player_intro_completion WHERE player_id=$1",
+            [alice.user.id],
+          ),
+        );
+      assert.equal(count.rowCount, 1);
+    });
+    it("keeps the first of two concurrent cottage builds, but allows an explicit move", async () => {
+      const base = await create(alice, "homebases", { name: "Two builders" });
+      await create(bob, "homebases/join", { inviteCode: base.inviteCode }, 200);
+      const garden = `/api/v1/homebases/${base.id}/garden`;
+      const server = app.getHttpServer();
+      const oak = meadowPlacements()[0]!;
+      await request(server)
+        .post(garden + "/starter-oak")
+        .set(auth(alice))
+        .send(oak)
+        .expect(200);
+      const {
+        body: { firstTour: tour },
+      } = await request(server)
+        .put(garden + "/first-tour")
+        .set(auth(alice))
+        .send({})
+        .expect(200);
+      for (const member of [alice, bob]) {
+        await request(server)
+          .put(`/api/v1/rewards/${tour.rewardId}/agreement`)
+          .set(auth(member))
+          .expect(200);
+        await create(
+          member,
+          "logs",
+          logBody(tour.milestoneId, "first-tour:" + tour.milestoneId),
+          200,
+        );
+      }
+      const load = async (member: Session): Promise<HomebaseGarden> =>
+        (await request(server).get(garden).set(auth(member)).expect(200)).body;
+      const before = await Promise.all([load(alice), load(bob)]);
+      assert.equal(before[0]!.firstTour?.points, 10);
+      const [a, b, destination] = meadowPlacements([oak]);
+      assert.ok(a && b && destination);
+      const place = async (
+        actor: Session,
+        body: PlaceRewardInput,
+      ): Promise<HomebaseGarden> =>
+        (
+          await request(server)
+            .put(garden + "/rewards/" + tour.rewardId)
+            .set(auth(actor))
+            .send(body)
+            .expect(200)
+        ).body;
+      const cottage = (g: HomebaseGarden) => {
+        const matches = g.rewards.filter((r) => r.rewardId === tour.rewardId);
+        assert.equal(matches.length, 1);
+        assert.equal(matches[0]!.itemId, "cozy-cottage");
+        return matches[0]!;
+      };
+      const [one, two] = await Promise.all([
+        place(alice, { ...a, onlyIfUnplaced: true }),
+        place(bob, { ...b, onlyIfUnplaced: true }),
+      ]);
+      const first = cottage(one);
+      assert.deepEqual(cottage(two), first);
+      assert.ok(first.buildReadyAt);
+      assert.ok([alice.user.id, bob.user.id].includes(first.placedByUserId!));
+      const aliceWon = first.placedByUserId === alice.user.id;
+      assert.deepEqual({ x: first.x, y: first.y }, aliceWon ? a : b);
+      const other = aliceWon ? bob : alice;
+      assert.deepEqual(cottage(await load(other)), first);
+
+      const moved = cottage(await place(other, destination));
+      assert.deepEqual({ x: moved.x, y: moved.y }, destination);
+      assert.equal(moved.placedByUserId, other.user.id);
+      assert.equal(moved.buildReadyAt, first.buildReadyAt);
+      // A delayed build must not undo the intentional move.
+      assert.deepEqual(
+        cottage(await place(alice, { ...a, onlyIfUnplaced: true })),
+        moved,
+      );
+      const after = await Promise.all([load(alice), load(bob)]);
+      after.forEach((g, i) => {
+        assert.deepEqual(cottage(g), moved);
+        assert.deepEqual(g.firstTour, before[i]!.firstTour);
+        assert.deepEqual(g.introReward, before[i]!.introReward);
+      });
+    });
+    it("pins one real pending board milestone after the solo walk without awarding or starting the team tour", async () => {
+      const owner = stranger;
+      const base = await create(owner, "homebases", { name: "First board" });
+      const garden = "/api/v1/homebases/" + base.id + "/garden";
+      const server = app.getHttpServer();
+      const save = (actor: Session, name = "Plan a morning walk") =>
+        request(server)
+          .put(garden + "/intro-milestone")
+          .set(auth(actor))
+          .send({ name });
+      await save(alice).expect(404);
+      await save(owner, " ").expect(400);
+      await save(owner, "x".repeat(81)).expect(400);
+      await save(owner).expect(409);
+      const oak = meadowPlacements()[0]!;
+      await request(server)
+        .post(garden + "/starter-oak")
+        .set(auth(owner))
+        .send(oak)
+        .expect(200);
+      await save(owner).expect(409);
+      const before = (
+        await request(server)
+          .put(garden + "/intro-walk")
+          .set(auth(owner))
+          .send(meadowPlacements([oak])[0]!)
+          .expect(200)
+      ).body;
+      const guest = (
+        await request(server)
+          .post("/api/v1/auth/guest")
+          .send({ name: "Board visitor", inviteCode: base.inviteCode })
+          .expect(201)
+      ).body;
+      await save(guest).expect(403);
+      await save(owner).expect(409);
+      await request(server)
+        .post("/api/v1/auth/logout")
+        .set(auth(guest))
+        .expect(204);
+      const [one, two] = await Promise.all([
+        save(owner).expect(200),
+        save(owner).expect(200),
+      ]);
+      const pin = one.body.introMilestone;
+      assert.ok(pin.id);
+      assert.deepEqual(pin, {
+        id: pin.id,
+        activityId: pin.activityId,
+        name: "Plan a morning walk",
+        completed: false,
+      });
+      assert.deepEqual(two.body.introMilestone, pin);
+      assert.deepEqual(one.body.firstTour, before.firstTour);
+      assert.deepEqual(one.body.introReward, { points: 10, earned: true });
+      const s = await state(owner);
+      const achievements = s.milestones.filter((m) => m.name === pin.name);
+      assert.equal(achievements.length, 1);
+      assert.equal(achievements[0]!.id, pin.id);
+      assert.equal(achievements[0]!.activityId, pin.activityId);
+      assert.equal(achievements[0]!.rewardId, null);
+      assert.equal(
+        s.logs.some((l) => l.milestoneId === pin.id),
+        false,
+      );
+      await create(bob, "homebases/join", { inviteCode: base.inviteCode }, 200);
+      assert.equal(
+        (await request(server).get(garden).set(auth(bob)).expect(200)).body
+          .introMilestone,
+        null,
+      );
+      assert.deepEqual(
+        (await save(owner, "Retry after a join").expect(200)).body
+          .introMilestone,
+        pin,
+      );
+      const team = (
+        await request(server)
+          .put(garden + "/first-tour")
+          .set(auth(owner))
+          .send({})
+          .expect(200)
+      ).body;
+      assert.equal(team.firstTour.started, true);
+      assert.notEqual(team.firstTour.milestoneId, pin.id);
+      // Opening the pin is read-only. Retrying the same explicit completion
+      // (for example, after a lost response) still records exactly one check-in.
+      const checkIn = logBody(pin.id, `attendance:${pin.id}`);
+      await Promise.all([
+        create(owner, "logs", checkIn, 200),
+        create(owner, "logs", checkIn, 200),
+      ]);
+      const recorded = (await state(owner)).logs.filter(
+        (log) =>
+          log.milestoneId === pin.id &&
+          log.authorUserId === owner.user.id &&
+          log.isSuccess,
+      );
+      assert.equal(recorded.length, 1);
+      const after = (
+        await request(server).get(garden).set(auth(owner)).expect(200)
+      ).body;
+      assert.deepEqual(after.introMilestone, { ...pin, completed: true });
+      assert.deepEqual(after.firstTour, team.firstTour);
+      assert.deepEqual(after.introReward, before.introReward);
+      // A later team milestone still needs each actual player's distinct check-in.
+      const teamId = team.firstTour.milestoneId;
+      await create(owner, "logs", logBody(teamId, "board-team-first"), 200);
+      await create(bob, "logs", logBody(teamId, "board-team-last"), 200);
+      const together = (
+        await request(server).get(garden).set(auth(owner)).expect(200)
+      ).body;
+      assert.equal(together.firstTour.visits, 2);
+      assert.equal(together.firstTour.points, 10);
+      assert.ok(
+        together.unplacedRewards.some(
+          (r: { id: string; itemId: string }) =>
+            r.id === team.firstTour.rewardId && r.itemId === "cozy-cottage",
+        ),
+      );
+      assert.deepEqual(together.introReward, before.introReward);
     });
     it("revokes a bearer session on logout", async () => {
       await request(app.getHttpServer())

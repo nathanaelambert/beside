@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { avatarAppearanceSchema } from "./avatar.ts";
 import { meadowGridSize, starterOakItemId } from "./garden.ts";
 import {
   EXPANSION_ZONE_IDS,
@@ -41,6 +42,9 @@ export const upgradeGuestAccountSchema = z.strictObject({
   name: name.optional(),
 });
 export const createHomebaseSchema = z.strictObject({ name });
+export const createIntroMilestoneSchema = z.strictObject({
+  name: name.max(80),
+});
 export const plantStarterOakSchema = z.strictObject({
   x: z
     .int()
@@ -53,7 +57,9 @@ export const plantStarterOakSchema = z.strictObject({
     .max(ISLAND_MAX_Y - 1)
     .multipleOf(meadowGridSize),
 });
-export const placeRewardSchema = plantStarterOakSchema;
+export const placeRewardSchema = plantStarterOakSchema.extend({
+  onlyIfUnplaced: z.boolean().optional(),
+});
 export const rewardPlacementSchema = plantStarterOakSchema.extend({
   rewardId: id,
   itemId: id,
@@ -89,7 +95,59 @@ export const islandExpansionSchema = z.strictObject({
   unlockedAt: z.iso.datetime().nullable(),
   unlockedByUserId: id.nullable(),
 });
+// PostgreSQL bigint counters travel as decimal strings rather than JS numbers.
+const liveCursorSchema = z.string().regex(/^(0|[1-9]\d{0,18})$/);
+const membersVersionSchema = z.string().regex(/^[0-9a-f]{32}$/);
+export const homebaseLiveQuerySchema = z.strictObject({
+  membersVersion: membersVersionSchema.optional(),
+  after: liveCursorSchema.optional(),
+});
+export const homebaseLiveSchema = z.strictObject({
+  membersVersion: membersVersionSchema,
+  joinCursor: liveCursorSchema,
+  gardenRevision: liveCursorSchema,
+  members: z
+    .array(
+      z.strictObject({
+        id,
+        name,
+        avatarAppearance: avatarAppearanceSchema.optional(),
+      }),
+    )
+    .optional()
+    .describe("Public island roster; omitted when membersVersion matches."),
+  joinedUserIds: z
+    .array(id)
+    .describe(
+      "Active admissions after the supplied cursor, never on a snapshot.",
+    ),
+});
 export const homebaseGardenSchema = z.strictObject({
+  introMilestone: z
+    .object({ id, activityId: id.optional(), name, completed: z.boolean() })
+    .nullable()
+    .optional()
+    .describe(
+      "The viewer's first authored board milestone on this island, and whether they have checked in.",
+    ),
+  introReward: z
+    .object({ points: z.number().int().positive(), earned: z.boolean() })
+    .optional()
+    .describe(
+      "Personal welcome bonus for the viewing player; not island milestone points.",
+    ),
+  firstTour: z
+    .object({
+      eligible: z.number().int().nonnegative(),
+      started: z.boolean(),
+      milestoneId: id.nullable(),
+      rewardId: id.nullable(),
+      visits: z.number().int().nonnegative(),
+      required: z.number().int().nonnegative(),
+      canVisit: z.boolean(),
+      points: z.number().int().nonnegative(),
+    })
+    .optional(),
   layoutId: z.literal(MEADOW_LAYOUT_ID),
   expansions: z.array(islandExpansionSchema),
   oak: plantStarterOakSchema
@@ -98,6 +156,19 @@ export const homebaseGardenSchema = z.strictObject({
   rewards: z
     .array(rewardPlacementSchema)
     .describe("Earned rewards standing in the meadow, oldest first."),
+  revision: liveCursorSchema
+    .optional()
+    .describe("Committed garden revision for this snapshot."),
+  unplacedRewards: z
+    .array(
+      z.strictObject({
+        id,
+        itemId: id,
+        obtainedAt: z.iso.datetime(),
+      }),
+    )
+    .optional()
+    .describe("Earned rewards waiting in this island's crate, oldest first."),
   serverTime: z.iso
     .datetime()
     .optional()
@@ -211,6 +282,8 @@ export type AuthUser = z.infer<typeof authUserSchema>;
 export type MutationResult = z.infer<typeof mutationSchema>;
 export type ApiHomebase = z.infer<typeof homebaseSchema>;
 export type InviteStatus = z.infer<typeof inviteStatusSchema>;
+export type HomebaseLiveQuery = z.infer<typeof homebaseLiveQuerySchema>;
+export type HomebaseLive = z.infer<typeof homebaseLiveSchema>;
 export type HomebaseGarden = z.infer<typeof homebaseGardenSchema>;
 export type {
   ExpansionRequirement,

@@ -220,7 +220,7 @@ export interface Avatar {
   // Bottom-center anchor, in world pixels.
   x: number
   y: number
-  frames: { idle: PixelArt; blink: PixelArt; breathe: PixelArt }
+  frames: { idle: PixelArt; blink: PixelArt; breathe: PixelArt; wave?: PixelArt }
   // Offsets the idle cycle so the two never move in lockstep.
   phase: number
 }

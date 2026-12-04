@@ -59,7 +59,7 @@ export function useLawnWalk(access: LawnAccess | undefined, active: boolean) {
       stop()
   }, [access, active, activeWalk, atDefaultSeat, positionBlocked, stop])
 
-  function walk(target: LawnWalk) {
+  function walk(target: LawnWalk, onArrival?: () => void) {
     const { route, returningHome } = target
     const goal = route.at(-1)!
     if (
@@ -68,7 +68,10 @@ export function useLawnWalk(access: LawnAccess | undefined, active: boolean) {
       !remainingRouteOpen(latest.current.access, target, 1)
     )
       return
-    const finish = () => setFeet(returningHome ? undefined : goal)
+    const finish = () => {
+      setFeet(returningHome ? undefined : goal)
+      onArrival?.()
+    }
     if (reducedMotion) {
       finish()
       return
