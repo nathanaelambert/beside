@@ -14,11 +14,12 @@ import { flowerFamilyArt } from "@/components/iso-world/flowerFamilyArt"
 import { plantableTiles, tileCentre } from "@/components/iso-world/homeWorld"
 import type { FixtureKind } from "@/components/iso-world/islandFixturesArt"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
-import { isoToScreen, type ScreenPoint } from "@/components/iso-world/projection"
+import { isoToScreen, meadowToIso, type ScreenPoint } from "@/components/iso-world/projection"
 import { fixtureKey, hitTest, prewarmHomeIsland } from "@/components/iso-world/scene"
 import * as homeArchipelago from "@/components/iso-world/useHomeArchipelago"
 import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
 import { useAuth, type AuthContextType } from "@/context/AuthContext"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { ThemeProvider } from "@/theme/context"
@@ -78,7 +79,10 @@ jest.mock("@/services/api/beside", () => ({
     homebases: jest.fn(),
     state: jest.fn(),
     homebaseGarden: jest.fn(),
+    watchHomebase: jest.fn(),
     plantStarterOak: jest.fn(),
+    completeIntroWalk: jest.fn(),
+    createIntroMilestone: jest.fn(),
     placeReward: jest.fn(),
     unlockHomebaseExpansion: jest.fn(),
     schedules: jest.fn(),
@@ -148,6 +152,7 @@ beforeEach(() => {
   } as unknown as AuthContextType)
   jest.mocked(useReducedMotion).mockReturnValue(true)
   jest.mocked(besideApi.homebases).mockResolvedValue([base])
+  jest.mocked(besideApi.watchHomebase).mockRejectedValue(new ApiError(404, "Not available"))
   jest.mocked(besideApi.state).mockResolvedValue(state)
   jest
     .mocked(besideApi.homebaseGarden)
@@ -219,7 +224,8 @@ function skipPassage(screen: ReturnType<typeof openScreen>) {
 }
 
 async function waitForWorld() {
-  await waitFor(() => expect(IsoWorldCanvas).toHaveBeenCalled())
+  // The first organic island may build its raster before the first canvas mounts.
+  await waitFor(() => expect(IsoWorldCanvas).toHaveBeenCalled(), { timeout: 10000 })
 }
 
 function tapTile(col: number, row: number) {
@@ -343,11 +349,11 @@ it("previews a move, jumps with reduced motion, and relocates avatar hit and edi
   expect(canvasProps().previewTile).toEqual({ col: 5, row: 5 })
   const movePopupLeft = StyleSheet.flatten(screen.getByTestId("lawn-walk-popup").props.style).left
   expect(avatarDrawable("alice")).toBe(start)
-  fireEvent.press(screen.getByRole("button", { name: "Cancel move" }))
+  fireEvent.press(screen.getByRole("button", { name: translate("islandTour:cancelMove") }))
   expect(canvasProps().previewTile).toBeUndefined()
   tapTile(5, 5)
-  fireEvent.press(screen.getByRole("button", { name: "Move here" }))
-  expect(screen.queryByRole("button", { name: "Move here" })).toBeNull()
+  fireEvent.press(screen.getByRole("button", { name: translate("islandTour:moveHere") }))
+  expect(screen.queryByRole("button", { name: translate("islandTour:moveHere") })).toBeNull()
   expect(canvasProps().previewTile).toBeUndefined()
   expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y, depth: 11 })
   expect(avatarDrawable("bob")).toBe(friend)
@@ -372,7 +378,7 @@ it("previews a move, jumps with reduced motion, and relocates avatar hit and edi
   })
 
   tapTile(8, 8)
-  fireEvent.press(screen.getByRole("button", { name: "Move here" }))
+  fireEvent.press(screen.getByRole("button", { name: translate("islandTour:moveHere") }))
   expect(avatarDrawable("alice")).toBe(start)
 })
 
@@ -410,7 +416,7 @@ it.each([
 
     const destination = isoToScreen(frame!, 5.5, 5.5)
     await canvasTap(destination)
-    fireEvent.press(screen.getByRole("button", { name: "Move here" }))
+    fireEvent.press(screen.getByRole("button", { name: translate("islandTour:moveHere") }))
     expect(avatarDrawable("alice")).toMatchObject({ baseX: destination.x, baseY: destination.y })
     const { col, row } = canvasProps().vacantPicnicSeat!
     if (size === 12) expect(canvasProps().vacantPicnicSeat).toEqual({ col: 7, row: 9 })
@@ -421,7 +427,7 @@ it.each([
     expect(visibleHit?.type).toBe("avatar")
     await canvasTap(visibleFriend)
     expect(canvasProps().selectedKey).toBe(`avatar-${visibleHit?.id}`)
-    expect(screen.queryByRole("button", { name: "Move here" })).toBeNull()
+    expect(screen.queryByRole("button", { name: translate("islandTour:moveHere") })).toBeNull()
 
     const offsets = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
     const coveredByPadding = offsets
@@ -434,7 +440,7 @@ it.each([
     await canvasTap(coveredByPadding!)
     expect(canvasProps().selectedKey).toBeUndefined()
     expect(canvasProps().previewTile).toEqual({ col, row })
-    fireEvent.press(screen.getByRole("button", { name: "Move here" }))
+    fireEvent.press(screen.getByRole("button", { name: translate("islandTour:moveHere") }))
     expect(avatarDrawable("alice")).toBe(subject)
     expect(canvasProps().vacantPicnicSeat).toBeUndefined()
   },
@@ -453,6 +459,7 @@ it("lets guests walk locally without an account prompt or a garden write", async
   expect(avatarDrawable("alice")).toMatchObject({ baseX: point.x, baseY: point.y })
   expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
   expect(besideApi.homebaseGarden).toHaveBeenCalledTimes(1)
+  expect(besideApi.completeIntroWalk).not.toHaveBeenCalled()
   expect(besideApi.placeReward).not.toHaveBeenCalled()
   expect(besideApi.plantStarterOak).not.toHaveBeenCalled()
 })
@@ -1145,7 +1152,10 @@ it("keeps earned rewards waiting at the dock crate, previews on valid island law
   expect(besideApi.placeReward).not.toHaveBeenCalled()
   fireEvent.press(screen.getByTestId("suggest-reward-spot"))
   await act(async () => fireEvent.press(screen.getByTestId("confirm-reward-placement")))
-  expect(besideApi.placeReward).toHaveBeenCalledWith(base.id, "earned", firstPoint)
+  expect(besideApi.placeReward).toHaveBeenCalledWith(base.id, "earned", {
+    ...firstPoint,
+    onlyIfUnplaced: true,
+  })
   expect(screen.getByTestId("homebase-reward-memory")).toBeTruthy()
   expect(screen.getByText("Earned for “Finish Dune” · Book club")).toBeTruthy()
   expect(screen.getByText("Level 5 · 4 upgrades")).toBeTruthy()
@@ -1176,6 +1186,59 @@ it("keeps earned rewards waiting at the dock crate, previews on valid island law
     "earned",
     tileCentre(moved.col, moved.row),
   )
+})
+
+it("builds once from the tour and focuses the cottage accepted for the other player", async () => {
+  const tour = {
+    started: true,
+    eligible: 2,
+    visits: 2,
+    required: 2,
+    canVisit: false,
+    points: 10,
+    milestoneId: "visit-oak",
+    rewardId: "team-cottage",
+  }
+  const garden = { ...plantedGarden, revision: "1", firstTour: tour }
+  let publish!: Parameters<typeof besideApi.watchHomebase>[2]
+  jest.mocked(besideApi.watchHomebase).mockImplementation((_id, _signal, receive) => {
+    publish = receive
+    return new Promise<void>(() => {})
+  })
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue(garden)
+  let winner: { x: number; y: number } | undefined
+  jest.mocked(besideApi.placeReward).mockImplementation(async (_base, rewardId, requested) => {
+    winner = plantableTiles([garden.oak])
+      .map(({ col, row }) => tileCentre(col, row))
+      .find((p) => p.x !== requested.x || p.y !== requested.y)!
+    return {
+      ...garden,
+      rewards: [
+        { ...rewardPlacement(winner), rewardId, itemId: "cozy-cottage", placedByUserId: "bob" },
+      ],
+    }
+  })
+  const { changeAppState, restore } = mockAppState()
+  const ui = openScreen()
+  await waitForWorld()
+  const build = ui.getByTestId("tour-build")
+  expect(build).toBeDisabled()
+  try {
+    await changeAppState("active")
+    await waitFor(() => expect(publish).toEqual(expect.any(Function)))
+  } finally {
+    restore()
+  }
+  await act(() => publish({ gardenRevision: "1", membersVersion: "1", joinCursor: "0", joinedUserIds: [] }))
+  expect(build).toBeEnabled()
+  await act(async () => fireEvent.press(build))
+  expect(besideApi.placeReward).toHaveBeenCalledWith(
+    base.id,
+    tour.rewardId,
+    expect.objectContaining({ onlyIfUnplaced: true }),
+  )
+  expect(ui.queryByTestId("tour-build")).toBeNull()
+  expect(canvasProps().focus).toEqual(meadowToIso(winner!.x, winner!.y))
 })
 
 it("uses saved reward occupancy when offering oak tiles", async () => {
@@ -1360,7 +1423,7 @@ it("drops an unfinished placement before sailing and places only the destination
   expect(besideApi.placeReward).toHaveBeenCalledWith(
     secondBase.id,
     "other-earned",
-    tileCentre(tile.col, tile.row),
+    { ...tileCentre(tile.col, tile.row), onlyIfUnplaced: true },
   )
 })
 
@@ -1419,7 +1482,7 @@ it.each([false, true])(
     expect(besideApi.placeReward).toHaveBeenCalledWith(
       base.id,
       "earned",
-      tileCentre(tile.col, tile.row),
+      { ...tileCentre(tile.col, tile.row), onlyIfUnplaced: true },
     )
     screen.switchRoute(secondBase.id)
     expect(screen.queryByTestId("place-reward-panel")).toBeNull()
@@ -1781,4 +1844,295 @@ it("keeps planting inside unlocked land and opens the cove once its trail is cle
   } finally {
     restore()
   }
+})
+
+describe("personal movement practice", () => {
+  const pendingIntro = { points: 10, earned: false }
+  const readyGarden = {
+    ...plantedGarden,
+    firstTour: {
+      eligible: 1,
+      started: false,
+      milestoneId: null,
+      rewardId: null,
+      visits: 0,
+      required: 0,
+      canVisit: false,
+      points: 0,
+    },
+    introReward: pendingIntro,
+  } satisfies HomebaseGarden
+
+  async function prepare(guest: boolean) {
+    const garden = { ...readyGarden, firstTour: guest ? undefined : readyGarden.firstTour }
+    if (guest) {
+      const auth = jest.mocked(useAuth).getMockImplementation()!()
+      jest
+        .mocked(useAuth)
+        .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
+    }
+    if (!guest)
+      jest.mocked(besideApi.homebases).mockResolvedValue([{ ...base, memberIds: ["alice"] }])
+    jest.mocked(besideApi.homebaseGarden).mockResolvedValue(garden)
+    const ui = openScreen()
+    if (guest) {
+      const inspect = await ui.findByTestId("tour-inspect", {}, { timeout: 10000 })
+      expect(ui.queryByTestId("tour-learn-walk")).toBeNull()
+      await act(async () => fireEvent.press(inspect))
+      fireEvent.press(ui.getByLabelText("Close details"))
+    }
+
+    const offer = await ui.findByTestId("tour-learn-walk", {}, { timeout: 10000 })
+    expect(ui.getByTestId(guest ? "tour-account" : "tour-invite")).toBeTruthy()
+    expect(canvasProps().tourGuide?.kind).not.toBe("walk")
+    fireEvent.press(offer)
+    expect(canvasProps().tourGuide?.kind).toBe("walk")
+    const tile = canvasProps().previewTile!
+    expect(tile).toBeDefined()
+    return { ui, destination: tileCentre(tile.col, tile.row), garden }
+  }
+
+  it.each([false, true])(
+    "only credits arrival at the confirmed marked tile, then shows the server reward (guest=%s)",
+    async (guest) => {
+      jest.mocked(useReducedMotion).mockReturnValue(false)
+      const { ui, destination, garden } = await prepare(guest)
+      let finish!: (value: HomebaseGarden) => void
+      jest.mocked(besideApi.completeIntroWalk).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+      )
+      await act(async () => canvasProps().tourGuide!.onPress())
+      expect(canvasProps().walkAction).toBeDefined()
+      expect(besideApi.completeIntroWalk).not.toHaveBeenCalled()
+      const initial = avatarDrawable("alice")
+      jest.useFakeTimers()
+      try {
+        act(() => canvasProps().walkAction!.onPress())
+        act(() => jest.advanceTimersByTime(64))
+        expect([avatarDrawable("alice").baseX, avatarDrawable("alice").baseY]).not.toEqual([
+          initial.baseX,
+          initial.baseY,
+        ])
+        expect(besideApi.completeIntroWalk).not.toHaveBeenCalled()
+        act(() => jest.advanceTimersByTime(3000))
+        expect(besideApi.completeIntroWalk).toHaveBeenCalledTimes(1)
+        expect(besideApi.completeIntroWalk).toHaveBeenCalledWith(base.id, destination)
+        expect(ui.queryByTestId("account-upgrade-sheet")).toBeNull()
+        const bonus = translate("islandTour:walkEarned", { points: pendingIntro.points })
+        expect(ui.queryByText(bonus)).toBeNull()
+        await act(async () => finish({ ...garden, introReward: { ...pendingIntro, earned: true } }))
+        expect(ui.getByText(bonus)).toBeTruthy()
+        expect(ui.queryByTestId("tour-walk")).toBeNull()
+        expect(ui.queryByTestId("tour-learn-walk")).toBeNull()
+        expect(ui.getByTestId(guest ? "tour-account" : "tour-invite")).toBeTruthy()
+        expect(besideApi.placeReward).not.toHaveBeenCalled()
+        act(() => jest.advanceTimersByTime(3000))
+        expect(besideApi.completeIntroWalk).toHaveBeenCalledTimes(1)
+      } finally {
+        ui.unmount()
+        jest.useRealTimers()
+      }
+    },
+  )
+
+  it("uses the same confirmation with reduced motion and does not replace a rejected bonus with a local award", async () => {
+    jest.mocked(useReducedMotion).mockReturnValue(true)
+    const { ui, destination } = await prepare(true)
+    jest.mocked(besideApi.completeIntroWalk).mockRejectedValueOnce(new Error("Unavailable"))
+    await act(async () => canvasProps().tourGuide!.onPress())
+    expect(besideApi.completeIntroWalk).not.toHaveBeenCalled()
+    await act(async () => canvasProps().walkAction!.onPress())
+    expect(besideApi.completeIntroWalk).toHaveBeenCalledWith(base.id, destination)
+    expect(ui.getByText(translate("islandTour:walkError"))).toBeTruthy()
+    expect(ui.queryByText(translate("islandTour:walkEarned", { points: 10 }))).toBeNull()
+    expect(ui.queryByTestId("account-upgrade-sheet")).toBeNull()
+    expect(canvasProps().tourGuide?.kind).toBe("walk")
+  })
+
+  it("does not credit dismissing the target or interrupting a confirmed walk before arrival", async () => {
+    jest.mocked(useReducedMotion).mockReturnValue(false)
+    const { changeAppState, restore } = mockAppState()
+    const { ui } = await prepare(false)
+    try {
+      await act(async () => canvasProps().tourGuide!.onPress())
+      act(() => canvasProps().walkAction!.onDismiss())
+      expect(besideApi.completeIntroWalk).not.toHaveBeenCalled()
+      await act(async () => canvasProps().tourGuide!.onPress())
+      jest.useFakeTimers()
+      act(() => canvasProps().walkAction!.onPress())
+      act(() => jest.advanceTimersByTime(20))
+      await changeAppState("background")
+      act(() => jest.advanceTimersByTime(3000))
+      expect(besideApi.completeIntroWalk).not.toHaveBeenCalled()
+    } finally {
+      restore()
+      ui.unmount()
+      jest.useRealTimers()
+    }
+  })
+})
+
+
+describe("solo board lesson", () => {
+  const solo: HomebaseGarden = {
+    ...plantedGarden,
+    introMilestone: null,
+    introReward: { points: 10, earned: true },
+    firstTour: {
+      eligible: 1,
+      started: false,
+      milestoneId: null,
+      rewardId: null,
+      visits: 0,
+      required: 0,
+      canVisit: false,
+      points: 0,
+    },
+  }
+  function prepare(garden = solo, members = ["alice"]) {
+    jest.mocked(besideApi.homebases).mockResolvedValue([{ ...base, memberIds: members }])
+    jest.mocked(besideApi.homebaseGarden).mockResolvedValue(garden)
+    return openScreen()
+  }
+  async function chooseBoard(ui: ReturnType<typeof openScreen>) {
+    await waitForWorld()
+    expect(ui.getByTestId("tour-invite")).toBeTruthy()
+    fireEvent.press(ui.getByTestId("tour-learn-board"))
+    expect(canvasProps().tourGuide?.kind).toBe("board")
+    expect(ui.queryByTestId("bulletin-board-sheet")).toBeNull()
+    expect(besideApi.createIntroMilestone).not.toHaveBeenCalled()
+    await act(async () => canvasProps().tourGuide!.onPress())
+    expect(ui.getByTestId("bulletin-board-sheet")).toBeTruthy()
+    expect(ui.getByTestId("intro-milestone-name").props.value).toBe(
+      translate("islandTour:milestoneDefault"),
+    )
+  }
+  it("opts in, pins an edited milestone once, and reads it from the real board after a reload", async () => {
+    const ui = prepare()
+    await chooseBoard(ui)
+    const pinned = {
+      ...solo,
+      introMilestone: {
+        id: "real-id",
+        name: "Walk to the park",
+        completed: false,
+        activityId: "new-activity",
+      },
+    }
+    let confirm!: (snapshot: HomebaseGarden) => void
+    jest.mocked(besideApi.createIntroMilestone).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          confirm = resolve
+        }),
+    )
+    fireEvent.changeText(ui.getByTestId("intro-milestone-name"), "   Walk to the park  ")
+    fireEvent.press(ui.getByTestId("intro-milestone-save"))
+    fireEvent.press(ui.getByTestId("intro-milestone-save"))
+    expect(besideApi.createIntroMilestone).toHaveBeenCalledTimes(1)
+    expect(besideApi.createIntroMilestone).toHaveBeenCalledWith(base.id, "Walk to the park")
+    expect(ui.queryByTestId("intro-milestone-pending")).toBeNull()
+    await act(async () => confirm(pinned))
+    expect(ui.getByTestId("intro-milestone-pending")).toBeTruthy()
+    expect(ui.getByText("Walk to the park")).toBeTruthy()
+    expect(ui.queryByTestId("intro-return-board-guide", {includeHiddenElements:true})).toBeNull()
+    fireEvent.press(ui.getByTestId("intro-milestone-pending"))
+    expect(ui.navigation.navigate).toHaveBeenCalledWith("ActivityDetail", {
+      activityId: "new-activity",
+    })
+    tapFixture("bulletin")
+    expect(besideApi.completeIntroWalk).not.toHaveBeenCalled()
+    fireEvent.press(ui.getByTestId("bulletin-close"))
+    expect(ui.queryByTestId("tour-learn-board")).toBeNull()
+    expect(ui.getByTestId("tour-invite")).toBeTruthy()
+    ui.unmount()
+    // On reload the activity is in /state too, but it must not appear twice.
+    jest
+      .mocked(besideApi.state)
+      .mockResolvedValue({
+        ...state,
+        activities: [{ ...earnedState.activities[0]!, id: "new-activity" }],
+      })
+    const reopened = prepare(pinned)
+    await waitFor(() => expect(reopened.getByTestId("tour-invite")).toBeTruthy())
+    tapFixture("bulletin")
+    expect(reopened.getByTestId("intro-milestone-pending")).toBeTruthy()
+    expect(reopened.getByText("Walk to the park")).toBeTruthy()
+    expect(reopened.queryByTestId("bulletin-activity-new-activity")).toBeNull()
+    expect(reopened.getByTestId("intro-return-board-guide", {includeHiddenElements:true})).toBeTruthy()
+    fireEvent.press(reopened.getByTestId("intro-milestone-pending"))
+    expect(reopened.navigation.navigate).toHaveBeenCalledWith("ActivityDetail", {
+      activityId: "new-activity",
+      guideMilestoneId: "real-id",
+    })
+    expect(besideApi.createIntroMilestone).toHaveBeenCalledTimes(1)
+  })
+  it("rejects a blank draft, keeps an edited name on network failure, and cancel does not create a milestone", async () => {
+    const ui = prepare()
+    await chooseBoard(ui)
+    const field = ui.getByTestId("intro-milestone-name")
+    fireEvent.changeText(field, "   ")
+    expect(ui.getByTestId("intro-milestone-save")).toBeDisabled()
+    fireEvent.press(ui.getByTestId("intro-milestone-save"))
+    expect(besideApi.createIntroMilestone).not.toHaveBeenCalled()
+    fireEvent.changeText(field, "Read a chapter")
+    jest.mocked(besideApi.createIntroMilestone).mockRejectedValueOnce(new Error("offline"))
+    await act(async () => fireEvent.press(ui.getByTestId("intro-milestone-save")))
+    expect(field.props.value).toBe("Read a chapter")
+    expect(ui.getByText(translate("islandTour:milestoneError"))).toBeTruthy()
+    fireEvent.press(ui.getByTestId("intro-milestone-cancel"))
+    expect(ui.queryByTestId("bulletin-board-sheet")).toBeNull()
+    expect(ui.getByTestId("tour-learn-board")).toBeTruthy()
+    expect(besideApi.createIntroMilestone).toHaveBeenCalledTimes(1)
+  })
+  it("does not show the solo lesson with a guest already present, even though only one account is eligible", async () => {
+    const ui = prepare(solo, ["alice", "bob"])
+    await waitForWorld()
+    expect(ui.getByTestId("tour-invite")).toBeTruthy()
+    expect(ui.queryByTestId("tour-learn-board")).toBeNull()
+  })
+  it.each([
+    ["no oak", { ...solo, oak: null }],
+    ["walk not yet earned", { ...solo, introReward: { points: 10, earned: false } }],
+    [
+      "cooperative milestone already started",
+      {
+        ...solo,
+        firstTour: { ...solo.firstTour!, started: true, milestoneId: "m", rewardId: "r" },
+      },
+    ],
+    ["backend without the lesson", { ...solo, introMilestone: undefined }],
+  ] as const)("does not offer the solo editor when ineligible: %s", async (_, garden) => {
+    const ui = prepare(garden)
+    await waitForWorld()
+    expect(ui.queryByTestId("tour-learn-board")).toBeNull()
+    expect(besideApi.createIntroMilestone).not.toHaveBeenCalled()
+  })
+  it("never exposes the editor to an invited visitor", async () => {
+    const auth = jest.mocked(useAuth).getMockImplementation()!()
+    jest
+      .mocked(useAuth)
+      .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
+    const ui = prepare(solo)
+    await waitForWorld()
+    expect(ui.getByTestId("tour-inspect")).toBeTruthy()
+    expect(ui.queryByTestId("tour-learn-board")).toBeNull()
+    tapFixture("bulletin")
+    expect(ui.queryByTestId("intro-milestone-name")).toBeNull()
+  })
+  it("renders a completed milestone as completed without offering to create another", async () => {
+    const ui = prepare({
+      ...solo,
+      introMilestone: { id: "done", name: "Visit the library", completed: true },
+    })
+    await waitForWorld()
+    expect(ui.queryByTestId("tour-learn-board")).toBeNull()
+    tapFixture("bulletin")
+    expect(ui.getByTestId("intro-milestone-completed")).toBeTruthy()
+    expect(ui.queryByTestId("intro-return-board-guide", {includeHiddenElements:true})).toBeNull()
+    expect(ui.queryByTestId("intro-milestone-pending")).toBeNull()
+  })
 })

@@ -39,10 +39,26 @@ const baseBody = `
   C 32,31 35,32 38,36 38,39 35,38 33,35
   j 8,43 12,42 14,46 12,50 9,50 7,47
   s 9,44 12,44 12,47 10,48 9,47
-  S 36,41 39,42 38,46 35,48 33,46
-  s 36,42 38,42 37,45 35,46 35,44
   S 19,24 30,24 30,30 27,33 21,32 18,30
   s 21,26 28,26 28,30 25,31 22,30
+`
+
+const restingHand = `
+  S 36,41 39,42 38,46 35,48 33,46
+  s 36,42 38,42 37,45 35,46 35,44
+`
+
+// Painted in front of the silhouette so every haircut, complexion and jacket
+// keeps its own identity. Fingers clear the shoulder, with a true smile pose.
+const welcomeGesture = `
+  d 20,23 23,25 27,25 30,22 30,25 28,28 24,29 21,27
+  L 23,25 27,25 26,26 24,26
+  o 34,34 38,34 41,31 42,26 40,24 39,22 40,21 42,22 41,17 43,16 44,19 44,16 46,16 47,19 47,23 46,27 46,33 44,37 41,40 36,42 33,39
+  c 35,35 39,35 42,33 45,33 44,36 41,39 36,40 34,38
+  C 37,36 41,34 43,34 42,36 39,38 36,38
+  S 43,25 46,25 45,30 44,34 42,34 42,31
+  s 42,23 43,24 43,19 44,20 45,18 46,18 46,23 45,26 43,26
+  L 44,22 46,21 46,23 44,24
 `
 
 const jacket = `
@@ -175,7 +191,8 @@ export function customAvatarFrames(appearance: AvatarAppearance): Avatar["frames
       hairColors[hairColor],
       outfitColors[outfit],
     ].join(" "),
-    body: `${baseBody}\n${outfitDetails[outfit]}`,
+    body: `${baseBody}\n${restingHand}\n${outfitDetails[outfit]}`,
+    greeting: { body: `${baseBody}\n${outfitDetails[outfit]}`, gesture: welcomeGesture },
     head: `${head}\n${hair[cut]}\n${glasses[frames]}`,
     eyesOpen: "e 18,17 20,17 20,20 18,20\ne 29,17 31,17 31,20 29,20",
     eyesClosed: "e 17,18 21,18 21,19 17,19\ne 28,18 32,18 32,19 28,19",

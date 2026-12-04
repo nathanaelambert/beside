@@ -6,7 +6,7 @@ import { activityTemplates, subjectTemplates } from "@beside/domain/templates";
 import { sqlName, tables } from "./tables.ts";
 
 types.setTypeParser(1700, Number);
-export function createPool(connectionString: string) {
+export function postgresUrl(connectionString: string) {
   const url = new URL(connectionString);
   if (
     ["prefer", "require", "verify-ca"].includes(
@@ -15,8 +15,11 @@ export function createPool(connectionString: string) {
   ) {
     url.searchParams.set("sslmode", "verify-full");
   }
+  return url.toString();
+}
+export function createPool(connectionString: string) {
   const pool = new Pool({
-    connectionString: url.toString(),
+    connectionString: postgresUrl(connectionString),
     max: 5,
     idleTimeoutMillis: 5000,
     connectionTimeoutMillis: 5000,

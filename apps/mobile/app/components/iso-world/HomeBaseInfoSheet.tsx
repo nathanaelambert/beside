@@ -18,6 +18,7 @@ import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 
+import { memberCountLabel } from "./IslandArrival"
 import { IslandMapCard } from "./IslandMapCard"
 import { IslandSwitcher } from "./IslandSwitcher"
 import { SheetScrim } from "./SheetScrim"
@@ -124,7 +125,7 @@ export function HomeBaseInfoSheet({
   }))
 
   const stats = [
-    `${members.length} ${members.length === 1 ? "member" : "members"}`,
+    memberCountLabel(members.length),
     `${activityCount} ${activityCount === 1 ? "activity" : "activities"}`,
     ...(placedCount > 0 ? [`${placedCount} ${placedCount === 1 ? "keepsake" : "keepsakes"}`] : []),
   ].join(" · ")
@@ -208,10 +209,10 @@ export function HomeBaseInfoSheet({
                       />
                     </View>
                     <Text
-                      text={avatar.name.split(" ")[0] ?? avatar.name}
+                      text={avatar.name}
                       weight="medium"
                       style={styles.memberName}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     />
                   </View>
                 ))}
@@ -321,7 +322,7 @@ const styles = StyleSheet.create({
   },
   header: { alignItems: "center", flexDirection: "row", gap: 12 },
   headerText: { flex: 1, gap: 1 },
-  memberChip: { alignItems: "center", gap: 4, width: 58 },
+  memberChip: { alignItems: "center", gap: 4, width: 68 },
   memberName: { color: world.text, fontSize: 11, lineHeight: 15, textAlign: "center" },
   metaRow: {
     alignItems: "center",

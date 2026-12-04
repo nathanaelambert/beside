@@ -37,6 +37,49 @@ configured, migrated database. `PORT` defaults to 3001.
 
 ## Use the API
 
+### Island updates
+
+`GET /api/v1/homebases/:homebaseId/live` needs a bearer session and membership
+in that home base. Invitation codes grant no read access. Guests may read their
+own island's signal and garden, but this does not change their write or
+activity permissions. The response is private and uncached; it contains only:
+
+- `membersVersion` and the ordered public `members` roster (IDs, display names,
+  and saved avatar appearances). Send the previous `membersVersion` to omit an
+  unchanged roster. Guests cease to appear when their last session expires or
+  is revoked.
+- `joinCursor` and `joinedUserIds`. Send the last `joinCursor` as `after` only
+  during an uninterrupted session viewing that island. Omit it for the first
+  snapshot or after reconnecting: existing members should appear without
+  greetings. Repeating a join or editing a name/avatar does not create a new
+  admission.
+- `gardenRevision`, a decimal string. Read only this island's `/garden` when
+  the revision differs from the cached snapshot. Garden reads and writes
+  return the saved `revision`, `unplacedRewards`, and `serverTime`.
+  Revisions change with committed oak planting, expansion clearing,
+  earned/unplaced inventory, reward placement and construction upgrades, not
+  when a build timer completes. Display completion from `buildReadyAt`
+  relative to the snapshot's `serverTime`.
+
+The current client uses `GET /api/v1/homebases/:homebaseId/events` with
+a bearer header, not a timer. This private SSE response sends an initial
+snapshot and then the changed roster or garden revision. Heartbeat comments
+keep the transport open but issue no SQL. Reconnection starts from current
+state, without replaying greetings. Session expiry/revocation is enforced.
+The single-read `/live` route remains available for older clients.
+
+Apply migrations 013 and 014 before rolling out the API, then update clients.
+Committed PostgreSQL changes notify one direct LISTEN connection per API
+instance with active viewers; use `DATABASE_URL_UNPOOLED` when the normal
+URL uses transaction pooling. Messages contain only the island ID. Each
+interested stream rechecks membership and its own session before emitting;
+guest expiry schedules a check at its deadline. No viewer means no listener.
+Configure the proxy/host for streaming without buffering. Host-imposed
+connection time limits cause reconnections. Monitor active streams, reconnect
+rate, DB connections, and reads per mutation under expected concurrency;
+lower HTTP request counts alone are not a capacity or hosting-cost benchmark.
+
+
 ### Guest visits and saved accounts
 
 | Request | Input and result |
@@ -229,7 +272,12 @@ implemented yet. Non-log creation requests are not idempotent.
 A milestone can earn one catalog item after everyone on its saved
 `requiredUserIds` roster successfully checks in. Members can place the earned
 item using `PUT /api/v1/homebases/:homebaseId/garden/rewards/:rewardId`. The
-catalog's Buildings are five cottage styles: Cozy cottage (drawn as Terracotta),
+optional `onlyIfUnplaced: true` in the placement body distinguishes an initial
+build from a move. Concurrent builds return the first committed placement to
+both players; retries (even after a move) do not change its position, builder,
+construction deadline or points. A normal placement without the flag still
+allows an intentional move. The catalog's Buildings are five cottage styles:
+Cozy cottage (drawn as Terracotta),
 Woodland cottage, Plum cottage, Moss cottage and Clubhouse. Activities
 themselves add no island objects.
 
@@ -444,3 +492,35 @@ These tests exercise real PostgreSQL transactions, authorization, persistence,
 server-time schedules, late membership, session revocation, and concurrent
 cooperative completions and retries. They create test accounts; never point
 `TEST_DATABASE_URL` at production.
+
+### Personal welcome bonus
+
+`GET /api/v1/homebases/:id/garden` returns the authenticated viewer's
+`introReward: { points: 10, earned: boolean }`. This is a personal tutorial
+bonus, not island currency, a member visit, or a contribution toward the cottage.
+The viewer can be an invited guest. Saving that guest account preserves the bonus.
+
+The client calls `PUT /api/v1/homebases/:id/garden/intro-walk` with the destination
+`{x,y}` **on arrival**, not on target selection. The server checks membership,
+input and destination eligibility; registered players also need a planted oak.
+Movement and guest inspection are local interactions, not server-attested events.
+Migration `016_personal_intro.sql` enforces one completion per player across islands.
+Retries return the viewer's garden; they do not create a second reward or island event.
+
+### First solo board milestone
+
+Apply `017_intro_board_milestone.sql` before starting the updated API.
+`PUT /api/v1/homebases/:id/garden/intro-milestone` accepts only
+`{ "name": "Walk to the park after lunch" }` (1–80 trimmed characters).
+A registered member needs the welcome bonus, the oak, a solo roster
+(active guests count), and no started cooperative tour. Tapping the board
+alone does not write. A single transaction creates a standard activity and
+an open achievement, without a reward or an achievement check-in. Duplicate
+requests return the existing milestone rather than creating or renaming one.
+
+The viewer's garden includes `introMilestone`: null, or the id, activityId,
+current name and whether that viewer has recorded a successful check-in.
+The pin is scoped to viewer and island; the underlying activity follows the
+island's existing visibility rules if other members later join. Subsequent
+updates and check-ins use the existing activity and milestone APIs. Deleting
+the actual milestone removes its board link. No changes to welcome or team scoring.

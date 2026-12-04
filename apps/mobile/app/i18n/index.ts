@@ -10,6 +10,7 @@ import en, { Translations } from "./en"
 import es from "./es"
 import fr from "./fr"
 import hi from "./hi"
+import { islandTourEn, islandTourEs } from "./islandTour"
 import ja from "./ja"
 import ko from "./ko"
 
@@ -17,7 +18,15 @@ const fallbackLocale = "en-US"
 
 const systemLocales = Localization.getLocales()
 
-const resources = { ar, en, ko, es, fr, ja, hi }
+const resources = {
+  ar,
+  en: { ...en, islandTour: islandTourEn },
+  ko,
+  es: { ...es, islandTour: islandTourEs },
+  fr,
+  ja,
+  hi,
+}
 const supportedTags = Object.keys(resources)
 
 // Checks to see if the device locale matches any of the supported locales
@@ -62,7 +71,7 @@ export const initI18n = async () => {
  * Builds up valid keypaths for translations.
  */
 
-export type TxKeyPath = RecursiveKeyOf<Translations>
+export type TxKeyPath = RecursiveKeyOf<Translations & { islandTour: typeof islandTourEn }>
 
 // via: https://stackoverflow.com/a/65333050
 type RecursiveKeyOf<TObj extends object> = {

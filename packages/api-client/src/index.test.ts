@@ -1,6 +1,65 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { ApiError, BesideClient, type HomebaseGarden } from "./index.ts";
+import {
+  ApiError,
+  BesideClient,
+  type HomebaseGarden,
+  type HomebaseLive,
+} from "./index.ts";
+
+it("checks only the scoped island signal with bearer auth and optional cursors", async () => {
+  const calls: string[] = [];
+  const stable: HomebaseLive = {
+    joinCursor: "42",
+    gardenRevision: "3",
+    membersVersion: "0123456789abcdef0123456789abcdef",
+    joinedUserIds: [],
+  };
+  const client = new BesideClient(
+    "https://api.example.test",
+    async (url, init) => {
+      calls.push(String(url));
+      assert.equal(init?.method, "GET");
+      assert.equal(
+        new Headers(init?.headers).get("Authorization"),
+        "Bearer island-session",
+      );
+      return Response.json(stable);
+    },
+  );
+  client.setToken("island-session");
+  assert.deepEqual(await client.homebaseLive("base/1"), stable);
+  await client.homebaseLive("base/1", {
+    membersVersion: stable.membersVersion,
+    after: stable.joinCursor,
+  });
+  assert.deepEqual(calls, [
+    "https://api.example.test/api/v1/homebases/base%2F1/live",
+    `https://api.example.test/api/v1/homebases/base%2F1/live?membersVersion=${stable.membersVersion}&after=42`,
+  ]);
+});
+
+it("aborts an island signal when the viewer leaves its scope", async () => {
+  let signal: AbortSignal | undefined;
+  const client = new BesideClient(
+    "https://api.example.test",
+    async (_url, init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener(
+          "abort",
+          () => reject(new Error("cancelled")),
+          { once: true },
+        );
+      });
+    },
+  );
+  const scope = new AbortController();
+  const pending = client.homebaseLive("base", {}, scope.signal);
+  scope.abort();
+  await assert.rejects(pending, /cancelled/);
+  assert.equal(signal?.aborted, true);
+});
 
 it("unlocks an expansion with bearer authorization and returns the garden snapshot", async () => {
   const garden: HomebaseGarden = {

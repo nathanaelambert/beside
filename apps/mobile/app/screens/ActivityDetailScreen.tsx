@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, RefreshControl, View, ViewStyle } from "r
 import {
   rewardLevel,
   type ApiState,
+  type HomebaseGarden,
   type MilestoneSchedule,
   type RewardAgreement,
 } from "@beside/api-client"
@@ -18,6 +19,12 @@ import {
 } from "@/components/ActivityWorld"
 import { PixelArtSprite } from "@/components/BesideMark"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
+import {
+  MilestoneFocusOverlay,
+  MilestoneHintSkip,
+  useMilestoneFocus,
+  useMilestoneHint,
+} from "@/components/iso-world/MilestoneFocus"
 import { buildGatheringScene } from "@/components/iso-world/scene"
 import { MilestoneReward, RewardLanded } from "@/components/MilestoneReward"
 import { avatarsForMembers, memberAvatarAppearances } from "@/components/pixel-world/avatars"
@@ -32,6 +39,7 @@ import { RewardChip } from "@/components/RewardChip"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useAuth } from "@/context/AuthContext"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import {
   attendanceMembers,
@@ -56,6 +64,10 @@ type Milestone = ApiState["milestones"][number]
 export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<"ActivityDetail">) {
   const { user } = useAuth()
   const [data, setData] = useState<ApiState>()
+  const [viewerNote, setViewerNote] = useState<{
+    viewer?: string
+    note: HomebaseGarden["introMilestone"]
+  }>()
   const [schedules, setSchedules] = useState<MilestoneSchedule[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -117,6 +129,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           setSchedules(rules)
           setAgreements(agreed)
           setPlacedIds(placed)
+          setViewerNote({ viewer: user?.id, note: garden?.introMilestone })
         })
         .catch((e: unknown) => {
           if (active) setError(e instanceof Error ? e.message : "Could not load the activity.")
@@ -127,7 +140,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       return () => {
         active = false
       }
-    }, [activityId, refresh]),
+    }, [activityId, refresh, user?.id]),
   )
   useFocusEffect(
     useCallback(() => {
@@ -157,6 +170,27 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     open: [currentOccurrence, ...otherOpen],
     upcoming,
   } = attendanceMilestones(data?.milestones ?? [], activityId, now)
+  // The route expresses intent, not authorization. The garden projection is per viewer.
+  const requested = route.params.guideMilestoneId
+  const own =
+    user && !user.isGuest && viewerNote?.viewer === user.id && activity?.creatorUserId === user.id
+      ? viewerNote.note
+      : undefined
+  const guidedMilestone =
+    requested && requested === own?.id && (!own.activityId || own.activityId === activityId)
+      ? [currentOccurrence, ...otherOpen].find((m) => m?.id === requested)
+      : undefined
+  const alreadyDone = !!(
+    guidedMilestone &&
+    user &&
+    (own?.completed ||
+      confirmed[guidedMilestone.id] === user.id ||
+      attendanceMembers(data?.logs ?? [], guidedMilestone.id).has(user.id))
+  )
+  const hint = useMilestoneHint(guidedMilestone && !alreadyDone ? guidedMilestone.id : undefined)
+  const showHint = hint.active && !editor && !submitting
+  const focus = useMilestoneFocus(showHint)
+  const normalOtherOpen = otherOpen.filter((m) => m.id !== guidedMilestone?.id)
   const currentAttendance = attendanceMembers(data?.logs ?? [], currentOccurrence?.id)
   const itemFor = (itemId: string): RewardItem | undefined =>
     data?.rewardItems.find((item) => item.id === itemId) ?? catalogue.get(itemId)
@@ -471,12 +505,15 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
 
   function renderMilestone(milestone: ApiState["milestones"][number], open = false) {
     const { id, name, startAt, endAt, quantity } = milestone
+    const guided = id === guidedMilestone?.id
     const primary = id === currentOccurrence?.id
     const { date, time } = occurrenceLabels(startAt, endAt, timeZone)
     const done =
       open &&
       user &&
-      (attendanceMembers(data?.logs ?? [], id).has(user.id) || confirmed[id] === user.id)
+      ((guided && alreadyDone) ||
+        attendanceMembers(data?.logs ?? [], id).has(user.id) ||
+        confirmed[id] === user.id)
     const saving = submitting === id
     return (
       <View
@@ -495,25 +532,45 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         {done ? (
           <View testID="milestone-done" accessibilityLiveRegion="polite">
             <Text
-              text="✓ Attendance recorded"
+              text={guided ? translate("islandTour:markedComplete") : "✓ Attendance recorded"}
               style={{ ...activityWorldStyles.body, color: world.leaf }}
             />
           </View>
         ) : open && user ? (
-          <Button
-            text={saving ? "Saving attendance…" : "I was there"}
-            testID="milestone-log-success"
-            preset="filled"
-            disabled={!!submitting}
-            onPress={() => void logAttendance(id)}
-          />
+          <View
+            ref={guided ? focus.target : undefined}
+            collapsable={false}
+            onLayout={guided ? focus.measure : undefined}
+          >
+            <Button
+              text={
+                saving
+                  ? "Saving attendance…"
+                  : guided
+                    ? translate("islandTour:markComplete")
+                    : "I was there"
+              }
+              testID={guided ? "intro-complete-action" : "milestone-log-success"}
+              preset="filled"
+              disabled={!!submitting}
+              onPress={() => void logAttendance(id)}
+            />
+          </View>
         ) : null}
+        {guided && showHint && (
+          <MilestoneHintSkip testID="intro-return-activity-guide-skip" onPress={hint.skip} />
+        )}
         {renderReward(milestone, open)}
       </View>
     )
   }
   return (
-    <View style={activityWorldStyles.root}>
+    <View
+      ref={focus.host}
+      collapsable={false}
+      onLayout={focus.measure}
+      style={activityWorldStyles.root}
+    >
       <ActivityWorldHeader onPress={() => navigation.goBack()} />
       <Screen
         preset="scroll"
@@ -521,6 +578,8 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         backgroundColor={world.paper}
         contentContainerStyle={activityWorldStyles.content}
         ScrollViewProps={{
+          onScroll: showHint ? focus.measure : undefined,
+          scrollEventThrottle: 16,
           refreshControl: (
             <RefreshControl
               tintColor={world.forest}
@@ -552,6 +611,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
               style={activityWorldStyles.title}
               testID="activity-detail-name"
             />
+            {guidedMilestone && renderMilestone(guidedMilestone, true)}
             {landedReward && landedItem && landedMilestone && (
               <RewardLanded
                 item={landedItem}
@@ -590,11 +650,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                 />
               </View>
             </View>
-            {currentOccurrence && renderMilestone(currentOccurrence, true)}
-            {otherOpen.length > 0 && (
+            {currentOccurrence &&
+              currentOccurrence.id !== guidedMilestone?.id &&
+              renderMilestone(currentOccurrence, true)}
+            {normalOtherOpen.length > 0 && (
               <View style={$milestoneList}>
                 <Text text="ALSO OPEN" style={worldEyebrow} />
-                {otherOpen.map((milestone) => renderMilestone(milestone, true))}
+                {normalOtherOpen.map((milestone) => renderMilestone(milestone, true))}
               </View>
             )}
             {!!logError && (
@@ -681,6 +743,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           <Text text="Activity not found." style={activityWorldStyles.body} />
         ) : null}
       </Screen>
+      {showHint && <MilestoneFocusOverlay box={focus.box} testID="intro-return-activity-guide" />}
       {data && editor && (
         <RewardChangeSheet
           {...(editor === "plan" ? { plan: true as const } : {})}

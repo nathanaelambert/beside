@@ -7,6 +7,7 @@ import { BackHandler, Platform } from "react-native"
 import { act, render } from "@testing-library/react-native"
 import type { SharedValue } from "react-native-reanimated"
 
+import { translate } from "@/i18n/translate"
 import { ThemeProvider } from "@/theme/context"
 
 import { avatarEditPopupPlacement, LawnWalkPopup } from "./AvatarEditPopup"
@@ -53,7 +54,7 @@ it("dismisses on Escape sent from outside the popup and then removes its listene
   outside.focus()
   try {
     const screen = render(<OpenPreview />)
-    expect(screen.getByRole("button", { name: "Move here" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: translate("islandTour:moveHere") })).toBeTruthy()
     expect(document.activeElement).toBe(outside)
     const escape = () =>
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
@@ -62,7 +63,7 @@ it("dismisses on Escape sent from outside the popup and then removes its listene
       outside.dispatchEvent(event)
     })
     expect(event.defaultPrevented).toBe(true)
-    expect(screen.queryByRole("button", { name: "Move here" })).toBeNull()
+    expect(screen.queryByRole("button", { name: translate("islandTour:moveHere") })).toBeNull()
     expect(outside.dispatchEvent(escape())).toBe(true)
   } finally {
     outside.remove()
@@ -76,13 +77,13 @@ it("consumes Android hardware Back and removes its listener after dismissal", ()
   const subscribe = jest.spyOn(BackHandler, "addEventListener").mockReturnValue({ remove })
   try {
     const screen = render(<OpenPreview />)
-    expect(screen.getByRole("button", { name: "Move here" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: translate("islandTour:moveHere") })).toBeTruthy()
     expect(subscribe).toHaveBeenCalledWith("hardwareBackPress", expect.any(Function))
     const handleBack = subscribe.mock.lastCall![1]
     act(() => {
       expect(handleBack()).toBe(true)
     })
-    expect(screen.queryByRole("button", { name: "Move here" })).toBeNull()
+    expect(screen.queryByRole("button", { name: translate("islandTour:moveHere") })).toBeNull()
     expect(remove).toHaveBeenCalledTimes(1)
   } finally {
     subscribe.mockRestore()

@@ -1,7 +1,7 @@
 import type { EffectCallback } from "react"
 import type { ApiState } from "@beside/api-client"
 import { rewardItems } from "@beside/rewards"
-import { fireEvent, render, waitFor, within } from "@testing-library/react-native"
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
@@ -10,6 +10,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import { ActivityDetailScreen } from "./ActivityDetailScreen"
 
+jest.mock("react-native-reanimated", () => ({ useReducedMotion: () => true }))
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useFocusEffect: (effect: EffectCallback) => require("react").useEffect(effect, [effect]),
@@ -32,6 +33,7 @@ jest.mock("@/services/api/beside", () => ({
     rewardAgreements: jest.fn(),
     homebaseGarden: jest.fn(),
     createMilestone: jest.fn(),
+    recordLog: jest.fn(),
   },
 }))
 
@@ -123,9 +125,9 @@ beforeEach(() => {
     .mockResolvedValue({ entityId: "second-read", duplicate: false })
 })
 
-function openActivity() {
+function openActivity(guideMilestoneId?: string) {
   const props = {
-    route: { params: { activityId: "reading" } },
+    route: { params: { activityId: "reading", guideMilestoneId } },
     navigation: { navigate: jest.fn(), goBack: jest.fn() },
   } as unknown as AppStackScreenProps<"ActivityDetail">
   return render(
@@ -237,4 +239,90 @@ it("only lists eligible upgrade targets when a co-earner has left the activity",
   expect(screen.getByTestId("reward-upgrade-option-solo")).toBeTruthy()
   expect(screen.queryByTestId("reward-upgrade-option-cottage")).toBeNull()
   expect(screen.getByTestId("plan-milestone-save")).toBeDisabled()
+})
+
+describe("returned milestone guide", () => {
+  const id = "own-goal",
+    name = "Visit the library"
+  function prepare(owner = true, completed = false) {
+    // Another open milestone sorts before the target. Only the exact authored one is guided.
+    const example = { ...snapshot.milestones[0]!, rewardId: null, startAt: null, endAt: null }
+    jest.mocked(besideApi.state).mockResolvedValue({
+      ...snapshot,
+      rewards: [],
+      activities: [{ ...snapshot.activities[0]!, creatorUserId: owner ? "alice" : "bob" }],
+      milestones: [
+        { ...example, id: "a-other", name: "Another goal" },
+        { ...example, id, name },
+      ],
+    })
+    jest
+      .mocked(besideApi.homebaseGarden)
+      .mockResolvedValue({
+        layoutId: "meadow-v1",
+        expansions: [],
+        oak: null,
+        rewards: [],
+        introMilestone: { id, activityId: "reading", name, completed },
+      })
+  }
+  it("anchors to the exact real action, sends nothing automatically, and completes only after confirmation", async () => {
+    prepare()
+    let resolve!: (value: { entityId: string; duplicate: boolean }) => void
+    jest.mocked(besideApi.recordLog).mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        }),
+    )
+    const ui = openActivity(id)
+    const button = await ui.findByTestId("intro-complete-action")
+    expect(
+      ui.getByTestId("intro-return-activity-guide", { includeHiddenElements: true }),
+    ).toBeTruthy()
+    expect(ui.getAllByTestId("milestone-log-success")).toHaveLength(1)
+    expect(besideApi.recordLog).not.toHaveBeenCalled()
+    fireEvent.press(button)
+    expect(besideApi.recordLog).toHaveBeenCalledTimes(1)
+    expect(besideApi.recordLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        milestoneId: id,
+        externalKey: "attendance:" + id,
+        isSuccess: true,
+      }),
+    )
+    expect(ui.queryByTestId("milestone-done")).toBeNull()
+    await act(async () => resolve({ entityId: "log", duplicate: false }))
+    expect(ui.getByTestId("milestone-done")).toBeTruthy()
+    expect(ui.queryByTestId("intro-complete-action")).toBeNull()
+    expect(
+      ui.queryByTestId("intro-return-activity-guide", { includeHiddenElements: true }),
+    ).toBeNull()
+  })
+  it("keeps the guide and permits a retry when the existing log command fails", async () => {
+    prepare()
+    jest.mocked(besideApi.recordLog).mockRejectedValueOnce(new Error("Offline"))
+    const ui = openActivity(id)
+    const button = await ui.findByTestId("intro-complete-action")
+    await act(async () => fireEvent.press(button))
+    expect(ui.getByTestId("milestone-log-error")).toBeTruthy()
+    expect(
+      ui.getByTestId("intro-return-activity-guide", { includeHiddenElements: true }),
+    ).toBeTruthy()
+    expect(ui.queryByTestId("milestone-done")).toBeNull()
+  })
+  it.each([
+    ["ordinary navigation", true, false, undefined],
+    ["another author's activity", false, false, id],
+    ["completed goal", true, true, id],
+    ["different milestone", true, false, "a-other"],
+  ] as const)("does not guide %s", async (_, owner, completed, requested) => {
+    prepare(owner, completed)
+    const ui = openActivity(requested)
+    await ui.findByTestId("activity-detail-name")
+    expect(
+      ui.queryByTestId("intro-return-activity-guide", { includeHiddenElements: true }),
+    ).toBeNull()
+    expect(besideApi.recordLog).not.toHaveBeenCalled()
+  })
 })

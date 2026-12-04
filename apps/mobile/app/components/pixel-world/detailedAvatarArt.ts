@@ -10,6 +10,7 @@ type Portrait = {
   head: string
   eyesOpen: string
   eyesClosed: string
+  greeting?: { body: string; gesture: string }
 }
 
 const width = 48
@@ -65,15 +66,16 @@ export function portraitFrames({
   head,
   eyesOpen,
   eyesClosed,
+  greeting,
 }: Portrait): Avatar["frames"] {
   const base = paint(body)
   const open = paint(head, eyesOpen)
   const closed = paint(head, eyesClosed)
   const swatches = decodePalette(palette)
-  const pose = (face: Layer, drop: number): PixelArt => ({
+  const pose = (face: Layer, drop: number, bodyPixels = base): PixelArt => ({
     format: "pixel-art",
     palette: swatches,
-    pixels: base.map((row, y) =>
+    pixels: bodyPixels.map((row, y) =>
       row
         .map((value, x) => {
           const over = face[y - drop]?.[x]
@@ -87,5 +89,8 @@ export function portraitFrames({
     blink: pose(closed, 0),
     // Only the head settles. The shoes, body anchor and hit rectangle do not move.
     breathe: pose(open, 2),
+    ...(greeting && {
+      wave: pose(paint(head, eyesOpen, greeting.gesture), 0, paint(greeting.body)),
+    }),
   }
 }

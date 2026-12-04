@@ -91,7 +91,7 @@ it(
 );
 
 it(
-  "migrates legacy PostgreSQL data through signed island expansions, preserving progress, placements and invites",
+  "migrates legacy PostgreSQL data through live island revisions, preserving progress, placements and invites",
   { skip: !process.env.TEST_DATABASE_URL },
   async () => {
     const pool = createPool(process.env.TEST_DATABASE_URL!);
@@ -291,6 +291,35 @@ it(
           "utf8",
         ),
       );
+      await client.query(
+        await readFile(
+          new URL(
+            "../src/db/migrations/013_homebase_live.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      await client.query(
+        await readFile(
+          new URL(
+            "../src/db/migrations/014_homebase_events.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const revision = async (homebase: string) =>
+        (
+          await client.query<{ garden_revision: string }>(
+            "SELECT garden_revision FROM homebase WHERE id = $1",
+            [homebase],
+          )
+        ).rows[0]?.garden_revision;
+      const legacyHomebase = placed.homebaseId;
+      assert.equal(await revision("mn"), "0");
+      assert.equal(await revision(legacyHomebase), "0");
+
       const oak = await client.query(
         "SELECT x, y FROM homebase_starter_oak WHERE homebase_id = 'mn'",
       );
@@ -331,6 +360,9 @@ it(
           await client.query("RELEASE SAVEPOINT invalid_coordinate");
         }
       }
+      assert.ok(Number(await revision("mn")) >= 2);
+      assert.ok(Number(await revision(legacyHomebase)) >= 2);
+
       await client.query(
         "INSERT INTO homebase (id, name) VALUES ('expansion-test', 'Expansion test')",
       );
@@ -351,6 +383,7 @@ it(
         await client.query("ROLLBACK TO SAVEPOINT invalid_expansion");
         await client.query("RELEASE SAVEPOINT invalid_expansion");
       }
+      assert.equal(await revision("expansion-test"), "3");
       await client.query("DELETE FROM homebase WHERE id = 'expansion-test'");
       assert.equal(
         (await client.query("SELECT zone_id FROM homebase_expansion")).rowCount,

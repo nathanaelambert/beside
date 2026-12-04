@@ -25,6 +25,9 @@ import {
 import { SchedulingService } from "./scheduling.service.ts";
 import { DomainService } from "./domain.service.ts";
 import { GardenService } from "./garden.service.ts";
+import { IslandStreamController } from "./island-stream.controller.ts";
+import { IslandNotifications } from "./island-notifications.ts";
+import { HomebaseLiveService } from "./homebase-live.service.ts";
 import { RewardsService } from "./rewards.service.ts";
 import { SwaggerAssetsController } from "./swagger-assets.controller.ts";
 import { openApiSchema, ref, schemas } from "./openapi.ts";
@@ -78,6 +81,7 @@ class ApiExceptionFilter implements ExceptionFilter {
 
 @Module({
   controllers: [
+    IslandStreamController,
     CronController,
     SchedulingController,
     HealthController,
@@ -86,9 +90,11 @@ class ApiExceptionFilter implements ExceptionFilter {
     SwaggerAssetsController,
   ],
   providers: [
+    IslandNotifications,
     DatabaseService,
     DomainService,
     GardenService,
+    HomebaseLiveService,
     RewardsService,
     SchedulingService,
     AuthService,
