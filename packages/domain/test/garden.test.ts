@@ -5,7 +5,10 @@ import {
   initialMeadowItems,
   meadowGridSize,
   meadowPlacements,
+  meadowRole,
+  meadowSpacing,
   overlapsMeadowItem,
+  spacingFor,
   starterOakPlacements,
 } from "../src/garden.ts";
 import { placeRewardSchema, plantStarterOakSchema } from "../src/api.ts";
@@ -28,7 +31,12 @@ it("preserves every previously legal core placement, including the legacy fringe
         y >= GROUP_BLANKET.y0 - 4
       )
         continue;
-      if (initialMeadowItems.some((item) => overlapsMeadowItem(item, { x, y })))
+      // The original scenery keeps its legacy footprint (no landmark spacing).
+      if (
+        initialMeadowItems.some((item) =>
+          overlapsMeadowItem({ x: item.x, y: item.y }, { x, y }),
+        )
+      )
         continue;
       let lawn = true;
       for (let dx = -8; dx <= 8; dx++)
@@ -103,4 +111,87 @@ it("accepts signed in-bounds grid positions at the API boundary", () => {
     ])
       assert.equal(schema.safeParse({ x, y }).success, false);
   }
+});
+
+it("gives landmarks a larger spacing box and applies the larger of the two boxes", () => {
+  assert.deepEqual(meadowSpacing.default, { x: 22, y: 18 });
+  assert.deepEqual(meadowSpacing.landmark, { x: 40, y: 30 });
+  assert.equal(meadowRole({ itemId: "cozy-cottage" }), "landmark");
+  assert.equal(meadowRole({ itemId: "owl-statue" }), "landmark");
+  assert.equal(meadowRole({ itemId: "sunflower" }), "collection");
+  assert.equal(meadowRole({ itemId: "reading-bench" }), "marker");
+  assert.equal(meadowRole({}), undefined);
+  assert.equal(meadowRole({ itemId: "custom-keepsake" }), undefined);
+  assert.equal(
+    meadowRole({ itemId: "sunflower", role: "landmark" }),
+    "landmark",
+  );
+  assert.deepEqual(spacingFor({ itemId: "unknown" }), meadowSpacing.default);
+
+  const flower = { x: 0, y: 0, itemId: "sunflower" };
+  const bench = { x: 0, y: 0, itemId: "reading-bench" };
+  const cottage = { x: 0, y: 0, itemId: "cozy-cottage" };
+  // Regular items: 22 × 18 between centers, exclusive.
+  assert.equal(
+    overlapsMeadowItem(flower, { x: 16, y: 0, itemId: "lavender" }),
+    true,
+  );
+  assert.equal(
+    overlapsMeadowItem(flower, { x: 24, y: 0, itemId: "lavender" }),
+    false,
+  );
+  assert.equal(overlapsMeadowItem(bench, { x: 0, y: 16 }), true);
+  assert.equal(overlapsMeadowItem(bench, { x: 0, y: 24 }), false);
+  // A landmark on either side widens the check to 40 × 30, in both argument orders.
+  for (const [x, y, overlaps] of [
+    [24, 0, true],
+    [32, 0, true],
+    [40, 0, false],
+    [0, 24, true],
+    [0, 32, false],
+    [32, 24, true],
+    [40, 24, false],
+  ] as const) {
+    const other = { x, y, itemId: "sunflower" };
+    assert.equal(overlapsMeadowItem(cottage, other), overlaps, `${x},${y}`);
+    assert.equal(overlapsMeadowItem(other, cottage), overlaps, `${x},${y}`);
+    // Points without an item id keep the legacy footprint unless the other is a landmark.
+    assert.equal(
+      overlapsMeadowItem({ x: 0, y: 0 }, { x, y }),
+      x < 22 && y < 18,
+    );
+  }
+  assert.equal(
+    overlapsMeadowItem(cottage, { x: 32, y: 0, itemId: "star-statue" }),
+    true,
+  );
+});
+
+it("checks placements with role-aware spacing, keeping legacy checks unchanged", () => {
+  const open = { x: 216, y: 224 };
+  assert.equal(checkMeadowPlacement(open), null);
+  const neighbor = { x: open.x - 32, y: open.y, itemId: "pink-tulip" };
+  // A tulip 32 px away is clear for another flower, but too close for a statue.
+  assert.equal(
+    checkMeadowPlacement({ ...open, itemId: "sunflower" }, [neighbor]),
+    null,
+  );
+  assert.equal(
+    checkMeadowPlacement({ ...open, itemId: "owl-statue" }, [neighbor]),
+    "occupied",
+  );
+  // A saved landmark keeps regular items further away, even if the candidate has no id.
+  const statue = { ...neighbor, itemId: "star-statue" };
+  assert.equal(checkMeadowPlacement(open, [statue]), "occupied");
+  assert.equal(
+    checkMeadowPlacement(open, [{ x: statue.x, y: statue.y }]),
+    null,
+  );
+  // Guides offer fewer, roomier spots for landmarks.
+  const occupied = [{ x: 104, y: 104, itemId: "oak-tree" }];
+  const regular = meadowPlacements(occupied);
+  const landmark = meadowPlacements(occupied, [], "cozy-cottage");
+  assert.ok(landmark.length < regular.length);
+  const offered = new Set(regular.map(({ x, y }) => `${x},${y}`));
+  assert.ok(landmark.every(({ x, y }) => offered.has(`${x},${y}`)));
 });

@@ -9,6 +9,7 @@ import { randomStarterAvatarAppearance } from "@beside/domain/avatar-options";
 import { execute } from "@beside/domain/model";
 import { settleExpiredMilestones } from "@beside/domain/expiry";
 import { stateForUser } from "@beside/domain/view";
+import { rewardItems } from "@beside/domain/catalog";
 import type { Command } from "@beside/domain/types";
 import { DatabaseService } from "./db/database.service.ts";
 import { loadDatabase, persistChanges } from "./db/storage.ts";
@@ -20,12 +21,35 @@ import {
 import { recordRewardProposals } from "./rewards.service.ts";
 import { rewardBuildReadyAt } from "./reward-construction.ts";
 
+const builtInItems = new Set(rewardItems.map((item) => item.id));
+
+/**
+ * Drop the ~1.5 KB pixel grid of every built-in item; clients that ask for this
+ * bundle the catalog and hydrate it by id. Custom items keep their artifact.
+ */
+export function withoutCatalogArt<
+  T extends { rewardItems: { id: string; artifact: unknown }[] },
+>(state: T) {
+  return {
+    ...state,
+    rewardItems: state.rewardItems.map((item) => {
+      if (!builtInItems.has(item.id)) return item;
+      const { artifact: _artifact, ...slim } = item;
+      return slim;
+    }),
+  };
+}
+
 @Injectable()
 export class DomainService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
   ) {}
-  state(userId: string, isGuest = false) {
+  state(
+    userId: string,
+    isGuest = false,
+    { omitCatalogArt = false }: { omitCatalogArt?: boolean } = {},
+  ) {
     // Hobby cron runs daily. Settle on reads too so an opened workspace reflects
     // expired windows immediately, even between scheduled invocations.
     return this.database.transaction(!isGuest, async (client) => {
@@ -53,7 +77,8 @@ export class DomainService {
           ),
         };
       }
-      return { ...stateForUser(db, userId), serverTime };
+      const state = { ...stateForUser(db, userId), serverTime };
+      return omitCatalogArt ? withoutCatalogArt(state) : state;
     });
   }
   command(command: Command) {

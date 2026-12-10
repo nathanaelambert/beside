@@ -8,6 +8,8 @@ import { loadDatabase } from "../src/db/storage.ts";
 import { parseDatabase } from "@beside/domain/validation";
 import { schemas } from "../src/openapi.ts";
 import {
+  catalogArtHeader,
+  catalogArtOmit,
   homebaseGardenSchema,
   type Session,
   type ApiState,
@@ -15,6 +17,8 @@ import {
   type ExpansionZoneId,
 } from "@beside/domain/api";
 import { checkMeadowPlacement, meadowPlacements } from "@beside/domain/garden";
+import { rewardItems } from "@beside/domain/catalog";
+import { withoutCatalogArt } from "../src/domain.service.ts";
 
 const gardenContents = ({ serverTime, ...contents }: HomebaseGarden) => {
   assert.ok(Number.isFinite(Date.parse(serverTime ?? "")));
@@ -222,6 +226,20 @@ describe("public API contract without a database", () => {
       preflight.headers["access-control-allow-methods"] ?? "",
       /PUT/,
     );
+    // Web clients may ask for the slim state without built-in catalog art.
+    const slim = await request(server)
+      .options("/api/v1/state")
+      .set("Origin", "http://localhost:3002")
+      .set("Access-Control-Request-Method", "GET")
+      .set(
+        "Access-Control-Request-Headers",
+        `authorization,${catalogArtHeader}`,
+      )
+      .expect(204);
+    assert.match(
+      slim.headers["access-control-allow-headers"] ?? "",
+      new RegExp(catalogArtHeader, "i"),
+    );
     await request(server)
       .get("/api/v1/state")
       .set("Origin", "http://localhost:3002")
@@ -308,6 +326,32 @@ describe(
     });
     after(async () => {
       await app.close();
+    });
+    it("syncs the built-in catalog on boot and slims its art on request", async () => {
+      const full = await state(alice);
+      // The API upserts the code catalog into reward_item before serving requests.
+      for (const item of rewardItems)
+        assert.deepEqual(
+          full.rewardItems.find((row) => row.id === item.id),
+          item,
+        );
+      const { body: slim } = await request(app.getHttpServer())
+        .get("/api/v1/state")
+        .set(auth(alice))
+        .set(catalogArtHeader, catalogArtOmit)
+        .expect(200);
+      assert.deepEqual(
+        slim.rewardItems.map((item: { id: string }) => item.id),
+        full.rewardItems.map((item) => item.id),
+      );
+      for (const [index, item] of full.rewardItems.entries()) {
+        const builtIn = rewardItems.some((entry) => entry.id === item.id);
+        assert.equal("artifact" in slim.rewardItems[index], !builtIn, item.id);
+      }
+      assert.ok(
+        JSON.stringify(slim).length <
+          JSON.stringify(full).length - rewardItems.length * 1000,
+      );
     });
     it("creates real accounts, hashes credentials, and provisions inviteable home bases", async () => {
       const snapshot = await state(alice);
@@ -1671,3 +1715,24 @@ describe(
     });
   },
 );
+
+it("drops artifacts only for built-in catalog items when slimming state", () => {
+  const custom = {
+    id: "custom-keepsake",
+    name: "Custom",
+    category: "Keepsakes",
+    artifact: rewardItems[0]!.artifact,
+  };
+  const state = { serverTime: "now", rewardItems: [...rewardItems, custom] };
+  const slim = withoutCatalogArt(state);
+  assert.equal(slim.serverTime, "now");
+  assert.equal(slim.rewardItems.length, rewardItems.length + 1);
+  for (const [index, item] of rewardItems.entries())
+    assert.deepEqual(slim.rewardItems[index], {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+    });
+  assert.equal(slim.rewardItems.at(-1), custom);
+  assert.ok(state.rewardItems.every((item) => item.artifact));
+});

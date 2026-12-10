@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { it } from "node:test";
+import { artRamps } from "../src/art-ramps.ts";
+import { itemTraits, rewardItems, traitsOf } from "../src/catalog.ts";
+import { generatedPixelArt } from "../src/catalog/art.generated.ts";
+import {
+  categoriesFor,
+  categoryGuides,
+  guideFor,
+  rewardRoles,
+} from "../src/guidance.ts";
+
+const hex = /^#[0-9a-f]{6}$/;
+
+it("keeps the original seventeen items first, in their saved order", () => {
+  assert.deepEqual(
+    rewardItems.slice(0, 17).map((item) => item.id),
+    [
+      "oak-tree",
+      "pine-tree",
+      "sunflower",
+      "pink-tulip",
+      "owl-statue",
+      "star-statue",
+      "rose-pennant",
+      "blue-banner",
+      "cherry-tree",
+      "lavender",
+      "reading-bench",
+      "stone-lantern",
+      "cozy-cottage",
+      "woodland-cottage",
+      "plum-cottage",
+      "moss-cottage",
+      "clubhouse-cottage",
+    ],
+  );
+});
+
+it("has unique ids and sprites, and every sprite is a valid 32 × 32 grid on the base row", () => {
+  assert.equal(
+    new Set(rewardItems.map((item) => item.id)).size,
+    rewardItems.length,
+  );
+  assert.equal(
+    new Set(rewardItems.map((item) => JSON.stringify(item.artifact.pixels)))
+      .size,
+    rewardItems.length,
+  );
+  for (const { id, category, artifact } of rewardItems) {
+    assert.equal(artifact.format, "pixel-art", id);
+    assert.equal(artifact.pixels.length, 32, id);
+    const keys = new Set(Object.keys(artifact.palette));
+    // Pipeline sprites are quantized to 16 colors; hand-drawn originals stay small too.
+    const limit = Object.hasOwn(generatedPixelArt, id) ? 16 : 20;
+    assert.ok(keys.size <= limit, `${id} uses ${keys.size} colors`);
+    for (const color of Object.values(artifact.palette))
+      assert.match(color, hex, id);
+    for (const row of artifact.pixels) {
+      assert.equal(row.length, 32, id);
+      for (const key of row)
+        assert.ok(key === "." || keys.has(key), `${id}: ${key}`);
+    }
+    // Row 29 is the shared base; the original cottages stand one row higher.
+    const base = artifact.pixels.findLastIndex((row) => /[^.]/.test(row));
+    assert.ok(
+      base === 29 || (base === 28 && category === "Buildings"),
+      `${id} stands on row ${base}`,
+    );
+  }
+});
+
+it("gives every category a guide and every role at least one category", () => {
+  for (const { id, category } of rewardItems)
+    assert.ok(Object.hasOwn(categoryGuides, category), `${id}: ${category}`);
+  assert.equal(Object.keys(categoryGuides).length, 11);
+  for (const role of rewardRoles)
+    assert.ok(categoriesFor(role).length > 0, role);
+  assert.deepEqual(categoriesFor("landmark"), ["Statues", "Buildings"]);
+  assert.equal(guideFor("Unknown").role, "marker");
+  assert.equal(guideFor("constructor").role, "marker");
+});
+
+it("describes rendering traits for exactly the catalog items", () => {
+  assert.deepEqual(
+    Object.keys(itemTraits).sort(),
+    rewardItems.map((item) => item.id).sort(),
+  );
+  for (const { id, category } of rewardItems) {
+    const traits = itemTraits[id]!;
+    assert.ok(traits.size.width >= 32 && traits.size.height >= 32, id);
+    assert.equal(
+      traits.growth,
+      category === "Trees" || category === "Flowers",
+      id,
+    );
+    assert.equal(
+      traits.sway,
+      category === "Trees"
+        ? "tree"
+        : category === "Flowers"
+          ? "flower"
+          : "none",
+      id,
+    );
+  }
+  assert.equal(itemTraits["cozy-cottage"]!.upgrades, "stages");
+  assert.deepEqual(traitsOf("custom-keepsake").size, { width: 32, height: 32 });
+  assert.equal(traitsOf("toString").sway, "none");
+});
+
+it("shares one set of material ramps with the PIL builder", () => {
+  const json = JSON.parse(
+    readFileSync(new URL("../art/ramps.json", import.meta.url), "utf8"),
+  ) as { ramps: Record<string, string[]> };
+  assert.deepEqual(artRamps, json.ramps);
+  for (const tones of Object.values(artRamps))
+    for (const tone of tones) assert.match(tone, hex);
+});

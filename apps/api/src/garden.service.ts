@@ -64,7 +64,7 @@ export class GardenService {
         );
       rejectPlacement(
         checkMeadowPlacement(
-          position,
+          { x, y, itemId: starterOakItemId },
           garden.rewards,
           unlockedIslandZones(garden.expansions),
         ),
@@ -90,8 +90,11 @@ export class GardenService {
     const { x, y } = position;
     return this.database.transaction(true, async (client) => {
       const garden = await this.read(client, userId, homebaseId);
-      const { rows } = await client.query<{ obtained_at: Date | null }>(
-        "SELECT obtained_at FROM reward WHERE id = $1 AND homebase_id = $2",
+      const { rows } = await client.query<{
+        obtained_at: Date | null;
+        item_id: string;
+      }>(
+        "SELECT obtained_at, item_id FROM reward WHERE id = $1 AND homebase_id = $2",
         [rewardId, homebaseId],
       );
       if (!rows.length) throw new NotFoundException("Reward not found.");
@@ -105,9 +108,10 @@ export class GardenService {
         ...(garden.oak ? [garden.oak] : []),
         ...garden.rewards.filter((row) => row.rewardId !== rewardId),
       ];
+      // Saved placements carry their item ids, so landmarks keep their room.
       rejectPlacement(
         checkMeadowPlacement(
-          position,
+          { x, y, itemId: rows[0]!.item_id },
           others,
           unlockedIslandZones(garden.expansions),
         ),

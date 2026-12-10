@@ -20,6 +20,7 @@ import {
   ApiCreatedResponse,
   ApiConflictResponse,
   ApiForbiddenResponse,
+  ApiHeader,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -31,6 +32,7 @@ import {
 } from "@nestjs/swagger";
 import type { Request } from "express";
 import * as input from "@beside/domain/api";
+import { catalogArtHeader, catalogArtOmit } from "@beside/domain/api";
 import { avatarAppearanceSchema } from "@beside/domain/avatar";
 import {
   AuthGuard,
@@ -168,8 +170,15 @@ export class DomainController {
     description:
       "An audience-filtered projection. Profiles omit email. Guests see their island, active members, and earned rewards.",
   })
+  @ApiHeader({
+    name: catalogArtHeader,
+    required: false,
+    description: `Send "${catalogArtOmit}" to receive built-in reward items without their artifact; the client hydrates them from its bundled catalog.`,
+  })
   state(@Req() request: AuthenticatedRequest) {
-    return this.domain.state(request.actor.id, request.actor.isGuest);
+    return this.domain.state(request.actor.id, request.actor.isGuest, {
+      omitCatalogArt: request.get(catalogArtHeader) === catalogArtOmit,
+    });
   }
   @Get("homebases")
   @GuestAccess()

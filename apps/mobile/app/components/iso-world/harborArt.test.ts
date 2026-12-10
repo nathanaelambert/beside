@@ -1,5 +1,8 @@
+import { artRamps } from "@beside/rewards/art-ramps"
+
 import { buoy, islandSign, jetty, JETTY, MOORING, rowboat, rowboatFront } from "./archipelagoProps"
 import { rgb, type Bitmap } from "./bitmap"
+import { generatedCatalogArt } from "./catalogArt.generated"
 import {
   harborBoardColor,
   harborJettyBoardColor,
@@ -97,7 +100,7 @@ it("grades the jetty texture without changing alpha or moving the Home Base pier
   expect(finished.artAsset).toBeDefined()
 })
 
-it("keeps the shorter limestone lantern static and rooted on the original plinth", () => {
+it("keeps the 3× limestone lantern static and rooted on the catalog's ground point", () => {
   const lamp = (detailed: boolean) =>
     itemDrawable(
       lawnFrame,
@@ -109,16 +112,21 @@ it("keeps the shorter limestone lantern static and rooted on the original plinth
     )!
   const plain = lamp(false)
   const lit = lamp(true)
-  expect(place(lit)).toEqual({ ...place(plain), top: plain.y + 15 })
+  const art = generatedCatalogArt["stone-lantern"]
+  expect(place(lit)).toEqual({ ...place(plain), top: plain.y + art.rows.findIndex(Boolean) })
   expect(lit.foliage).toBeUndefined()
+  expect(lit.artAsset).toBe(art.asset)
   if (lit.source.type !== "art" || plain.source.type !== "art")
     throw new Error("Missing lantern art")
-  const mask = (rows: readonly string[]) => rows.map((row) => row.replace(/[^.]/g, "#"))
+  // The catalog sprite is derived from the same art, glowing window included.
+  expect(lit.source.art).toBe(plain.source.art)
   const { pixels: rows, palette } = lit.source.art
-  expect(mask(rows).slice(27)).toEqual(mask(plain.source.art.pixels).slice(27))
-  expect(rows.slice(15, 30).every((row) => /[^.]/.test(row))).toBe(true)
-  const glass = rows.slice(20, 23).join("")
-  expect([...glass].some((pixel) => palette[pixel] === "#fff3bc")).toBe(true)
+  // One unbroken silhouette from the finial down to the plinth on row 29.
+  const painted = rows.flatMap((row, y) => (/[^.]/.test(row) ? [y] : []))
+  expect(painted.at(-1)! - painted[0]! + 1).toBe(painted.length)
+  expect(painted.at(-1)).toBe(29)
+  const glass = rows.slice(13, 19).join("")
+  expect([...glass].some((pixel) => palette[pixel] === artRamps.ember[4])).toBe(true)
 })
 
 it("keeps the pond deck shape while painting seams, board edges and pegs", () => {

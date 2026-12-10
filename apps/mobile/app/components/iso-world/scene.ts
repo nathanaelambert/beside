@@ -9,10 +9,12 @@ import {
 } from "@beside/api-client/garden"
 import type { PixelArt } from "@beside/rewards"
 import { rewardItems } from "@beside/rewards"
+import { traitsOf } from "@beside/rewards/traits"
 
 import { JETTY, jetty } from "./archipelagoProps"
 import { bayCottageArt } from "./bayCottageArt"
 import { hash, noise, type Bitmap } from "./bitmap"
+import { islandArt } from "./catalogArt"
 import { islandSurface } from "./coastPaint"
 import { coastProps, coastPropSprite } from "./coastProps"
 import { cottageLayers } from "./cottageDepth"
@@ -23,7 +25,6 @@ import {
   isCottageItem,
   type CottageDepthLayers,
 } from "./cottageGrowthArt"
-import { flowerFamilyArt } from "./flowerFamilyArt"
 import type { FoliageKind } from "./foliageWind"
 import { jettyTimberGrade } from "./harborArt"
 import { biomeFields, fieldAt } from "./islandBiomes"
@@ -39,7 +40,6 @@ import {
   type FixtureKind,
 } from "./islandFixturesArt"
 import { isRaised, paintBlock } from "./paint"
-import { readingBenchTexture } from "./picnicArt"
 import { plantArtStage } from "./plantGrowth"
 import {
   depthOf,
@@ -54,7 +54,7 @@ import type { Sprite } from "./props"
 import { upgradedRewardArt } from "./rewardArt"
 import { rasterSignedDistance, sampleIndex, terrainRaster, zoneOfIndex } from "./terrainRaster"
 import { islandTileMap, tileAt, tileMapFromRows, type TileMap } from "./tilemap"
-import { treeFamilyArt, type TreeFamilyId } from "./treeFamilyArt"
+import type { TreeFamilyId } from "./treeFamilyArt"
 import { landmarkSprite, overgrowthSprite, trailheadBarrier, type OvergrowthKind } from "./wildsArt"
 import { worldArtAssets } from "./worldArtAssets"
 import { detailedCatalogArt, type TreeArtStage } from "./worldDetailArt"
@@ -302,42 +302,37 @@ function placedItem(
     const cottage = cottageDrawable(frame, map, key, itemId, u, v, upgradeCount, extra)
     if (cottage) return cottage
   }
+  const traits = traitsOf(itemId)
   const stage = detailed ? growthStage : undefined
   const source = (detailed && detailedCatalogArt(itemId, stage)) || item.artifact
-  const tree = detailed ? treeFamilyArt(itemId, stage) : undefined
-  const flower = detailed ? flowerFamilyArt(itemId, stage) : undefined
-  const bench = detailed && itemId === "reading-bench" ? readingBenchTexture : undefined
-  const textured = !!tree || !!flower || bench !== undefined
+  // Trees, flowers and pipeline sprites all ship a 3× frame; trees pick theirs in the canvas.
+  const island = detailed ? islandArt(itemId, { stage }) : undefined
+  const textured = island !== undefined
   // Textures cannot take the pixel accents; they get their own overlay below.
   const art = textured ? source : upgradedRewardArt(source, upgradeCount)
-  const rows = tree?.rows ?? flower?.rows
-  // Square native plant frames can grow above the catalog cell; their bottom
-  // registration still uses the same world point and one row below it.
-  const size = rows?.length ?? 32
+  const rows = island?.rows
+  // Larger native frames (a mature oak, a 48 × 48 prop) can grow above the catalog
+  // cell; their bottom registration still uses the same world point and one row below it.
+  const width = island?.width ?? 32
+  const height = island?.height ?? 32
   const lift = liftAt(map, u, v)
   const base = isoToScreen(frame, u, v, lift)
-  const x = Math.round(base.x - size / 2)
-  const y = Math.round(base.y - size + 1)
+  const x = Math.round(base.x - width / 2)
+  const y = Math.round(base.y - height + 1)
   const foliage: FoliageKind | undefined =
-    detailed && extra.opacity === undefined
-      ? item.category === "Trees"
-        ? "tree"
-        : item.category === "Flowers"
-          ? "flower"
-          : undefined
-      : undefined
+    detailed && extra.opacity === undefined && traits.sway !== "none" ? traits.sway : undefined
   const drawable: Drawable = {
     key,
     source: { type: "art", art },
     foliage,
-    artAsset: flower?.asset ?? bench,
-    treeArt: tree && { id: tree.id, stage: tree.stage },
+    artAsset: island?.kind === "tree" ? undefined : island?.asset,
+    treeArt: island?.tree,
     artRows: rows,
     depth: depthOf(u, v),
     x,
     y,
-    width: size,
-    height: size,
+    width,
+    height,
     baseX: Math.round(base.x),
     baseY: Math.round(base.y),
     shadow: 18,

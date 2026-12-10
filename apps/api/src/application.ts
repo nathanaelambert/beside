@@ -11,6 +11,7 @@ import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import type { Request, Response, NextFunction } from "express";
 import { ZodError } from "zod";
+import { catalogArtHeader } from "@beside/domain/api";
 import { AuthGuard, AuthService } from "./auth.ts";
 import {
   AuthController,
@@ -121,7 +122,7 @@ export function configureApp(app: INestApplication) {
       .map((origin) => origin.trim())
       .filter(Boolean),
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", catalogArtHeader],
   });
   app.useGlobalFilters(new ApiExceptionFilter());
   const builder = new DocumentBuilder()

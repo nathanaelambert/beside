@@ -1,6 +1,7 @@
-import { Pressable, TextStyle, View, ViewStyle } from "react-native"
+import { useEffect, useMemo, useState } from "react"
+import { Pressable, ScrollView, TextStyle, View, ViewStyle } from "react-native"
 import type { RewardItem } from "@beside/rewards"
-import { guideFor } from "@beside/rewards/guidance"
+import { categoryGuides, guideFor, type RewardRole } from "@beside/rewards/guidance"
 
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import { namesLabel, rewardMirror, suggestion, type Cadence } from "@/utils/rewardChoice"
@@ -9,23 +10,43 @@ import { activityWorldStyles } from "./ActivityWorld"
 import { PixelArtSprite } from "./BesideMark"
 import { Text } from "./Text"
 
-/** Categories in catalog order, with the suggested ones for this cadence first. */
-function sections(items: RewardItem[], cadence: Cadence) {
-  const { roles } = suggestion(cadence)
-  const groups = new Map<string, RewardItem[]>()
-  for (const item of items) groups.set(item.category, [...(groups.get(item.category) ?? []), item])
-  const rank = (category: string) => {
-    const index = roles.indexOf(guideFor(category).role)
-    return index === -1 ? roles.length : index
+const roleTabs: readonly { role: RewardRole; label: string; fit: string }[] = [
+  {
+    role: "collection",
+    label: "Collections",
+    fit: "Small things that read best in groups. One lands every session.",
+  },
+  { role: "marker", label: "Markers", fit: "For a first, a start or a kick-off." },
+  { role: "landmark", label: "Landmarks", fit: "One big moment, given its own place." },
+]
+
+/** Tiles render a page at a time. RewardPicker lives inside screen and sheet ScrollViews,
+ * so a nested virtualized list would warn and lose its windowing; paging keeps the
+ * mounted tile count small as the catalog grows. */
+export const rewardPickerPageSize = 24
+
+const categoryOrder = Object.keys(categoryGuides)
+const categoryRank = (category: string) => {
+  const index = categoryOrder.indexOf(category)
+  return index === -1 ? categoryOrder.length : index
+}
+
+/** Each role's categories (guide order, then unknown ones in catalog order) and items. */
+function groupByRole(items: RewardItem[]) {
+  const roles = new Map<RewardRole, { categories: string[]; items: RewardItem[] }>()
+  for (const item of items) {
+    const { role } = guideFor(item.category)
+    const group = roles.get(role) ?? { categories: [], items: [] }
+    if (!group.categories.includes(item.category)) group.categories.push(item.category)
+    group.items.push(item)
+    roles.set(role, group)
   }
-  return [...groups]
-    .map(([category, members], order) => ({
-      category,
-      members,
-      order,
-      suggested: rank(category) < roles.length,
-    }))
-    .sort((a, b) => rank(a.category) - rank(b.category) || a.order - b.order)
+  for (const group of roles.values()) {
+    group.categories.sort((a, b) => categoryRank(a) - categoryRank(b))
+    // Stable: catalog order within each category.
+    group.items.sort((a, b) => categoryRank(a.category) - categoryRank(b.category))
+  }
+  return roles
 }
 
 export function RewardTile({
@@ -87,6 +108,41 @@ export function RewardPicker({
   const picked = items.find((item) => item.id === value)
   const hint = suggestion(cadence)
   const mirror = picked && rewardMirror(picked, cadence)
+  const groups = useMemo(() => groupByRole(items), [items])
+  const tabs = roleTabs.filter(({ role }) => groups.has(role))
+  const primary = hint.roles.find((role) => groups.has(role)) ?? tabs[0]?.role ?? "collection"
+  const [role, setRole] = useState<RewardRole>(primary)
+  const [category, setCategory] = useState<string | null>(null)
+  const [limit, setLimit] = useState(rewardPickerPageSize)
+
+  // A new cadence brings its own suggestion: open that role from the top.
+  useEffect(() => {
+    setRole(primary)
+    setCategory(null)
+    setLimit(rewardPickerPageSize)
+  }, [primary])
+
+  const group = groups.get(role) ?? groups.get(primary)
+  const activeCategory = category && group?.categories.includes(category) ? category : null
+  const visible = (group?.items ?? []).filter(
+    (item) => !activeCategory || item.category === activeCategory,
+  )
+  // Never page the current pick out of view.
+  const pickedIndex = visible.findIndex((item) => item.id === value)
+  const shown = Math.max(limit, pickedIndex + 1)
+  const remaining = visible.length - shown
+  const activeTab = tabs.find((tab) => tab.role === role) ?? tabs[0]
+
+  const chooseRole = (next: RewardRole) => {
+    setRole(next)
+    setCategory(null)
+    setLimit(rewardPickerPageSize)
+  }
+  const chooseCategory = (next: string | null) => {
+    setCategory(next)
+    setLimit(rewardPickerPageSize)
+  }
+
   return (
     <View style={$root} testID="reward-picker">
       <View style={$principle}>
@@ -104,27 +160,90 @@ export function RewardPicker({
           testID="reward-suggestion"
         />
       </View>
+      <View accessibilityRole="tablist" style={$tabs}>
+        {tabs.map((tab) => {
+          const selected = tab.role === activeTab?.role
+          const suggested = hint.roles.includes(tab.role)
+          return (
+            <Pressable
+              key={tab.role}
+              testID={`reward-role-${tab.role}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`${tab.label}, ${groups.get(tab.role)!.items.length} items${suggested ? ", suggested" : ""}`}
+              onPress={() => chooseRole(tab.role)}
+              style={({ pressed }) => [$tab, selected && $tabSelected, pressed && $pressed]}
+            >
+              <Text
+                text={tab.label}
+                weight={selected ? "semiBold" : "normal"}
+                style={[$tabText, selected && $tabTextSelected]}
+              />
+              {suggested && <View style={[$tabDot, selected && $tabDotSelected]} />}
+            </Pressable>
+          )
+        })}
+      </View>
+      {!!group && (
+        <View style={$section} testID={`reward-role-panel-${activeTab?.role}`}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={$chips}
+            keyboardShouldPersistTaps="handled"
+          >
+            {[null, ...group.categories].map((value) => {
+              const selected = value === activeCategory
+              const count = value
+                ? group.items.filter((item) => item.category === value).length
+                : group.items.length
+              return (
+                <Pressable
+                  key={value ?? "All"}
+                  testID={`reward-category-${value ?? "all"}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${value ?? "All"}, ${count} items`}
+                  onPress={() => chooseCategory(value)}
+                  style={({ pressed }) => [$chip, selected && $chipSelected, pressed && $pressed]}
+                >
+                  <Text text={value ?? "All"} style={[$chipText, selected && $chipTextSelected]} />
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+          <Text
+            text={activeCategory ? guideFor(activeCategory).fit : (activeTab?.fit ?? "")}
+            style={activityWorldStyles.muted}
+            testID="reward-category-fit"
+          />
+        </View>
+      )}
       <View accessibilityRole="radiogroup" style={$sections}>
-        {sections(items, cadence).map(({ category, members, suggested }) => (
-          <View key={category} style={$section} testID={`reward-category-${category}`}>
-            <View style={$sectionHeading}>
-              <Text text={category} weight="semiBold" style={$sectionTitle} />
-              {suggested && <Text text="Suggested" style={$badge} />}
-            </View>
-            <Text text={guideFor(category).fit} style={activityWorldStyles.muted} />
-            <View style={$tiles}>
-              {members.map((item) => (
-                <RewardTile
-                  key={item.id}
-                  item={item}
-                  selected={item.id === value}
-                  count={counts.get(item.id) ?? 0}
-                  onPress={() => onChange(item.id)}
-                />
-              ))}
-            </View>
-          </View>
-        ))}
+        <View style={$tiles} testID="reward-grid">
+          {visible.slice(0, shown).map((item) => (
+            <RewardTile
+              key={item.id}
+              item={item}
+              selected={item.id === value}
+              count={counts.get(item.id) ?? 0}
+              onPress={() => onChange(item.id)}
+            />
+          ))}
+        </View>
+        {remaining > 0 && (
+          <Pressable
+            testID="reward-show-more"
+            accessibilityRole="button"
+            onPress={() => setLimit(shown + rewardPickerPageSize)}
+            style={({ pressed }) => [$more, pressed && $pressed]}
+          >
+            <Text
+              text={`Show ${Math.min(remaining, rewardPickerPageSize)} more`}
+              style={activityWorldStyles.body}
+            />
+          </Pressable>
+        )}
         <Pressable
           testID="reward-option-none"
           accessibilityRole="radio"
@@ -195,21 +314,55 @@ const $principle: ViewStyle = {
 }
 const $hintRow: ViewStyle = { flexDirection: "row", gap: 10, alignItems: "flex-start" }
 const $dot: ViewStyle = { width: 6, height: 6, backgroundColor: world.leaf, marginTop: 7 }
-const $sections: ViewStyle = { gap: 18 }
-const $section: ViewStyle = { gap: 6 }
-const $sectionHeading: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 8 }
-const $sectionTitle: TextStyle = { color: world.ink, fontSize: 15, lineHeight: 21 }
-const $badge: TextStyle = {
-  color: world.onForest,
-  backgroundColor: world.leaf,
+const $sections: ViewStyle = { gap: 12 }
+const $section: ViewStyle = { gap: 8 }
+const $tabs: ViewStyle = {
+  flexDirection: "row",
+  backgroundColor: world.meadow,
+  borderColor: world.meadowBorder,
+  borderWidth: worldShape.border,
+  borderRadius: worldShape.radius,
+  padding: 3,
+  gap: 3,
+}
+const $tab: ViewStyle = {
+  flex: 1,
+  minHeight: 40,
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 5,
   borderRadius: worldShape.smallRadius,
-  overflow: "hidden",
-  fontSize: 10,
-  lineHeight: 16,
-  letterSpacing: 0.6,
   paddingHorizontal: 6,
 }
-const $tiles: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 }
+const $tabSelected: ViewStyle = { backgroundColor: world.forest }
+const $tabText: TextStyle = { color: world.ink, fontSize: 13, lineHeight: 18 }
+const $tabTextSelected: TextStyle = { color: world.onForest }
+const $tabDot: ViewStyle = { width: 5, height: 5, backgroundColor: world.leaf }
+const $tabDotSelected: ViewStyle = { backgroundColor: world.onForest }
+const $chips: ViewStyle = { gap: 6, paddingVertical: 2 }
+const $chip: ViewStyle = {
+  minHeight: 32,
+  justifyContent: "center",
+  paddingHorizontal: 12,
+  borderRadius: worldShape.smallRadius,
+  borderWidth: worldShape.border,
+  borderColor: world.line,
+  backgroundColor: world.panel,
+}
+const $chipSelected: ViewStyle = { backgroundColor: world.meadow, borderColor: world.forest }
+const $chipText: TextStyle = { color: world.text, fontSize: 12, lineHeight: 16 }
+const $chipTextSelected: TextStyle = { color: world.ink }
+const $more: ViewStyle = {
+  minHeight: worldShape.control,
+  alignItems: "center",
+  justifyContent: "center",
+  borderRadius: worldShape.radius,
+  borderWidth: worldShape.border,
+  borderColor: world.line,
+  backgroundColor: world.panel,
+}
+const $tiles: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 8 }
 const $tile: ViewStyle = {
   width: 78,
   alignItems: "center",

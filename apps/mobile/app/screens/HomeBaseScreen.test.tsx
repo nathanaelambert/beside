@@ -1592,9 +1592,14 @@ it.each([
 )
 
 it("previews a pre-upgraded cottage at its level, behind-sorted against standing cottages", async () => {
+  // Landmarks keep 40 × 30 between centers: the neighbor stands three tiles east, one south,
+  // still close enough for its rear wing to tuck behind the standing cottage.
+  const [dc, dr] = [3, 1]
   const spots = plantableTiles()
   const standing = spots.find(({ col, row }) =>
-    plantableTiles([tileCentre(col, row)]).some((s) => s.col === col + 2 && s.row === row),
+    plantableTiles([{ ...tileCentre(col, row), itemId: "plum-cottage" }], [], "cozy-cottage").some(
+      (s) => s.col === col + dc && s.row === row + dr,
+    ),
   )!
   const cottage = (id: string, itemId: string, upgradeCount: number, obtainedAt: string) => ({
     ...earnedState.rewards[0]!,
@@ -1624,9 +1629,9 @@ it("previews a pre-upgraded cottage at its level, behind-sorted against standing
   openScreen()
   await waitForWorld()
   runFixtureAction("crate", "homebase-place-reward")
-  const beside = isoToScreen(canvasProps().frame!, standing.col + 2.5, standing.row + 0.5)
+  const beside = isoToScreen(canvasProps().frame!, standing.col + dc + 0.5, standing.row + dr + 0.5)
   act(() => canvasProps().onTap!(beside))
-  expect(canvasProps().previewTile).toEqual({ col: standing.col + 2, row: standing.row })
+  expect(canvasProps().previewTile).toEqual({ col: standing.col + dc, row: standing.row + dr })
   const drawables = canvasProps().drawables!
   const preview = drawables.find((d) => d.key === "placement-preview")!
   const { asset, depthLayers } = worldArtAssets.cottages["cozy-cottage"][2]

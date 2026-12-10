@@ -1,7 +1,8 @@
 import { rgb, type Bitmap } from "./bitmap"
+import { generatedCatalogArt } from "./catalogArt.generated"
 import { islandPalettes, recolor } from "./islandPalettes"
 import { paintGround, palette } from "./paint"
-import { linenGrain, picnicClothRamp, readingBenchTexture, wovenBlanketColor } from "./picnicArt"
+import { linenGrain, picnicClothRamp, wovenBlanketColor } from "./picnicArt"
 import { mapFrame } from "./projection"
 import { buildHomeScene, hitTest, itemDrawable, opaqueAt, type Drawable } from "./scene"
 import { tileMapFromRows } from "./tilemap"
@@ -70,26 +71,32 @@ const place = ({ key, depth, x, y, baseX, baseY, top, width, height, hit, shadow
   shadow,
 })
 
-it("shares the detailed bench on Home Base, with an unchanged selection mask", () => {
+it("shares the 3× pipeline bench on Home Base, registered on the same ground point", () => {
   const id = "reading-bench"
+  const bench = generatedCatalogArt[id]
   const lawn = tileMapFromRows(Array<string>(9).fill("ggggggggg"))
   const frame = mapFrame(lawn.cols, lawn.rows)
   const old = itemDrawable(frame, lawn, "bench", id, 4.15, 7.5)!
   const newBench = itemDrawable(frame, { ...lawn, art: "detailed" }, "bench", id, 4.15, 7.5)!
-  expect(place(newBench)).toEqual(place(old))
-  expect(newBench.source).not.toEqual(old.source)
-  expect(newBench.artAsset).toBe(readingBenchTexture)
+  expect(place(newBench)).toEqual({
+    ...place(old),
+    top: newBench.y + bench.rows.findIndex(Boolean),
+  })
+  // The catalog sprite is derived from the same art, so it is also the loading fallback.
+  expect(newBench.source).toEqual(old.source)
+  expect(newBench.artAsset).toBe(bench.asset)
   expect(old.artAsset).toBeUndefined()
-  expect(newBench.artRows).toBeUndefined() // alpha and selection still come from the logical source
+  expect(newBench.artRows).toBe(bench.rows)
+  // Every opaque catalog pixel stays selectable on the 3× texture's alpha rows.
   for (let y = old.y; y < old.y + old.height; y++)
     for (let x = old.x; x < old.x + old.width; x++)
-      expect(opaqueAt(newBench, x, y)).toBe(opaqueAt(old, x, y))
+      if (opaqueAt(old, x, y)) expect(opaqueAt(newBench, x, y)).toBe(true)
   expect(hitTest([newBench], newBench.baseX, newBench.baseY - 10, 22)).toEqual(old.hit)
   const home = buildHomeScene({
     avatars: [],
     items: [{ key: "placed", itemId: id, x: 104, y: 104 }],
   }).drawables.find((d) => d.key === "placed")!
   expect(home.source).toEqual(newBench.source)
-  expect(home.artAsset).toBe(readingBenchTexture)
+  expect(home.artAsset).toBe(bench.asset)
   expect(home.foliage).toBeUndefined()
 })

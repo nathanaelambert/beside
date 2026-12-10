@@ -1,4 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
+import { syncRewardCatalog } from "../src/db/catalog-sync.ts";
 import {
   createPool,
   emptyDatabase,
@@ -48,6 +49,9 @@ try {
     blank.activityTemplates = [];
     await persistChanges(client, blank, seeded);
   }
+  // New or changed catalog art ships with the code, not as SQL migrations.
+  const { changed } = await syncRewardCatalog(client);
+  console.log(`Reward catalog: ${changed} item(s) added or refreshed.`);
   await client.query("COMMIT");
 } catch (error) {
   await client.query("ROLLBACK");
