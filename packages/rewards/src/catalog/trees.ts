@@ -1,7 +1,9 @@
 import { traitsFor } from "../item-traits.ts";
 import type { RewardItem } from "../types.ts";
+import { generatedPixelArt } from "./art.generated.ts";
 
-// Trees grow from a sprout on first planting and sway in the wind. Island art: tree-family PNGs.
+// Trees grow from a sprout on first planting and sway in the wind. Island art: tree-family PNGs
+// for the original three, scripts/reward-art (3x, with sprout and young frames) for the rest.
 export const trees: RewardItem[] = [
   {
     id: "oak-tree",
@@ -173,6 +175,72 @@ export const trees: RewardItem[] = [
       ],
     },
   },
+  {
+    id: "weeping-willow",
+    name: "Weeping willow",
+    category: "Trees",
+    artifact: generatedPixelArt["weeping-willow"],
+  },
+  {
+    id: "red-maple",
+    name: "Red maple",
+    category: "Trees",
+    artifact: generatedPixelArt["red-maple"],
+  },
+  {
+    id: "silver-birch",
+    name: "Silver birch",
+    category: "Trees",
+    artifact: generatedPixelArt["silver-birch"],
+  },
+  {
+    id: "apple-tree",
+    name: "Apple tree",
+    category: "Trees",
+    artifact: generatedPixelArt["apple-tree"],
+  },
+  {
+    id: "lemon-tree",
+    name: "Lemon tree",
+    category: "Trees",
+    artifact: generatedPixelArt["lemon-tree"],
+  },
+  {
+    id: "olive-tree",
+    name: "Olive tree",
+    category: "Trees",
+    artifact: generatedPixelArt["olive-tree"],
+  },
+  {
+    id: "italian-cypress",
+    name: "Italian cypress",
+    category: "Trees",
+    artifact: generatedPixelArt["italian-cypress"],
+  },
+  {
+    id: "coconut-palm",
+    name: "Coconut palm",
+    category: "Trees",
+    artifact: generatedPixelArt["coconut-palm"],
+  },
+  {
+    id: "magnolia-tree",
+    name: "Magnolia tree",
+    category: "Trees",
+    artifact: generatedPixelArt["magnolia-tree"],
+  },
+  {
+    id: "golden-ginkgo",
+    name: "Golden ginkgo",
+    category: "Trees",
+    artifact: generatedPixelArt["golden-ginkgo"],
+  },
+  {
+    id: "jacaranda-tree",
+    name: "Jacaranda tree",
+    category: "Trees",
+    artifact: generatedPixelArt["jacaranda-tree"],
+  },
 ];
 
 export const treesTraits = traitsFor(
@@ -182,5 +250,8 @@ export const treesTraits = traitsFor(
     "oak-tree": { size: { width: 40, height: 40 } },
     "pine-tree": { size: { width: 44, height: 44 } },
     "cherry-tree": { size: { width: 40, height: 40 } },
+    ...Object.fromEntries(
+      trees.slice(3).map(({ id }) => [id, { size: { width: 40, height: 40 } }]),
+    ),
   },
 );

@@ -55,6 +55,7 @@ def mobile_module(built: List[Built]) -> str:
     out = [
         f"// {HEADER}",
         "// One 3x PNG per item. `rows` are alpha spans per logical row (start << 7 | end).",
+        'import type { PixelArt } from "@beside/rewards"',
         "",
         "export const generatedCatalogArt = {",
     ]
@@ -68,10 +69,46 @@ def mobile_module(built: List[Built]) -> str:
             "    rows: [",
             wrap_numbers(b.rows, "      "),
             "    ],",
-            "  },",
         ]
+        if b.stages:
+            # Sprout and young frames share the 32 x 32 cell of the flower and tree families.
+            out.append("    stages: {")
+            for stage, frame in b.stages.items():
+                out += [
+                    f"      {stage}: {{",
+                    f'        asset: require("@assets/images/catalog/{frame.art.id}.png") as number,',
+                    "        rows: [",
+                    wrap_numbers(frame.rows, "          "),
+                    "        ],",
+                    "      },",
+                ]
+            out.append("    },")
+        out.append("  },")
     out += ["} as const", ""]
+    growing = [b for b in built if b.stages]
+    out += [
+        "// 1x fallbacks for the growth frames, shown while a stage texture loads.",
+        "export const generatedGrowthPixelArt = {",
+    ]
+    for b in growing:
+        out.append(f'  "{b.art.id}": {{')
+        for stage, frame in b.stages.items():
+            out += [f"    {stage}: {pixel_art_literal(frame.pixel_art, '      ')},"]
+        out.append("  },")
+    out += [
+        '} satisfies Record<string, Record<"sprout" | "young", PixelArt>>',
+        "",
+    ]
     return "\n".join(out)
+
+
+def pixel_art_literal(pa: dict, indent: str) -> str:
+    palette = ", ".join(f'{k}: "{v}"' for k, v in pa["palette"].items())
+    rows = "\n".join(f'{indent}  "{row}",' for row in pa["pixels"])
+    return (
+        f'{{\n{indent}format: "pixel-art",\n{indent}palette: {{ {palette} }},\n'
+        f"{indent}pixels: [\n{rows}\n{indent}],\n{indent[:-2]}}}"
+    )
 
 
 def rewards_module(built: List[Built]) -> str:
@@ -150,6 +187,8 @@ def main() -> int:
     for b in built:
         if not args.only or b.art.id in args.only:
             files[PNG_DIR / f"{b.art.id}.png"] = png_bytes(b)
+            for frame in b.stages.values():
+                files[PNG_DIR / f"{frame.art.id}.png"] = png_bytes(frame)
 
     def current(path: Path, data: bytes) -> bool:
         if not path.exists():

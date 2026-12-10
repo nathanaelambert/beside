@@ -12,6 +12,13 @@ Writes to /tmp/beside-catalog-qa/ (override with --out):
                               the cozy cottage, all at island scale, zoomed 2x
   <prefix>-silhouette.png     solid-black silhouettes (3x and 1x) for readability
   <prefix>-zoom.png           3x frames at 3x zoom above the 1x sprites at 9x, for detail review
+
+    python3 scripts/reward-art/qa.py --wave1         # the Wave 1 review set
+
+writes wave1-trees.png and wave1-flowers.png (sprout, young and mature on the lawn with the
+1x picker sprite), wave1-wilds-paths.png (3x frames over 1x sprites),
+wave1-landmarks-meadow.png (landmarks between the oak and the cozy cottage) and
+wave1-silhouettes.png (every Wave 1 item in solid black, 3x and 1x).
 """
 
 from __future__ import annotations
@@ -121,14 +128,126 @@ def zoom_sheet(built: List[Built]) -> Image.Image:
     return image
 
 
+WAVE1 = {
+    "trees": ["weeping-willow", "red-maple", "silver-birch", "apple-tree", "lemon-tree", "olive-tree",
+              "italian-cypress", "coconut-palm", "magnolia-tree", "golden-ginkgo", "jacaranda-tree"],
+    "flowers": ["red-poppies", "hydrangea", "marigolds", "bluebells", "daisies", "foxglove", "peonies",
+                "irises", "cosmos", "crocus", "rose-bush"],
+    "wilds": ["fern", "toadstool-ring", "cattail-reeds", "blueberry-bush", "pumpkin-patch", "lettuce-row",
+              "strawberry-patch", "boxwood-ball", "pampas-grass", "bamboo-clump", "mossy-boulder",
+              "river-pebbles"],
+    "paths": ["stepping-stones", "iron-lamppost", "paper-lantern-pole", "string-light-post",
+              "birdhouse-post", "milestone-stone", "rose-trellis", "stone-urn"],
+    "landmarks": ["tea-pavilion", "observatory", "windmill", "clocktower", "dovecote-tower", "greenhouse",
+                  "great-cairn", "zen-sand-garden"],
+}
+
+
+def framed(img: Image.Image, background: str, pad: int = 2) -> Image.Image:
+    panel = Image.new("RGBA", (img.width + 2 * pad, img.height + 2 * pad), background)
+    panel.alpha_composite(img, (pad, pad))
+    return panel
+
+
+def grid(cells: List[Image.Image], columns: int, gap: int = 12, background: str = "#2f3f33") -> Image.Image:
+    rows = [cells[i:i + columns] for i in range(0, len(cells), columns)]
+    cw = max(c.width for c in cells)
+    rh = [max(c.height for c in row) for row in rows]
+    image = Image.new("RGBA", (columns * (cw + gap) + gap, sum(rh) + gap * (len(rows) + 1)), background)
+    y = gap
+    for row, h in zip(rows, rh):
+        for k, cell in enumerate(row):
+            image.alpha_composite(cell, (gap + k * (cw + gap), y + h - cell.height))
+        y += h + gap
+    return image
+
+
+def growth_cell(b: Built, zoom: int = 2) -> Image.Image:
+    """Sprout, young and mature standing on the lawn (island scale x zoom), with the
+    1x picker sprite (x zoom) on the light panel below."""
+    frames = [b.stages["sprout"].image, b.stages["young"].image, b.image]
+    ground = max(f.height for f in frames)
+    lawn_w = sum(f.width for f in frames) + 6 * (len(frames) + 1)
+    lawn = meadow_tile(lawn_w, ground + 4)
+    x = 6
+    for f in frames:
+        lawn.alpha_composite(f, (x, ground - f.height + 2 * SCALE))
+        x += f.width + 6
+    lawn = scale_up(lawn, zoom)
+    picker = framed(scale_up(catalog_image(b), zoom), LIGHT_PANEL, 4)
+    cell = Image.new("RGBA", (lawn.width, lawn.height + picker.height + 26), "#2f3f33")
+    cell.alpha_composite(lawn, (0, 0))
+    cell.alpha_composite(picker, (0, lawn.height + 4))
+    draw = ImageDraw.Draw(cell)
+    label(draw, (picker.width + 10, lawn.height + 8), b.art.id, "#f6f1df")
+    label(draw, (picker.width + 10, lawn.height + 22), "sprout / young / mature + 1x picker", "#c9d3b8")
+    return cell
+
+
+def pair_cell(b: Built, zoom: int = 2) -> Image.Image:
+    """The 3x island frame on the lawn above the 1x picker sprite, both at the same zoom."""
+    lawn = meadow_tile(b.image.width + 12, b.image.height + 4)
+    lawn.alpha_composite(b.image, (6, 2 * SCALE - 2))
+    lawn = scale_up(lawn, zoom)
+    picker = framed(scale_up(catalog_image(b), zoom), LIGHT_PANEL, 4)
+    cell = Image.new("RGBA", (max(lawn.width, picker.width), lawn.height + picker.height + 24), "#2f3f33")
+    cell.alpha_composite(lawn, (0, 0))
+    cell.alpha_composite(picker, (0, lawn.height + 4))
+    label(ImageDraw.Draw(cell), (picker.width + 8, lawn.height + 10), b.art.id, "#f6f1df")
+    return cell
+
+
+def landmark_meadow(built: List[Built], per_row: int = 4) -> Image.Image:
+    """Landmarks on real meadow grass, each row framed by the meadow oak and the cozy cottage."""
+    rows = [built[i:i + per_row] for i in range(0, len(built), per_row)]
+    return grid([meadow_sheet(row) for row in rows], 1, gap=8)
+
+
+def silhouette_grid(built: List[Built], columns: int = 10) -> Image.Image:
+    cells = []
+    for b in built:
+        body = silhouette(b.image)
+        small = scale_up(silhouette(catalog_image(b)), 2)
+        cell = Image.new("RGBA", (max(body.width, small.width) + 8, body.height + small.height + 30), "#ffffff")
+        cell.alpha_composite(body, (4, 4))
+        cell.alpha_composite(small, (4, body.height + 10))
+        label(ImageDraw.Draw(cell), (4, cell.height - 14), b.art.id, "#555555")
+        cells.append(cell)
+    return grid(cells, columns, gap=6, background="#ffffff")
+
+
+def wave1(out: Path) -> None:
+    def built(group: str) -> List[Built]:
+        return [build(ITEMS[i]) for i in WAVE1[group]]
+
+    trees, flowers = built("trees"), built("flowers")
+    wilds_paths = built("wilds") + built("paths")
+    landmarks = built("landmarks")
+    sheets = {
+        "wave1-trees": grid([growth_cell(b) for b in trees], 3),
+        "wave1-flowers": grid([growth_cell(b, 3) for b in flowers], 3),
+        "wave1-wilds-paths": grid([pair_cell(b, 3) for b in wilds_paths], 5),
+        "wave1-landmarks-meadow": landmark_meadow(landmarks),
+        "wave1-silhouettes": silhouette_grid(trees + flowers + wilds_paths + landmarks),
+    }
+    for name, sheet in sheets.items():
+        path = out / f"{name}.png"
+        sheet.save(path)
+        print(path)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default="/tmp/beside-catalog-qa")
     parser.add_argument("--prefix", default="catalog")
     parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--wave1", action="store_true", help="write the Wave 1 review sheets")
     args = parser.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.wave1:
+        wave1(out)
+        return 0
     arts = [ITEMS[i] for i in args.only] if args.only else list(ITEMS.values())
     built = [build(a) for a in arts]
     sheets = {

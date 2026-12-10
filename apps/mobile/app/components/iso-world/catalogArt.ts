@@ -12,7 +12,8 @@ import type { TreeArtStage } from "./worldDetailArt"
  * Where an item's 3× island art comes from:
  * - `cottage`: a three-stage building, chosen by upgrade level (64 × 70 frames);
  * - `tree` / `flower`: the plant families, chosen by growth stage;
- * - `sprite`: a single frame from the reward-art pipeline (scripts/reward-art).
+ * - `sprite`: a frame from the reward-art pipeline (scripts/reward-art); growing items also
+ *   ship sprout and young frames.
  */
 export type IslandArtKind = "cottage" | "tree" | "flower" | "sprite"
 
@@ -29,6 +30,14 @@ export interface IslandArt {
 }
 
 const cottageFrame = { width: 64, height: 70 } as const
+const growthFrame = { width: 32, height: 32 } as const
+
+type PipelineFrame = { asset: number; rows: readonly number[] }
+type PipelineArt = PipelineFrame & {
+  width: number
+  height: number
+  stages?: Record<Exclude<TreeArtStage, "mature">, PipelineFrame>
+}
 
 /**
  * The unified 3× island art for any catalog item, or undefined for items without one
@@ -63,8 +72,11 @@ export function islandArt(
     return { kind: "flower", ...flower, width: size, height: size }
   }
   if (Object.prototype.hasOwnProperty.call(generatedCatalogArt, itemId)) {
-    const sprite = generatedCatalogArt[itemId as keyof typeof generatedCatalogArt]
-    return { kind: "sprite", ...sprite }
+    const sprite: PipelineArt = generatedCatalogArt[itemId as keyof typeof generatedCatalogArt]
+    const { stages, ...mature } = sprite
+    // Growing pipeline plants ship sprout and young frames in the 32 × 32 plant cell.
+    const frame = phase !== "mature" && stages ? { ...stages[phase], ...growthFrame } : undefined
+    return { kind: "sprite", ...(frame ?? mature) }
   }
   return undefined
 }

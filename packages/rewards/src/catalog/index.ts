@@ -4,8 +4,10 @@ import { buildings, buildingsTraits } from "./buildings.ts";
 import { flagpoles, flagpolesTraits } from "./flagpoles.ts";
 import { flowers, flowersTraits } from "./flowers.ts";
 import { furniture, furnitureTraits } from "./furniture.ts";
+import { paths, pathsTraits } from "./paths.ts";
 import { statues, statuesTraits } from "./statues.ts";
 import { trees, treesTraits } from "./trees.ts";
+import { wilds, wildsTraits } from "./wilds.ts";
 
 // One module per category. Add new categories here, in picker order.
 const modules: readonly (readonly [
@@ -14,6 +16,8 @@ const modules: readonly (readonly [
 ])[] = [
   [trees, treesTraits],
   [flowers, flowersTraits],
+  [wilds, wildsTraits],
+  [paths, pathsTraits],
   [flagpoles, flagpolesTraits],
   [furniture, furnitureTraits],
   [statues, statuesTraits],

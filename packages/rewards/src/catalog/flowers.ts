@@ -1,5 +1,6 @@
 import { traitsFor } from "../item-traits.ts";
 import type { RewardItem } from "../types.ts";
+import { generatedPixelArt } from "./art.generated.ts";
 
 // Flowers grow from a sprout on first planting and sway gently. Island art: flower-family PNGs.
 export const flowers: RewardItem[] = [
@@ -168,6 +169,72 @@ export const flowers: RewardItem[] = [
         "................................",
       ],
     },
+  },
+  {
+    id: "red-poppies",
+    name: "Red poppies",
+    category: "Flowers",
+    artifact: generatedPixelArt["red-poppies"],
+  },
+  {
+    id: "hydrangea",
+    name: "Blue hydrangea",
+    category: "Flowers",
+    artifact: generatedPixelArt["hydrangea"],
+  },
+  {
+    id: "marigolds",
+    name: "Marigolds",
+    category: "Flowers",
+    artifact: generatedPixelArt["marigolds"],
+  },
+  {
+    id: "bluebells",
+    name: "Woodland bluebells",
+    category: "Flowers",
+    artifact: generatedPixelArt["bluebells"],
+  },
+  {
+    id: "daisies",
+    name: "Meadow daisies",
+    category: "Flowers",
+    artifact: generatedPixelArt["daisies"],
+  },
+  {
+    id: "foxglove",
+    name: "Tall foxglove",
+    category: "Flowers",
+    artifact: generatedPixelArt["foxglove"],
+  },
+  {
+    id: "peonies",
+    name: "Blush peonies",
+    category: "Flowers",
+    artifact: generatedPixelArt["peonies"],
+  },
+  {
+    id: "irises",
+    name: "Garden irises",
+    category: "Flowers",
+    artifact: generatedPixelArt["irises"],
+  },
+  {
+    id: "cosmos",
+    name: "Wild cosmos",
+    category: "Flowers",
+    artifact: generatedPixelArt["cosmos"],
+  },
+  {
+    id: "crocus",
+    name: "Spring crocus",
+    category: "Flowers",
+    artifact: generatedPixelArt["crocus"],
+  },
+  {
+    id: "rose-bush",
+    name: "Rose bush",
+    category: "Flowers",
+    artifact: generatedPixelArt["rose-bush"],
   },
 ];
 

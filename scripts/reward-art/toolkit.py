@@ -322,23 +322,24 @@ def contact_shadow(sprite: Sprite, mats: List[List[Optional[Mat]]]) -> Image.Ima
     return image
 
 
-def downsample(sprite: Sprite) -> List[List[Optional[Mat]]]:
-    """Logical-resolution material buffer, one decision per 3x3 block.
+def downsample(sprite: Sprite, block: int = SCALE) -> List[List[Optional[Mat]]]:
+    """Logical-resolution material buffer, one decision per ``block`` x ``block`` cell
+    (3x3 by default; small plants use 2x2 so their catalog sprite fills the picker cell).
 
     The block keeps its dominant ramp at the median tone of that ramp, which
     flattens texture into clean bands. Detail strokes (weight >= 3, such as eyes,
     emblems and seams) win their block outright so features survive at 1x.
     """
     out: List[List[Optional[Mat]]] = []
-    for ly in range(sprite.height):
+    for ly in range(sprite.H // block):
         row: List[Optional[Mat]] = []
-        for lx in range(sprite.width):
+        for lx in range(sprite.W // block):
             ramps: Dict[str, List[int]] = {}
             detail: Optional[Tuple[int, Mat]] = None
             coverage = 0
-            for dy in range(SCALE):
-                for dx in range(SCALE):
-                    x, y = lx * SCALE + dx, ly * SCALE + dy
+            for dy in range(block):
+                for dx in range(block):
+                    x, y = lx * block + dx, ly * block + dy
                     mat = sprite.mats[y][x]
                     if mat is None:
                         continue
@@ -347,7 +348,7 @@ def downsample(sprite: Sprite) -> List[List[Optional[Mat]]]:
                     ramps.setdefault(mat[0], []).extend([mat[1]] * weight)
                     if weight >= 3 and (detail is None or weight > detail[0]):
                         detail = (weight, mat)
-            if coverage < 4:
+            if coverage * 9 < 4 * block * block:
                 row.append(None)
             elif detail is not None:
                 row.append(detail[1])

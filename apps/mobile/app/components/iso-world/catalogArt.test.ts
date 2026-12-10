@@ -3,8 +3,9 @@ import { readFileSync } from "fs"
 import { join } from "path"
 
 import { islandArt } from "./catalogArt"
-import { generatedCatalogArt } from "./catalogArt.generated"
-import { treeArtStages } from "./worldDetailArt"
+import { generatedCatalogArt, generatedGrowthPixelArt } from "./catalogArt.generated"
+import { buildHomeScene } from "./scene"
+import { detailedCatalogArt, treeArtStages } from "./worldDetailArt"
 
 const assets = join(__dirname, "../../../assets/images")
 
@@ -47,4 +48,42 @@ it("ships every pipeline PNG at 3× density, for catalog items only", () => {
 it("has no island art for unknown items, which keep their catalog sprite", () => {
   expect(islandArt("custom-keepsake")).toBeUndefined()
   expect(islandArt("constructor")).toBeUndefined()
+})
+
+const growingPipeline = Object.entries(generatedCatalogArt).flatMap(([id, art]) =>
+  "stages" in art ? [[id, art] as const] : [],
+)
+
+it("ships sprout and young frames for every growing pipeline plant, and only for those", () => {
+  expect(growingPipeline.map(([id]) => id).sort()).toEqual(
+    Object.keys(generatedCatalogArt)
+      .filter((id) => itemTraits[id]!.growth)
+      .sort(),
+  )
+  expect(Object.keys(generatedGrowthPixelArt).sort()).toEqual(
+    growingPipeline.map(([id]) => id).sort(),
+  )
+})
+
+it.each(growingPipeline)("grows a first planting of %s through its own stage frames", (id, art) => {
+  const planted = buildHomeScene({
+    avatars: [],
+    items: [
+      { key: "planted", itemId: id, x: 104, y: 104, buildDeadline: 2000, growthYoungAt: 1000 },
+    ],
+  }).drawables.find((d) => d.key === "planted")!
+  const sway = itemTraits[id]!.sway
+  for (const stage of ["sprout", "young"] as const) {
+    const frame = planted.growth![stage]
+    expect(frame.artAsset).toBe(art.stages[stage].asset)
+    expect(frame.artRows).toBe(art.stages[stage].rows)
+    expect([frame.width, frame.height]).toEqual([32, 32])
+    // Every stage shares the mature art's ground point and swaying behaviour.
+    expect([frame.baseX, frame.baseY]).toEqual([planted.baseX, planted.baseY])
+    expect(frame.foliage).toBe(sway === "none" ? undefined : sway)
+    expect(detailedCatalogArt(id, stage)).toBe(
+      generatedGrowthPixelArt[id as keyof typeof generatedGrowthPixelArt][stage],
+    )
+  }
+  expect(planted.artAsset).toBe(art.asset)
 })

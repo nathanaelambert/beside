@@ -1,7 +1,9 @@
 import { traitsFor } from "../item-traits.ts";
 import type { RewardItem } from "../types.ts";
+import { generatedPixelArt } from "./art.generated.ts";
 
-// Buildings upgrade through three cottage stages on the island (64 x 70 frames).
+// Buildings: the cottages upgrade through three stages on the island; the landmark
+// buildings (scripts/reward-art, 3x) are single-stage. All use 64 x 70 frames.
 export const buildings: RewardItem[] = [
   {
     id: "cozy-cottage",
@@ -303,9 +305,57 @@ export const buildings: RewardItem[] = [
       ],
     },
   },
+  {
+    id: "tea-pavilion",
+    name: "Tea pavilion",
+    category: "Buildings",
+    artifact: generatedPixelArt["tea-pavilion"],
+  },
+  {
+    id: "observatory",
+    name: "Observatory",
+    category: "Buildings",
+    artifact: generatedPixelArt["observatory"],
+  },
+  {
+    id: "windmill",
+    name: "Windmill",
+    category: "Buildings",
+    artifact: generatedPixelArt["windmill"],
+  },
+  {
+    id: "clocktower",
+    name: "Clocktower",
+    category: "Buildings",
+    artifact: generatedPixelArt["clocktower"],
+  },
+  {
+    id: "dovecote-tower",
+    name: "Dovecote tower",
+    category: "Buildings",
+    artifact: generatedPixelArt["dovecote-tower"],
+  },
+  {
+    id: "greenhouse",
+    name: "Greenhouse",
+    category: "Buildings",
+    artifact: generatedPixelArt["greenhouse"],
+  },
 ];
 
-export const buildingsTraits = traitsFor(buildings, {
-  upgrades: "stages",
-  size: { width: 64, height: 70 },
-});
+const landmarks = new Set(
+  buildings
+    .filter(({ id }) => Object.hasOwn(generatedPixelArt, id))
+    .map(({ id }) => id),
+);
+
+export const buildingsTraits = traitsFor(
+  buildings,
+  { size: { width: 64, height: 70 } },
+  Object.fromEntries(
+    buildings.map(({ id }) => [
+      id,
+      { upgrades: landmarks.has(id) ? "accents" : "stages" } as const,
+    ]),
+  ),
+);

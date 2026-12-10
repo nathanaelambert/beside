@@ -51,10 +51,11 @@ it("opens the suggested role for the cadence and keeps the picker's test ids", (
   for (const id of ["reward-picker", "reward-suggestion", "reward-option-none"])
     expect(screen.getByTestId(id)).toBeTruthy()
   expect(screen.getByTestId("reward-role-landmark")).toBeSelected()
+  // Landmarks group statues before buildings, in guide order.
   expect(tileIds(screen)).toEqual(
-    rewardItems
-      .filter((item) => item.category === "Statues" || item.category === "Buildings")
-      .map((item) => item.id),
+    ["Statues", "Buildings"].flatMap((category) =>
+      rewardItems.filter((item) => item.category === category).map((item) => item.id),
+    ),
   )
   expect(screen.queryByTestId("reward-option-sunflower")).toBeNull()
 
@@ -71,16 +72,20 @@ it("switches roles and filters by category chips", () => {
   expect(screen.getByTestId("reward-category-all")).toBeSelected()
   expect(screen.getByTestId("reward-category-Trees")).toBeTruthy()
   expect(screen.queryByTestId("reward-category-Statues")).toBeNull()
-  expect(tileIds(screen)).toEqual([
-    "oak-tree",
-    "pine-tree",
-    "cherry-tree",
-    "sunflower",
-    "pink-tulip",
-    "lavender",
-  ])
+  // Collections list trees, flowers, wilds and paths in guide order, a page at a time.
+  const collection = ["Trees", "Flowers", "Wilds", "Paths"].flatMap((category) =>
+    rewardItems.filter((item) => item.category === category).map((item) => item.id),
+  )
+  expect(tileIds(screen)).toEqual(collection.slice(0, rewardPickerPageSize))
+  expect(tileIds(screen).slice(0, 3)).toEqual(["oak-tree", "pine-tree", "cherry-tree"])
   fireEvent.press(screen.getByTestId("reward-category-Flowers"))
-  expect(tileIds(screen)).toEqual(["sunflower", "pink-tulip", "lavender"])
+  expect(tileIds(screen)).toEqual(
+    rewardItems.filter((item) => item.category === "Flowers").map((item) => item.id),
+  )
+  expect(tileIds(screen).slice(0, 3)).toEqual(["sunflower", "pink-tulip", "lavender"])
+  fireEvent.press(screen.getByTestId("reward-category-Wilds"))
+  expect(tileIds(screen)).toContain("toadstool-ring")
+  fireEvent.press(screen.getByTestId("reward-category-Flowers"))
   expect(screen.getByTestId("reward-category-fit")).toHaveTextContent(/flower bed/)
   fireEvent.press(screen.getByTestId("reward-option-sunflower"))
   expect(onChange).toHaveBeenCalledWith("sunflower")

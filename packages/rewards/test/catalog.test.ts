@@ -87,25 +87,29 @@ it("describes rendering traits for exactly the catalog items", () => {
     Object.keys(itemTraits).sort(),
     rewardItems.map((item) => item.id).sort(),
   );
+  // Wilds mix growing plants (some swaying) with stones that arrive whole.
+  const stones = new Set(["mossy-boulder", "river-pebbles"]);
   for (const { id, category } of rewardItems) {
     const traits = itemTraits[id]!;
     assert.ok(traits.size.width >= 32 && traits.size.height >= 32, id);
     assert.equal(
       traits.growth,
-      category === "Trees" || category === "Flowers",
+      category === "Trees" ||
+        category === "Flowers" ||
+        (category === "Wilds" && !stones.has(id)),
       id,
     );
-    assert.equal(
-      traits.sway,
-      category === "Trees"
-        ? "tree"
-        : category === "Flowers"
-          ? "flower"
-          : "none",
-      id,
-    );
+    if (category === "Trees") assert.equal(traits.sway, "tree", id);
+    else if (category === "Flowers") assert.equal(traits.sway, "flower", id);
+    else if (category === "Wilds") assert.notEqual(traits.sway, "tree", id);
+    else assert.equal(traits.sway, "none", id);
+    if (stones.has(id)) assert.equal(traits.sway, "none", id);
   }
   assert.equal(itemTraits["cozy-cottage"]!.upgrades, "stages");
+  // Landmark buildings are single-stage art in the cottages' frame.
+  assert.equal(itemTraits["windmill"]!.upgrades, "accents");
+  assert.deepEqual(itemTraits["windmill"]!.size, { width: 64, height: 70 });
+  assert.deepEqual(itemTraits["great-cairn"]!.size, { width: 48, height: 48 });
   assert.deepEqual(traitsOf("custom-keepsake").size, { width: 32, height: 32 });
   assert.equal(traitsOf("toString").sway, "none");
 });

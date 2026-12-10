@@ -3,6 +3,7 @@ import { artRamps } from "@beside/rewards/art-ramps"
 import { traitsOf } from "@beside/rewards/traits"
 
 import { bitmapToPixelArt, createBitmap, hash, isSet, noise, put, type Bitmap } from "./bitmap"
+import { generatedGrowthPixelArt } from "./catalogArt.generated"
 import { fillPolygon, type Point } from "./props"
 
 export const treeArtStages = ["sprout", "young", "mature"] as const
@@ -433,9 +434,12 @@ export function detailedCatalogArt(
     result =
       phase === "mature"
         ? paintCatalog(id, original)
-        : isTreeArt(id)
-          ? treeStageArt(id, phase)
-          : flowerStageArt(id, phase)
+        : Object.prototype.hasOwnProperty.call(generatedGrowthPixelArt, id)
+          ? // Pipeline plants derive their stage fallbacks from their own 3× frames.
+            generatedGrowthPixelArt[id as keyof typeof generatedGrowthPixelArt][phase]
+          : isTreeArt(id)
+            ? treeStageArt(id, phase)
+            : flowerStageArt(id, phase)
     artCache.set(key, result)
   }
   return result

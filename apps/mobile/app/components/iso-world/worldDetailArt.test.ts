@@ -1,4 +1,4 @@
-import { rewardItems, type PixelArt } from "@beside/rewards"
+import { itemTraits, rewardItems, type PixelArt } from "@beside/rewards"
 
 import { buoy, islandSign, jetty, rowboat, seaRock } from "./archipelagoProps"
 import { type Bitmap } from "./bitmap"
@@ -27,7 +27,7 @@ const pipelineIds = Object.keys(generatedCatalogArt)
 it("paints a detailed fallback for each plant and reuses pipeline sprites as they are", () => {
   // Buildings use the detailed cottage stages instead (see cottageGrowthArt.test.ts).
   const props = rewardItems.filter((item) => item.category !== "Buildings")
-  expect(props).toHaveLength(12)
+  expect(props).toHaveLength(56)
   for (const { id, artifact } of props) {
     const detailed = detailedCatalogArt(id)!
     expect(detailed.pixels).toHaveLength(32)
@@ -65,8 +65,9 @@ it.each(Object.entries(generatedCatalogArt))(
     expect(registration(island)).toEqual(registration(plain))
     // Logical frames stand on their third-last row, one row above the ground point.
     expect(island.y + art.rows.findLastIndex(Boolean)).toBe(island.baseY - 2)
-    expect(island.foliage).toBeUndefined()
-    expect(hasGrowthArt(id)).toBe(false)
+    const { sway, growth } = itemTraits[id]!
+    expect(island.foliage).toBe(sway === "none" ? undefined : sway)
+    expect(hasGrowthArt(id)).toBe(growth)
     const visible = art.rows.flatMap((span, y) => (span ? [y] : []))
     for (const row of [visible[0]! + 2, visible.at(-1)!]) {
       const x = island.x + (art.rows[row]! >> 7)
@@ -79,8 +80,9 @@ it.each(Object.entries(generatedCatalogArt))(
 
 it("keeps the same ground row for all stages of each tree and flower", () => {
   const plants = rewardItems.filter(({ id }) => hasGrowthArt(id))
-  expect(plants.filter(({ id }) => isTreeArt(id))).toHaveLength(3)
-  expect(plants).toHaveLength(6)
+  expect(plants.filter(({ id }) => isTreeArt(id))).toHaveLength(14)
+  // Trees, flowers and the growing wilds (every wild except the two stones).
+  expect(plants).toHaveLength(38)
   for (const { id } of plants) {
     const growth = treeArtStages.map((stage) => {
       const art = detailedCatalogArt(id, stage)!

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import List, Optional
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
 
 from PIL import Image
 
-from items import ItemArt
+from items import GROWTH_STAGES, ItemArt
 from toolkit import (
     SCALE,
     Mat,
@@ -34,6 +34,8 @@ class Built:
     rows: List[int]
     pixel_art: dict
     logical: List[List[Optional[Mat]]]
+    # Growing items: the sprout and young frames (32 x 32), each a full build.
+    stages: Dict[str, "Built"] = field(default_factory=dict)
 
 
 def fit_catalog(mats: List[List[Optional[Mat]]]) -> List[List[Optional[Mat]]]:
@@ -71,10 +73,33 @@ def fit_catalog(mats: List[List[Optional[Mat]]]) -> List[List[Optional[Mat]]]:
     return out
 
 
+def catalog_block(sprite: Sprite) -> int:
+    """Device pixels per catalog pixel: 3 (one logical pixel), or 2 when the art is small
+    enough to fit the cell at 1.5x, so little plants still fill the picker."""
+    rows = [y for y, row in enumerate(sprite.mats) if any(row)]
+    cols = [x for x in range(sprite.W) if any(row[x] for row in sprite.mats)]
+    w, h = cols[-1] - cols[0] + 1, rows[-1] - rows[0] + 1
+    return 2 if w <= 2 * (CATALOG - 2) and h <= 2 * (CATALOG_BASE_ROW - 1) else SCALE
+
+
 def build(art: ItemArt) -> Built:
+    if not art.growth:
+        return build_frame(art)
+    built = build_frame(art.stage("mature"))
+    built.art = art
+    # Stage fallbacks are drawn 1:1 in the island's 32 x 32 plant cell, so they keep
+    # one catalog pixel per logical pixel; only the picker sprite fills its cell.
+    built.stages = {stage: build_frame(art.stage(stage), fill=False) for stage in GROWTH_STAGES}
+    return built
+
+
+def build_frame(art: ItemArt, fill: bool = True) -> Built:
     width, height = art.frame
     sprite = Sprite(width, height, seed=art.seed)
     art.draw(sprite)
+    # The base row is a hard floor: leafy edges and mounds never dip below it.
+    for y in range((height - 2) * SCALE, height * SCALE):
+        sprite.mats[y] = [None] * (width * SCALE)
 
     used = tones_used(sprite.mats)
     for ramp, tones in used.items():
@@ -91,7 +116,7 @@ def build(art: ItemArt) -> Built:
         raise ValueError(f"{art.id}: base must sit on logical row {height - 3}, found {bottom}")
 
     # Outline at 1x, then apply the hand-tuned pixels last so they always win.
-    logical = Sprite(CATALOG, CATALOG).outline(fit_catalog(downsample(sprite)))
+    logical = Sprite(CATALOG, CATALOG).outline(fit_catalog(downsample(sprite, catalog_block(sprite) if fill else SCALE)))
     for x, y, mat in art.fix1x:
         logical[y][x] = mat
     logical = quantize(logical, 16)

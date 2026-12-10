@@ -22,6 +22,26 @@ export const statues: RewardItem[] = [
     category: "Statues",
     artifact: generatedPixelArt["stone-lantern"],
   },
+  {
+    id: "great-cairn",
+    name: "Great cairn",
+    category: "Statues",
+    artifact: generatedPixelArt["great-cairn"],
+  },
+  {
+    id: "zen-sand-garden",
+    name: "Zen sand garden",
+    category: "Statues",
+    artifact: generatedPixelArt["zen-sand-garden"],
+  },
 ];
 
-export const statuesTraits = traitsFor(statues);
+export const statuesTraits = traitsFor(
+  statues,
+  {},
+  {
+    // Flagship landmarks: a larger 48 x 48 frame.
+    "great-cairn": { size: { width: 48, height: 48 } },
+    "zen-sand-garden": { size: { width: 48, height: 48 } },
+  },
+);
