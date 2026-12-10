@@ -19,6 +19,12 @@ writes wave1-trees.png and wave1-flowers.png (sprout, young and mature on the la
 1x picker sprite), wave1-wilds-paths.png (3x frames over 1x sprites),
 wave1-landmarks-meadow.png (landmarks between the oak and the cozy cottage) and
 wave1-silhouettes.png (every Wave 1 item in solid black, 3x and 1x).
+
+    python3 scripts/reward-art/qa.py --wave2         # the Wave 2 review set
+
+writes wave2-flagpoles-furniture.png, wave2-homestead.png and wave2-studio-outdoors.png (3x frames
+on the lawn over 1x picker sprites), wave2-landmarks-meadow.png (statues and buildings between
+the oak and the cozy cottage) and wave2-silhouettes.png (every Wave 2 item in solid black).
 """
 
 from __future__ import annotations
@@ -236,17 +242,59 @@ def wave1(out: Path) -> None:
         print(path)
 
 
+WAVE2 = {
+    "flagpoles": ["weathervane", "windsock", "bunting-mast", "crest-banner", "trail-signpost", "signal-flag-mast"],
+    "furniture": ["picnic-table", "porch-swing", "hammock", "adirondack-pair", "tea-table", "bistro-parasol",
+                  "rocking-chair", "log-stool-circle", "cushion-nook"],
+    "homestead": ["clothesline", "washtub", "firewood-stack", "sorting-bay", "rain-barrel", "potting-bench",
+                  "herb-planter", "wheelbarrow", "broom-rack", "rug-rack", "watering-station", "brick-bread-oven",
+                  "market-cart", "cider-press"],
+    "studio": ["easel", "drafting-table", "little-free-library", "brass-telescope", "pottery-wheel", "cello-stand",
+               "gramophone-stand", "cinema-screen", "typewriter-desk", "chalkboard", "globe-stand"],
+    "outdoors": ["a-frame-tent", "campfire-kettle", "kayak-rack", "bike-rack", "archery-target", "yoga-deck",
+                 "bouldering-rock", "fishing-spot", "trail-pack", "finish-line"],
+    "statues": ["sundial", "armillary-sphere", "wishing-well", "moon-gate", "tiered-fountain", "koi-basin",
+                "ships-bell", "bronze-stag", "rose-arbor"],
+    "buildings": ["bandstand", "treehouse", "kiln-workshop", "garden-shed"],
+}
+
+
+def wave2(out: Path) -> None:
+    def built(*groups: str) -> List[Built]:
+        return [build(ITEMS[i]) for g in groups for i in WAVE2[g]]
+
+    flag_furn = built("flagpoles", "furniture")
+    homestead = built("homestead")
+    studio_out = built("studio", "outdoors")
+    landmarks = built("statues", "buildings")
+    sheets = {
+        "wave2-flagpoles-furniture": grid([pair_cell(b, 3) for b in flag_furn], 5),
+        "wave2-homestead": grid([pair_cell(b, 3) for b in homestead], 5),
+        "wave2-studio-outdoors": grid([pair_cell(b, 3) for b in studio_out], 6),
+        "wave2-landmarks-meadow": landmark_meadow(landmarks, per_row=5),
+        "wave2-silhouettes": silhouette_grid(flag_furn + homestead + studio_out + landmarks, 11),
+    }
+    for name, sheet in sheets.items():
+        path = out / f"{name}.png"
+        sheet.save(path)
+        print(path)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default="/tmp/beside-catalog-qa")
     parser.add_argument("--prefix", default="catalog")
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--wave1", action="store_true", help="write the Wave 1 review sheets")
+    parser.add_argument("--wave2", action="store_true", help="write the Wave 2 review sheets")
     args = parser.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     if args.wave1:
         wave1(out)
+        return 0
+    if args.wave2:
+        wave2(out)
         return 0
     arts = [ITEMS[i] for i in args.only] if args.only else list(ITEMS.values())
     built = [build(a) for a in arts]

@@ -16,6 +16,42 @@ export const flagpoles: RewardItem[] = [
     category: "Flagpoles",
     artifact: generatedPixelArt["blue-banner"],
   },
+  {
+    id: "weathervane",
+    name: "Weathervane",
+    category: "Flagpoles",
+    artifact: generatedPixelArt["weathervane"],
+  },
+  {
+    id: "windsock",
+    name: "Windsock",
+    category: "Flagpoles",
+    artifact: generatedPixelArt["windsock"],
+  },
+  {
+    id: "bunting-mast",
+    name: "Bunting mast",
+    category: "Flagpoles",
+    artifact: generatedPixelArt["bunting-mast"],
+  },
+  {
+    id: "crest-banner",
+    name: "Crest banner",
+    category: "Flagpoles",
+    artifact: generatedPixelArt["crest-banner"],
+  },
+  {
+    id: "trail-signpost",
+    name: "Trail signpost",
+    category: "Flagpoles",
+    artifact: generatedPixelArt["trail-signpost"],
+  },
+  {
+    id: "signal-flag-mast",
+    name: "Signal-flag mast",
+    category: "Flagpoles",
+    artifact: generatedPixelArt["signal-flag-mast"],
+  },
 ];
 
 export const flagpolesTraits = traitsFor(flagpoles);

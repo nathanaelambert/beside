@@ -341,6 +341,30 @@ export const buildings: RewardItem[] = [
     category: "Buildings",
     artifact: generatedPixelArt["greenhouse"],
   },
+  {
+    id: "bandstand",
+    name: "Bandstand",
+    category: "Buildings",
+    artifact: generatedPixelArt["bandstand"],
+  },
+  {
+    id: "treehouse",
+    name: "Treehouse",
+    category: "Buildings",
+    artifact: generatedPixelArt["treehouse"],
+  },
+  {
+    id: "kiln-workshop",
+    name: "Kiln workshop",
+    category: "Buildings",
+    artifact: generatedPixelArt["kiln-workshop"],
+  },
+  {
+    id: "garden-shed",
+    name: "Garden shed",
+    category: "Buildings",
+    artifact: generatedPixelArt["garden-shed"],
+  },
 ];
 
 const landmarks = new Set(

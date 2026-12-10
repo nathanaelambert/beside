@@ -4,8 +4,11 @@ import { buildings, buildingsTraits } from "./buildings.ts";
 import { flagpoles, flagpolesTraits } from "./flagpoles.ts";
 import { flowers, flowersTraits } from "./flowers.ts";
 import { furniture, furnitureTraits } from "./furniture.ts";
+import { homestead, homesteadTraits } from "./homestead.ts";
+import { outdoors, outdoorsTraits } from "./outdoors.ts";
 import { paths, pathsTraits } from "./paths.ts";
 import { statues, statuesTraits } from "./statues.ts";
+import { studio, studioTraits } from "./studio.ts";
 import { trees, treesTraits } from "./trees.ts";
 import { wilds, wildsTraits } from "./wilds.ts";
 
@@ -20,6 +23,9 @@ const modules: readonly (readonly [
   [paths, pathsTraits],
   [flagpoles, flagpolesTraits],
   [furniture, furnitureTraits],
+  [homestead, homesteadTraits],
+  [studio, studioTraits],
+  [outdoors, outdoorsTraits],
   [statues, statuesTraits],
   [buildings, buildingsTraits],
 ];

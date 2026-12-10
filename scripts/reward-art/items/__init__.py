@@ -58,3 +58,4 @@ def item(item_id: str, size: str = "32", fix1x=(), seed: int = 1, growth: bool =
 # Registration order is output order.
 from items import statues, flagpoles, furniture  # noqa: E402,F401
 from items import trees, flowers, wilds, paths, buildings  # noqa: E402,F401
+from items import homestead, studio, outdoors  # noqa: E402,F401

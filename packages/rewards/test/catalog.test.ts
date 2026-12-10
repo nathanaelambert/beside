@@ -71,6 +71,30 @@ it("has unique ids and sprites, and every sprite is a valid 32 × 32 grid on the
   }
 });
 
+it("ships 130 items across all eleven categories", () => {
+  assert.equal(rewardItems.length, 130);
+  const counts: Record<string, number> = {};
+  for (const { category } of rewardItems)
+    counts[category] = (counts[category] ?? 0) + 1;
+  assert.deepEqual(counts, {
+    Trees: 14,
+    Flowers: 14,
+    Wilds: 12,
+    Paths: 8,
+    Flagpoles: 8,
+    Furniture: 10,
+    Homestead: 14,
+    Studio: 11,
+    Outdoors: 10,
+    Statues: 14,
+    Buildings: 15,
+  });
+  assert.deepEqual(
+    Object.keys(counts).sort(),
+    Object.keys(categoryGuides).sort(),
+  );
+});
+
 it("gives every category a guide and every role at least one category", () => {
   for (const { id, category } of rewardItems)
     assert.ok(Object.hasOwn(categoryGuides, category), `${id}: ${category}`);
@@ -110,6 +134,16 @@ it("describes rendering traits for exactly the catalog items", () => {
   assert.equal(itemTraits["windmill"]!.upgrades, "accents");
   assert.deepEqual(itemTraits["windmill"]!.size, { width: 64, height: 70 });
   assert.deepEqual(itemTraits["great-cairn"]!.size, { width: 48, height: 48 });
+  // Wave 2: larger markers in 40 x 40, landmark statues in 48 x 48, buildings in 64 x 70.
+  assert.deepEqual(itemTraits["reading-bench"]!.size, {
+    width: 32,
+    height: 32,
+  });
+  assert.deepEqual(itemTraits["porch-swing"]!.size, { width: 40, height: 40 });
+  assert.deepEqual(itemTraits["a-frame-tent"]!.size, { width: 40, height: 40 });
+  assert.deepEqual(itemTraits["rose-arbor"]!.size, { width: 48, height: 48 });
+  assert.equal(itemTraits["garden-shed"]!.upgrades, "accents");
+  assert.deepEqual(itemTraits["treehouse"]!.size, { width: 64, height: 70 });
   assert.deepEqual(traitsOf("custom-keepsake").size, { width: 32, height: 32 });
   assert.equal(traitsOf("toString").sway, "none");
 });

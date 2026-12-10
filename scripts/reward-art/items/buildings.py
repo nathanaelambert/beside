@@ -540,3 +540,327 @@ def greenhouse(s: Sprite) -> None:
         s.rect(px - 4, py - 7, px + 5, py, lambda x, y: ("terracotta", 4 if x < px else 2), detail=2)
         canopy(s, [(px, py - 10, 5)], "spring", (2, 3, 4), seed=u, leaf=2, backing=0)
     moss(s, [(int(iso.p(-A, B, 0)[0]) + 8, G - 14, 2)])
+
+
+# -- Wave 2 landmark buildings -----------------------------------------------------------
+
+from items.craft import glow  # noqa: E402
+
+def shingle_face(ramp: str, tone: int, row: float = 5.0, seed: int = 1, lip: bool = True):
+    """Face shader for shingle or tile courses running along ``a``, stacked up ``b``."""
+
+    def shader(a: float, b: float, x: int, y: int):
+        r = int(b // row)
+        stag = (r % 2) * 4
+        t = tone
+        if lip and b % row < 1:
+            t -= 1
+        elif (a + stag) % 8 < 1:
+            t -= 1
+        elif hash01(int((a + stag) // 8), r, seed) > 0.85:
+            t += 1
+        return (ramp, max(0, t))
+
+    return shader
+
+
+def gable_roof(iso: Iso, A: float, B: float, eave: float, ridge: float, ramp: str, tones=(4, 2, 1),
+               over: float = 5, end_wall=None) -> None:
+    """A pitched roof with its ridge along ``u``: the gable end (``end_wall`` shader, boxed out
+    under the eaves) on ``u = A``, then the sunlit front slope. Eaves overhang by ``over``."""
+    lit, shade, back = tones
+    L = math.hypot(B + over, ridge - eave)
+    width = 2 * A + over
+    if end_wall is not None:
+        iso.wall_u(A, -B - over, B + over, eave - 1, [(2 * (B + over), eave), (B + over, ridge), (0, eave)],
+                   end_wall)
+    iso.face((-A - over, B + over, eave), (1, 0, 0), (0, -(B + over) / L, (ridge - eave) / L),
+             [(0, 0), (width, 0), (width, L), (0, L)], shingle_face(ramp, lit, seed=iso.s.seed + 1))
+    # Barge boards along the gable end and a ridge cap.
+    pts = [iso.p(A, B + over, eave), iso.p(A, 0, ridge), iso.p(A, -B - over, eave)]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        iso.s.line(x0, y0, x1, y1, (ramp, shade), 2.6)
+    r0, r1 = iso.p(-A - over, 0, ridge), iso.p(A, 0, ridge)
+    iso.s.line(r0[0], r0[1] - 0.5, r1[0], r1[1] - 0.5, (ramp, lit + 1), 2.0)
+    del back
+
+
+# -- bandstand ---------------------------------------------------------------------------
+
+@item("bandstand", size="64x70", seed=19)
+def bandstand(s: Sprite) -> None:
+    R = 42
+    iso = Iso(s, front=R * (math.cos(math.pi / 8) + math.sin(math.pi / 8)) + 2)
+    DECK, EAVE = 14, 62
+    verts = [(R * math.cos(math.radians(22.5 + k * 45)), R * math.sin(math.radians(22.5 + k * 45))) for k in range(8)]
+
+    # Stone plinth with an octagonal timber deck.
+    def plinth(k: int, light: float):
+        tone = 4 if light > 0.45 else 3 if light > -0.1 else 2
+        return lambda a, b, x, y: textured("stone", tone, "stone", 19 + k)(a, b, x, y)
+
+    prism(s, iso, 8, R, 0, DECK, plinth)
+    top = [iso.p(u, v, DECK) for u, v in verts]
+    s.poly(top, lambda x, y: ("wood", 3 if (x + y * 2) % 9 else 2))
+    # Front steps.
+    iso.block(R * 0.6, R * 0.6 + 10, R * 0.2, R * 0.6, 0, 7, "stone", (1, 3, 4), texture="stone")
+    # Posts: the far ones first, a music stand inside, then the near ones with balustrades.
+    posts = [(u * 0.9, v * 0.9) for u, v in verts]
+    order = sorted(range(8), key=lambda k: posts[k][0] + posts[k][1])
+    for k in order[:4]:
+        u, v = posts[k]
+        iso.block(u - 2, u + 2, v - 2, v + 2, DECK, EAVE, "cream", (2, 3, 4))
+    mx, my = iso.p(-4, -4, DECK)
+    s.line(mx, my, mx, my - 22, ("iron", 2), 1.4)
+    s.poly([(mx - 7, my - 30), (mx + 7, my - 28), (mx + 6, my - 20), (mx - 6, my - 22)], lambda x, y: ("iron", 3))
+    s.rect(mx - 5, my - 29, mx + 5, my - 24, lambda x, y: ("cream", 5), detail=3)
+    # Balustrade on the near edges (the entrance edge is left open).
+    for k in range(8):
+        (u0, v0), (u1, v1) = posts[k], posts[(k + 1) % 8]
+        if (u0 + u1) + (v0 + v1) <= 0 or k == 0:
+            continue
+        length = math.hypot(u1 - u0, v1 - v0)
+        e1 = ((u1 - u0) / length, (v1 - v0) / length, 0)
+        light = (-(u0 + u1) * 0.45 + (v0 + v1) * 0.9) / (2 * R)
+
+        def rail(a: float, b: float, x: int, y: int, light=light):
+            tone = 4 if light > 0.3 else 3 if light > -0.2 else 2
+            if b > DECK + 13:
+                return ("cream", tone + 1)
+            if b < DECK + 2:
+                return ("cream", tone - 1)
+            return ("cream", tone) if a % 5 < 2 else None
+
+        iso.face((u0, v0, 0), e1, (0, 0, 1), [(0, DECK), (length, DECK), (length, DECK + 15), (0, DECK + 15)], rail)
+    for k in order[4:]:
+        u, v = posts[k]
+        iso.block(u - 2.5, u + 2.5, v - 2.5, v + 2.5, DECK, EAVE, "cream", (2, 4, 5))
+    # Fascia band under the eaves.
+    for k in range(8):
+        (u0, v0), (u1, v1) = verts[k], verts[(k + 1) % 8]
+        if (u0 + u1) + (v0 + v1) <= -2:
+            continue
+        length = math.hypot(u1 - u0, v1 - v0)
+        e1 = ((u1 - u0) / length, (v1 - v0) / length, 0)
+        light = (-(u0 + u1) * 0.45 + (v0 + v1) * 0.9) / (2 * R)
+        iso.face((u0, v0, 0), e1, (0, 0, 1), [(0, EAVE), (length, EAVE), (length, EAVE + 6), (0, EAVE + 6)],
+                 lambda a, b, x, y, l=light: ("scarlet", 3 if l > 0.2 else 2))
+    # An octagonal verdigris copper roof.
+    Rr = R + 8
+    rverts = [(Rr * math.cos(math.radians(22.5 + k * 45)), Rr * math.sin(math.radians(22.5 + k * 45))) for k in range(8)]
+    apex = iso.p(0, 0, EAVE + 46)
+    faces = []
+    for k in range(8):
+        (u0, v0), (u1, v1) = rverts[k], rverts[(k + 1) % 8]
+        mu, mv = (u0 + u1) / 2, (v0 + v1) / 2
+        if mu + mv <= -6:
+            continue
+        light = (-mu * 0.45 + mv * 0.9) / math.hypot(mu, mv)
+        faces.append((mu + mv, (u0, v0), (u1, v1), light))
+    for _, (u0, v0), (u1, v1), light in sorted(faces):
+        tone = 5 if light > 0.6 else 4 if light > 0.1 else 3 if light > -0.4 else 2
+        p0, p1 = iso.p(u0, v0, EAVE + 6), iso.p(u1, v1, EAVE + 6)
+
+        def seams(x: int, y: int, tone=tone, p0=p0, p1=p1):
+            t = ((y + 0.5) - apex[1]) / max(1.0, (p0[1] + p1[1]) / 2 - apex[1])
+            col = ((x + 0.5 - apex[0]) / max(0.2, t + 0.05)) % 9
+            return ("copper", max(1, tone - (1 if col < 1.2 else 0)))
+
+        s.poly([p0, p1, apex], seams)
+    # Warm string lights swagged under the eaves.
+    for k in range(8):
+        (u0, v0), (u1, v1) = verts[k], verts[(k + 1) % 8]
+        if (u0 + u1) + (v0 + v1) <= 0:
+            continue
+        for j in range(1, 6):
+            t = j / 6
+            x, y = iso.p(u0 + (u1 - u0) * t, v0 + (v1 - v0) * t, EAVE - 2 - 5 * math.sin(math.pi * t))
+            s.ellipse(x, y, 1.8, 1.8, lambda px, py: ("ember", 4), detail=4)
+            s.skip_outline(int(x) - 2, int(y) - 2, int(x) + 3, int(y) + 3)
+    # Finial with a little pennant.
+    s.line(apex[0], apex[1], apex[0], apex[1] - 14, ("brass", 3), 1.6)
+    s.ellipsoid(apex[0], apex[1] - 2, 3, 3, "brass", (2, 3, 4, 5), grain=0)
+    s.poly([(apex[0] + 1, apex[1] - 14), (apex[0] + 11, apex[1] - 11), (apex[0] + 1, apex[1] - 8)],
+           lambda x, y: ("scarlet", 3))
+    moss(s, [(CX - 40, G - 22, 2), (CX + 36, G - 18, 2)])
+
+
+# -- treehouse ---------------------------------------------------------------------------
+
+@item("treehouse", size="64x70", seed=23)
+def treehouse(s: Sprite) -> None:
+    from items.flora import branch, trunk
+
+    # The back of the crown.
+    canopy(s, [(48, 52, 26), (96, 36, 32), (146, 50, 26), (70, 30, 22), (124, 28, 22)], "oak", (1, 2, 3, 4),
+           seed=23, leaf=3.0)
+    # A stout trunk with root flare, and limbs reaching up into the crown.
+    trunk(s, CX, 70, G, 22, 30, flare=12, seed=23)
+    branch(s, CX - 6, 96, 52, 58, 10, 5)
+    branch(s, CX + 6, 92, 142, 56, 10, 5)
+    branch(s, CX, 80, CX + 4, 40, 10, 6)
+    # The hut on its platform, raised into the boughs.
+    iso = Iso(s, front=60, ground=G - 66)
+    A, B = 34, 26
+    iso.block(-A, A, -B, B, -8, 0, "wood", (1, 2, 3), texture="planks")
+    iso.slab(-A, A, -B, B, 0, textured("wood", 3, "planks", 23))
+    a, b = 24, 18
+    iso.block(-a, a, -b, b, 0, 36, "wood", (1, 3, 4), texture="planks")
+
+    def front(a_: float, b_: float, x: int, y: int):
+        if 8 < a_ < 20 and b_ < 26:
+            return ("wood", 0) if a_ < 18.5 and b_ < 24.5 else ("wood", 2)
+        if 30 < a_ < 42 and 14 < b_ < 28:
+            if abs(a_ - 36) < 0.8 or abs(b_ - 21) < 0.8:
+                return ("wood", 1)
+            return glow(0, 0, 1, 1)(0, 0)
+        return None
+
+    iso.wall_v(b + 0.4, -a, a, 0, 36, front, detail=3)
+    iso.wall_u(a + 0.4, -b, b, 16, 30, lambda a_, b_, x, y: ("ember", 3) if 12 < a_ < 24 and 18 < b_ < 28 else None,
+               detail=3)
+    gable_roof(iso, a, b, 36, 62, "scarlet", (3, 1, 1), over=6,
+               end_wall=lambda a_, b_, x, y: ("wood", 2 if (a_ // 5) % 2 else 1))
+    # A railing round the platform's near edges.
+    for u0, v0, u1, v1 in ((-A, B, A, B), (A, -B, A, B)):
+        for t in range(0, 11):
+            pu, pv = u0 + (u1 - u0) * t / 10, v0 + (v1 - v0) * t / 10
+            x0, y0 = iso.p(pu, pv, 0)
+            s.line(x0, y0, x0, y0 - 12, ("wood", 3), 1.6)
+        p0, p1 = iso.p(u0, v0, 12), iso.p(u1, v1, 12)
+        s.line(p0[0], p0[1], p1[0], p1[1], ("wood", 4), 2.2)
+    # Leafy clumps at the sides, in front of the limbs but clear of the hut.
+    canopy(s, [(22, 80, 18), (172, 76, 16)], "oak", (1, 2, 3, 4, 5), seed=29, leaf=3.0)
+    # A rope ladder hanging from the platform to the grass.
+    top = iso.p(-6, B, -8)
+    for dx in (0, 12):
+        s.line(top[0] + dx, top[1], top[0] + dx + 2, G - 3, ("cream", 3), 1.2)
+    for k in range(1, 12):
+        y = top[1] + k * (G - 3 - top[1]) / 12
+        s.line(top[0] + 0.2 * k / 12, y, top[0] + 12 + 0.2, y, ("wood", 3), 2.0)
+    moss(s, [(CX - 20, G - 8, 3), (CX + 22, G - 6, 2)])
+
+
+# -- kiln workshop -----------------------------------------------------------------------
+
+@item("kiln-workshop", size="64x70", seed=29)
+def kiln_workshop(s: Sprite) -> None:
+    A, B = 34, 24
+    iso = Iso(s, front=A - 14 + B + 1, cx=CX - 12)
+    STONE, EAVE, RIDGE = 22, 46, 74
+    # The brick bottle kiln built into the right end of the workshop.
+    kx, ky = iso.p(A - 6, 2, 0)
+    cylinder(s, kx + 18, ky + 2, 24, 44, round_shade("terracotta", (1, 2, 3, 4), "stone", 29, course=4, block=0.3))
+
+    def neck(x: float, y: float) -> bool:
+        t = (ky - 40 - y) / 70
+        if not 0 <= t <= 1:
+            return False
+        w = 24 - 14 * math.sin(min(1.0, t * 1.4) * math.pi / 2)
+        return abs(x - kx - 18) <= w
+
+    def bricks(x: int, y: int):
+        t = (ky - 40 - y) / 70
+        w = 24 - 14 * math.sin(min(1.0, t * 1.4) * math.pi / 2)
+        nx = (x + 0.5 - kx - 18) / w
+        tone = 4 if nx < -0.4 else 3 if nx < 0.3 else 2
+        if y % 4 == 0 or (x + (y // 4) % 2 * 3) % 6 == 0:
+            tone -= 1
+        return ("terracotta", tone)
+
+    s.fill(neck, (kx - 8, ky - 112, kx + 44, ky - 38), bricks)
+    s.ellipse(kx + 18, ky - 110, 10, 3, lambda x, y: ("terracotta", 1))
+    s.ellipse(kx + 18, ky - 110, 7, 2, lambda x, y: ("ember", 3), detail=3)
+    # Firebox arch glowing at the kiln's foot.
+    fx, fy = kx + 12, ky - 2
+    s.fill(lambda x, y: y < fy and ((x - fx) / 9) ** 2 + ((y - fy) / 14) ** 2 <= 1, (fx - 9, fy - 14, fx + 9, fy),
+           glow(fx, fy - 3, 9, 12), detail=3)
+    s.skip_outline(int(fx - 9), int(fy - 14), int(fx + 9), int(fy))
+    # Workshop: fieldstone lower storey, timber-framed plaster above.
+    iso.block(-A, A - 14, -B, B, 0, STONE, "stone", (1, 3, 4), texture="stone")
+
+    def framed(tone: int, light: bool):
+        def shader(a: float, b: float, x: int, y: int):
+            if b < STONE + 2 or b > EAVE - 2 or a % 16 < 2:
+                return ("wood", 2 if light else 1)
+            if abs((a % 16) - (b - STONE) * 0.6) < 1.2:
+                return ("wood", 2 if light else 1)
+            return ("cream", tone)
+        return shader
+
+    iso.wall_u(A - 14, -B, B, STONE, EAVE, framed(2, False))
+    iso.wall_v(B, -A, A - 14, STONE, EAVE, framed(4, True))
+
+    # Door, window and a pottery shelf by the door.
+    def front(a: float, b: float, x: int, y: int):
+        if 26 < a < 38 and b < 32:
+            return ("wood", 1) if a < 27.5 or a > 36.5 or b > 30.5 else ("wood", 3 if int(a) % 4 else 2)
+        if 46 < a < 58 and 28 < b < 40:
+            return ("wood", 1) if abs(a - 52) < 0.8 or abs(b - 34) < 0.8 else ("ember", 3)
+        return None
+
+    iso.wall_v(B + 0.4, -A, A - 14, 0, 44, front, detail=3)
+    for k, (a0, z) in enumerate(((8, 10), (8, 22))):
+        p0, p1 = iso.p(-A + a0, B + 3, z), iso.p(-A + a0 + 16, B + 3, z)
+        s.line(p0[0], p0[1], p1[0], p1[1], ("wood", 3), 2.4)
+        for j, ramp in enumerate(("terracotta", "copper", "cream")):
+            x, y = iso.p(-A + a0 + 3 + j * 5, B + 3, z)
+            h = 6 + (j + k) % 3 * 2
+            s.rect(x - 2, y - h, x + 2, y - 1, lambda px, py, r=ramp, x=x: (r, 4 if px < x else 3), detail=3)
+            s.rect(x - 1, y - h - 1, x + 1, y - h, lambda px, py, r=ramp: (r, 2), detail=3)
+    gable_roof(iso, A - 14, B, EAVE, RIDGE, "slate", (4, 2, 2), over=5,
+               end_wall=lambda a, b, x, y: ("wood", 2 if int(a) % 6 else 1))
+    moss(s, [(int(iso.p(-A, B, 0)[0]) + 6, G - 14, 2)])
+
+
+# -- garden shed -------------------------------------------------------------------------
+
+@item("garden-shed", size="64x70", seed=31)
+def garden_shed(s: Sprite) -> None:
+    A, B = 30, 22
+    iso = Iso(s, front=A + B + 2)
+    EAVE, RIDGE = 44, 72
+    iso.block(-A - 2, A + 2, -B - 2, B + 2, 0, 4, "stone", (1, 3, 4), texture="stone")
+    iso.wall_u(A, -B, B, 4, EAVE, shingle_face("wood", 2, row=6, seed=31))
+    iso.wall_v(B, -A, A, 4, EAVE, shingle_face("wood", 3, row=6, seed=32))
+
+    # A half-open plank door showing tools in the dark, and a window with a flower box.
+    def door(a: float, b: float, x: int, y: int):
+        if 32 < a < 48 and 4 < b < 34:
+            if a < 33.5 or a > 46.5 or b > 32.5:
+                return ("terracotta", 2)
+            if 36 < a < 38 and 10 < b < 30:
+                return ("iron", 2)
+            if 41 < a < 43 and 8 < b < 28:
+                return ("wood", 3)
+            return ("wood", 0)
+        if 10 < a < 24 and 20 < b < 34:
+            if abs(a - 17) < 0.8 or abs(b - 27) < 0.8 or a < 11 or a > 23 or b > 33:
+                return ("cream", 4)
+            return ("glass", 3 if (a - b) % 9 < 2 else 2)
+        return None
+
+    iso.wall_v(B + 0.4, -A, A, 0, 40, door, detail=3)
+    # The door leaf swung outward, in sage paint.
+    hinge = A - 15 - 3
+    iso.face((-A + 48, B, 4), (0.5, 0.86, 0), (0, 0, 1), [(0, 0), (15, 0), (15, 30), (0, 30)],
+             lambda a, b, x, y: ("olive", 4 if int(a) % 5 else 3), detail=2)
+    del hinge
+    # Flower box under the window.
+    p0, p1 = iso.p(-A + 8, B + 3, 18), iso.p(-A + 26, B + 3, 18)
+    s.line(p0[0], p0[1], p1[0], p1[1], ("terracotta", 3), 4.0)
+    for j in range(6):
+        x, y = iso.p(-A + 9 + j * 3, B + 3, 22)
+        s.ellipse(x, y, 2.4, 2.2, lambda px, py, j=j: (("rose", "gold", "sky")[j % 3], 4), detail=4)
+        s.put(int(x), int(y) + 2, ("stem", 3), detail=3)
+    gable_roof(iso, A, B, EAVE, RIDGE, "terracotta", (4, 2, 2), over=6,
+               end_wall=shingle_face("wood", 2, row=6, seed=33))
+    # A round vent in the gable and a spade leaning by the door.
+    vx, vy = iso.p(A + 0.5, 0, 56)
+    s.ellipse(vx, vy, 4, 4, lambda x, y: ("wood", 0), detail=3)
+    sx, sy = iso.p(A - 6, B + 6, 0)
+    s.line(sx + 4, sy - 2, sx + 14, sy - 40, ("wood", 3), 2.4)
+    s.rect(sx + 11, sy - 46, sx + 18, sy - 42, lambda x, y: ("wood", 4))
+    s.poly([(sx - 2, sy + 2), (sx + 8, sy + 2), (sx + 9, sy - 10), (sx + 1, sy - 12)],
+           lambda x, y: ("iron", 4 if x < sx + 4 else 2), detail=2)
+    moss(s, [(int(iso.p(-A, B, 0)[0]) + 6, G - 12, 2), (int(iso.p(A, -B, 0)[0]) - 6, G - 30, 2)])

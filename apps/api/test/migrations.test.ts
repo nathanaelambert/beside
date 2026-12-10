@@ -148,6 +148,10 @@ it(
           },
           now,
         ).db;
+      // The original seventeen items: the whole catalog when these migrations shipped.
+      const legacyCatalog = new Set(
+        rewardItems.slice(0, 17).map((item) => item.id),
+      );
       // Later migrations seed these catalog rows into existing databases.
       const seededByMigration = new Set([
         "cozy-cottage",
@@ -166,7 +170,12 @@ it(
         if (key === "connections" || key === "activities")
           columns.push("personalOwnerId");
         for (const row of seed[key]) {
-          if (key === "rewardItems" && seededByMigration.has(row.id)) continue;
+          // Legacy databases only held the original catalog; later items arrive by sync.
+          if (
+            key === "rewardItems" &&
+            (seededByMigration.has(row.id) || !legacyCatalog.has(row.id))
+          )
+            continue;
           const record = { ...row } as unknown as Record<string, unknown>;
           if (key === "connections")
             record.personalOwnerId = record
@@ -359,6 +368,8 @@ it(
         0,
       );
 
+      // As in scripts/migrate.ts, catalog items added since ship with the code.
+      await syncRewardCatalog(client);
       const snapshot = await loadDatabase(client);
       assert.ok(
         snapshot.memberships.every(

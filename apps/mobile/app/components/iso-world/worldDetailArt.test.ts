@@ -27,7 +27,7 @@ const pipelineIds = Object.keys(generatedCatalogArt)
 it("paints a detailed fallback for each plant and reuses pipeline sprites as they are", () => {
   // Buildings use the detailed cottage stages instead (see cottageGrowthArt.test.ts).
   const props = rewardItems.filter((item) => item.category !== "Buildings")
-  expect(props).toHaveLength(56)
+  expect(props).toHaveLength(115)
   for (const { id, artifact } of props) {
     const detailed = detailedCatalogArt(id)!
     expect(detailed.pixels).toHaveLength(32)

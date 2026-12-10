@@ -51,12 +51,13 @@ it("opens the suggested role for the cadence and keeps the picker's test ids", (
   for (const id of ["reward-picker", "reward-suggestion", "reward-option-none"])
     expect(screen.getByTestId(id)).toBeTruthy()
   expect(screen.getByTestId("reward-role-landmark")).toBeSelected()
-  // Landmarks group statues before buildings, in guide order.
-  expect(tileIds(screen)).toEqual(
-    ["Statues", "Buildings"].flatMap((category) =>
-      rewardItems.filter((item) => item.category === category).map((item) => item.id),
-    ),
+  // Landmarks group statues before buildings, in guide order, a page at a time.
+  const landmarks = ["Statues", "Buildings"].flatMap((category) =>
+    rewardItems.filter((item) => item.category === category).map((item) => item.id),
   )
+  expect(tileIds(screen)).toEqual(landmarks.slice(0, rewardPickerPageSize))
+  fireEvent.press(screen.getByTestId("reward-show-more"))
+  expect(tileIds(screen)).toEqual(landmarks)
   expect(screen.queryByTestId("reward-option-sunflower")).toBeNull()
 
   rerender({ cadence: weekly })
@@ -91,7 +92,17 @@ it("switches roles and filters by category chips", () => {
   expect(onChange).toHaveBeenCalledWith("sunflower")
   fireEvent.press(screen.getByTestId("reward-role-marker"))
   expect(screen.getByTestId("reward-category-all")).toBeSelected()
-  expect(tileIds(screen)).toEqual(["rose-pennant", "blue-banner", "reading-bench"])
+  // Markers list flagpoles, furniture, homestead, studio and outdoors pieces in guide order.
+  const markers = ["Flagpoles", "Furniture", "Homestead", "Studio", "Outdoors"].flatMap(
+    (category) => rewardItems.filter((item) => item.category === category).map((item) => item.id),
+  )
+  expect(tileIds(screen)).toEqual(markers.slice(0, rewardPickerPageSize))
+  expect(tileIds(screen).slice(0, 3)).toEqual(["rose-pennant", "blue-banner", "weathervane"])
+  fireEvent.press(screen.getByTestId("reward-category-Studio"))
+  expect(tileIds(screen)).toEqual(
+    rewardItems.filter((item) => item.category === "Studio").map((item) => item.id),
+  )
+  expect(screen.getByTestId("reward-category-fit")).toHaveTextContent(/Tools of a craft/)
   fireEvent.press(screen.getByTestId("reward-option-none"))
   expect(onChange).toHaveBeenLastCalledWith(null)
 })
