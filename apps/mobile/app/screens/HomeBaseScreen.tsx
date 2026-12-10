@@ -14,6 +14,7 @@ import {
   type ExpansionZoneId,
   type MeadowPoint,
 } from "@beside/api-client/garden"
+import { traitsOf } from "@beside/rewards/traits"
 import { useFocusEffect } from "@react-navigation/native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
@@ -434,12 +435,12 @@ function HomeIslandScreen({
     ],
     [oak, placements, movingId, feet],
   )
+  const previewItemId = target?.kind === "reward" ? target.itemId : oakAt({ x: 0, y: 0 }).itemId
   const guideTiles = useMemo(
-    () => (editing ? plantableTiles(occupied, unlockedZones) : []),
-    [editing, occupied, unlockedZones],
+    () => (editing ? plantableTiles(occupied, unlockedZones, previewItemId) : []),
+    [editing, occupied, unlockedZones, previewItemId],
   )
   const guide = guideTiles.map(({ col, row }) => ({ x: col * 16 + 8, y: row * 16 + 8 }))
-  const previewItemId = target?.kind === "reward" ? target.itemId : oakAt({ x: 0, y: 0 }).itemId
   const movingItem = movingId
     ? worldItems.find((item) => item.key === rewardKey(movingId))
     : undefined
@@ -574,7 +575,7 @@ function HomeIslandScreen({
       homebaseId,
       target: { kind: "reward", rewardId, itemId },
       position: nextSuggestion(
-        plantableTiles(others, unlockedZones).map(({ col, row }) => ({
+        plantableTiles(others, unlockedZones, itemId).map(({ col, row }) => ({
           x: col * 16 + 8,
           y: row * 16 + 8,
         })),
@@ -721,7 +722,14 @@ function HomeIslandScreen({
       setGardenError(placementMessage("locked-zone"))
       return
     }
-    const { point, rejection } = plantingTap(scene!.frame, x, y, occupied, unlockedZones)
+    const { point, rejection } = plantingTap(
+      scene!.frame,
+      x,
+      y,
+      occupied,
+      unlockedZones,
+      previewItemId,
+    )
     setPlanting({ homebaseId: homebase.id, target, position: rejection ? undefined : point })
     setGardenError(placementMessage(rejection))
   }
@@ -799,7 +807,7 @@ function HomeIslandScreen({
   const growthLabel = selectedItem && selectedArt && hasGrowthArt(selectedItem.itemId) && (
     <Text
       testID="homebase-plant-stage"
-      text={plantStageLabel(selectedStage, selectedArt.category === "Flowers")}
+      text={plantStageLabel(selectedStage, traitsOf(selectedArt.id).sway === "flower")}
       style={styles.description}
     />
   )
@@ -968,8 +976,9 @@ function HomeIslandScreen({
   } else if (homebase && canInteractWorld && openFixture === "crate" && hasCrate) {
     const crateActions: WorldPopupAction[] = []
     if (nextUp && nextUpItem && data?.garden) {
-      const isFlower = nextUpItem.category === "Flowers"
-      const isPlant = isFlower || nextUpItem.category === "Trees"
+      const { growth, sway } = traitsOf(nextUpItem.id)
+      const isFlower = sway === "flower"
+      const isPlant = growth
       crateActions.push({
         key: "place-reward",
         label: `${isPlant ? "Plant" : "Place"} ${nextUpItem.name}`,

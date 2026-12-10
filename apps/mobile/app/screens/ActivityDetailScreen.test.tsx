@@ -173,6 +173,8 @@ it.each([
     fireEvent.press(screen.getByTestId("reward-choice-mode-upgrade"))
     fireEvent.press(screen.getByTestId("reward-upgrade-option-cottage"))
   } else if (choice.itemId) {
+    // A one-off milestone opens on the suggested Landmarks; flowers live under Collections.
+    fireEvent.press(screen.getByTestId("reward-role-collection"))
     fireEvent.press(screen.getByTestId("reward-option-sunflower"))
   }
   fireEvent.press(screen.getByTestId("plan-milestone-save"))

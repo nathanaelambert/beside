@@ -1,5 +1,6 @@
 import { rewardItems } from "@beside/rewards"
 
+import { islandArt } from "./catalogArt"
 import { flowerFamilyArt } from "./flowerFamilyArt"
 import { foliageBands } from "./foliageWind"
 import { mapFrame } from "./projection"
@@ -23,7 +24,11 @@ function planted(id: string, stage: TreeArtStage) {
   return stage === "mature" ? d : d.growth![stage]
 }
 
-const flowerIds = rewardItems.filter((item) => item.category === "Flowers").map((item) => item.id)
+// The hand-painted flower family; pipeline flowers are covered in catalogArt.test.ts.
+const allFlowerIds = rewardItems
+  .filter((item) => item.category === "Flowers")
+  .map((item) => item.id)
+const flowerIds = allFlowerIds.filter((id) => flowerFamilyArt(id))
 const placement = ({ x, y, width, height, baseX, baseY, depth, shadow, hit }: Drawable) => ({
   x,
   y,
@@ -81,6 +86,12 @@ it("keeps the tulip compact and the lavender taller without exceeding the avatar
   expect(heights("lavender")).toEqual([8, 13, 18])
   expect(heights("sunflower")).toEqual([8, 13, 17])
   expect(Math.max(...flowerIds.flatMap(heights))).toBeLessThan(AVATAR_HEIGHT)
+  // Every flower, pipeline ones included, stays below an avatar at every stage.
+  for (const id of allFlowerIds)
+    for (const stage of treeArtStages) {
+      const { rows } = islandArt(id, { stage })!
+      expect(rows.length - 2 - rows.findIndex(Boolean)).toBeLessThan(AVATAR_HEIGHT)
+    }
 })
 
 it("leaves the tree and prop art paths alone, and keeps the flower placement ghost still", () => {

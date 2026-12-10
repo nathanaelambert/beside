@@ -4,12 +4,14 @@ import {
   type OnModuleDestroy,
 } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
+import { syncRewardCatalog } from "./catalog-sync.ts";
 import { createPool } from "./storage.ts";
 import { latestMigration } from "./migrations.ts";
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   private pool?: Pool;
+  private catalog?: Promise<void>;
   getPool() {
     const url = process.env.DATABASE_URL;
     if (!url)
@@ -18,10 +20,36 @@ export class DatabaseService implements OnModuleDestroy {
       );
     return (this.pool ??= createPool(url));
   }
+  /**
+   * Upsert the built-in reward catalog once per process (each cold start on Vercel).
+   * A failure (for example, pending migrations) is logged and retried by the next
+   * request; it never blocks reads of what is already stored.
+   */
+  syncCatalog(): Promise<void> {
+    return (this.catalog ??= (async () => {
+      const client = await this.getPool().connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock(724390821)");
+        await syncRewardCatalog(client);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error: unknown) => {
+      this.catalog = undefined;
+      const code = (error as { code?: string })?.code ?? "unknown";
+      console.error("Reward catalog sync failed", { code });
+    }));
+  }
   async transaction<T>(
     write: boolean,
     action: (client: PoolClient) => Promise<T>,
   ): Promise<T> {
+    await this.syncCatalog();
     const client = await this.getPool().connect();
     try {
       await client.query(

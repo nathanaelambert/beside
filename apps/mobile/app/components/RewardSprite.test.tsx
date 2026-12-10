@@ -1,6 +1,7 @@
 import { rewardItems } from "@beside/rewards"
 import { render } from "@testing-library/react-native"
 
+import { generatedCatalogArt } from "@/components/iso-world/catalogArt.generated"
 import { flowerFamilyArt } from "@/components/iso-world/flowerFamilyArt"
 import { treeFamilyAsset } from "@/components/iso-world/matureTreeAssets"
 import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
@@ -41,5 +42,17 @@ it("keeps the catalog sprite outside detailed previews", () => {
     expect(screen.queryByTestId("reward-cottage-stage")).toBeNull()
     expect(screen.queryByTestId("reward-mature-tree")).toBeNull()
     expect(screen.queryByTestId("reward-flower")).toBeNull()
+  }
+})
+
+it("shows the 3× pipeline art in detailed previews, at the growth stage for growing plants", () => {
+  for (const [id, art] of Object.entries(generatedCatalogArt)) {
+    const screen = render(<RewardSprite item={item(id)} detailed growthStage="sprout" />)
+    const sprout = "stages" in art ? art.stages.sprout.asset : art.asset
+    expect(source(screen, "reward-island-art")).toBe(sprout)
+    if ("stages" in art) {
+      const mature = render(<RewardSprite item={item(id)} detailed />)
+      expect(source(mature, "reward-island-art")).toBe(art.asset)
+    }
   }
 })

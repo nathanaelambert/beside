@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AppState } from "react-native"
 import { ApiError, type ApiHomebase, type ApiState, type HomebaseGarden } from "@beside/api-client"
 import { initialMeadowItems } from "@beside/api-client/garden"
+import { traitsOf } from "@beside/rewards/traits"
 import { useFocusEffect } from "@react-navigation/native"
 
 import { attendanceMilestones } from "@/services/api/attendance"
@@ -15,7 +16,7 @@ import { islandVariantSeed } from "./archipelagoProps"
 import { rewardKey } from "./homeWorld"
 import { assignIslandPalettes, recolorTerrain } from "./islandPalettes"
 import { plantGrowthMidpoint } from "./plantGrowth"
-import { buildHomeScene, catalogue, sortDrawables, type HomeSceneInput } from "./scene"
+import { buildHomeScene, sortDrawables, type HomeSceneInput } from "./scene"
 import { avatarsForMembers, memberAvatarAppearances } from "../pixel-world/avatars"
 import { detailedAvatar } from "../pixel-world/detailedAvatars"
 import { oakAt } from "../pixel-world/starterOak"
@@ -263,7 +264,8 @@ export function useHomeArchipelago(
       const serverTime = Date.parse(garden?.serverTime ?? "")
       const clientTime = (time: number) => snapshot!.receivedAt + time - serverTime
       const items: HomeSceneInput["items"] = [
-        ...initialMeadowItems.filter((item) => catalogue.get(item.itemId)?.category === "Trees"),
+        // The original scenery contributes its trees; its keepsakes are not on the island.
+        ...initialMeadowItems.filter((item) => traitsOf(item.itemId).sway === "tree"),
         ...(garden?.oak ? [oakAt(garden.oak)] : []),
         ...(garden?.rewards ?? []).map((p) => {
           const timed = !!snapshot && Number.isFinite(serverTime)

@@ -58,6 +58,8 @@ export function plantingTap(
   y: number,
   occupied: readonly MeadowPoint[] = [],
   unlockedZones: readonly ExpansionZoneId[] = [],
+  /** The item being placed: landmarks need a roomier spot. */
+  itemId?: string,
 ) {
   const { u, v, surface } = groundPointAt(frame, x, y)
   const col = Math.floor(u)
@@ -66,7 +68,9 @@ export function plantingTap(
   // Only a genuine flat top takes a planting: a stair, bank, cliff or riser face (or the sea)
   // never snaps onto the lawn tile above or beside it.
   const rejection: PlacementRejection | null =
-    surface === "top" ? checkMeadowPlacement(point, occupied, unlockedZones) : "terrain"
+    surface === "top"
+      ? checkMeadowPlacement({ ...point, itemId }, occupied, unlockedZones)
+      : "terrain"
   return { col, row, point, rejection }
 }
 
@@ -74,9 +78,10 @@ export function plantingTap(
 export function plantableTiles(
   occupied: readonly MeadowPoint[] = [],
   unlockedZones: readonly ExpansionZoneId[] = [],
+  itemId?: string,
 ) {
   return (
-    meadowPlacements(occupied, unlockedZones)
+    meadowPlacements(occupied, unlockedZones, itemId)
       // Signed coordinates: a remainder in [0, CELL) also for tiles west and north of the meadow.
       .filter(({ x, y }) => mod(x, CELL) === CELL / 2 && mod(y, CELL) === CELL / 2)
       .map(({ x, y }) => ({ col: (x - CELL / 2) / CELL, row: (y - CELL / 2) / CELL }))

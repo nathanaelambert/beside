@@ -9,6 +9,8 @@ import {
   type ExpansionZoneId,
 } from "./island-layout.ts";
 import { Ground, GROUP_BLANKET, WORLD_WIDTH } from "./meadow-terrain.ts";
+import { rewardItems } from "@beside/rewards";
+import { guideFor, type RewardRole } from "@beside/rewards/guidance";
 
 export const starterOakItemId = "oak-tree";
 export const meadowGridSize = 8;
@@ -16,6 +18,49 @@ export const meadowGridSize = 8;
 export interface MeadowPoint {
   x: number;
   y: number;
+  /**
+   * The catalog item standing (or about to stand) here. Landmarks need more room;
+   * points without an item, or with an unknown one, keep the regular spacing.
+   */
+  itemId?: string;
+  /** Overrides the role looked up from `itemId`. */
+  role?: RewardRole;
+}
+
+/** Minimum distance between two item centers, per axis. */
+export interface MeadowSpacing {
+  x: number;
+  y: number;
+}
+
+export const meadowSpacing: Readonly<
+  Record<"default" | "landmark", MeadowSpacing>
+> = {
+  default: { x: 22, y: 18 },
+  // Statues and buildings are big, singular moments: give them a clear patch of lawn.
+  landmark: { x: 40, y: 30 },
+};
+
+const categoryById = new Map(
+  rewardItems.map((item) => [item.id, item.category]),
+);
+
+/** The role that decides how much room a meadow point needs. */
+export function meadowRole(
+  point: Pick<MeadowPoint, "itemId" | "role">,
+): RewardRole | undefined {
+  if (point.role) return point.role;
+  const category =
+    point.itemId === undefined ? undefined : categoryById.get(point.itemId);
+  return category === undefined ? undefined : guideFor(category).role;
+}
+
+export function spacingFor(
+  point: Pick<MeadowPoint, "itemId" | "role">,
+): MeadowSpacing {
+  return meadowRole(point) === "landmark"
+    ? meadowSpacing.landmark
+    : meadowSpacing.default;
 }
 
 export function snapMeadowPoint(x: number, y: number): MeadowPoint {
@@ -45,15 +90,30 @@ export const initialMeadowItems = [
 export type PlacementRejection =
   "off-grid" | "terrain" | "locked-zone" | "occupied";
 
-/** Two decorations closer than this would overlap on screen. */
+/**
+ * Two decorations closer than this would overlap on screen. Each item brings its own
+ * spacing box (larger for landmarks); the larger of the two boxes applies.
+ */
 export function overlapsMeadowItem(a: MeadowPoint, b: MeadowPoint) {
-  return Math.abs(a.x - b.x) < 22 && Math.abs(a.y - b.y) < 18;
+  const sa = spacingFor(a);
+  const sb = spacingFor(b);
+  return (
+    Math.abs(a.x - b.x) < Math.max(sa.x, sb.x) &&
+    Math.abs(a.y - b.y) < Math.max(sa.y, sb.y)
+  );
 }
+
+// The original scenery predates landmark spacing and its keepsakes are not drawn on the
+// island, so it keeps the regular footprint: every legacy placement stays legal.
+const sceneryFootprints: readonly MeadowPoint[] = initialMeadowItems.map(
+  ({ x, y }) => ({ x, y }),
+);
 
 /**
  * The one placement rule for anything standing in the meadow: the starter oak and
  * every earned reward. `occupied` lists decorations already saved for this home base
  * (the oak and placed rewards); the original scenery is always included.
+ * Pass `itemId` on the point and on occupied entries for role-aware spacing.
  * Keep the shared gathering area clear regardless of the current avatar count.
  */
 export function checkMeadowPlacement(
@@ -87,10 +147,11 @@ function sampleFootprint(x: number, y: number) {
 }
 
 function checkPlacement(
-  { x, y }: MeadowPoint,
+  point: MeadowPoint,
   occupied: readonly MeadowPoint[],
   unlockedZones: ReadonlySet<ExpansionZoneId>,
 ): PlacementRejection | null {
+  const { x, y } = point;
   if (
     !Number.isInteger(x) ||
     !Number.isInteger(y) ||
@@ -122,8 +183,8 @@ function checkPlacement(
   )
     return "occupied";
   if (
-    [...initialMeadowItems, ...occupied].some((item) =>
-      overlapsMeadowItem(item, { x, y }),
+    [...sceneryFootprints, ...occupied].some((item) =>
+      overlapsMeadowItem(item, point),
     )
   )
     return "occupied";
@@ -138,10 +199,14 @@ export function checkStarterOakPlacement(
   return checkMeadowPlacement(point, occupied);
 }
 
-/** Every grid point where a decoration could stand, given what is already placed. */
+/**
+ * Every grid point where a decoration could stand, given what is already placed.
+ * Pass the `itemId` about to be placed so a landmark only offers roomy spots.
+ */
 export function meadowPlacements(
   occupied: readonly MeadowPoint[] = [],
   unlockedZones: Iterable<ExpansionZoneId> = [],
+  itemId?: string,
 ): MeadowPoint[] {
   const unlocked = new Set(unlockedZones);
   const minX = unlocked.size ? ISLAND_MIN_X : 0;
@@ -150,7 +215,8 @@ export function meadowPlacements(
   const points: MeadowPoint[] = [];
   for (let y = minY; y < ISLAND_MAX_Y; y += meadowGridSize)
     for (let x = minX; x < maxX; x += meadowGridSize)
-      if (!checkPlacement({ x, y }, occupied, unlocked)) points.push({ x, y });
+      if (!checkPlacement({ x, y, itemId }, occupied, unlocked))
+        points.push({ x, y });
   return points;
 }
 

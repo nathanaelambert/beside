@@ -206,6 +206,20 @@ export const errorSchema = z.object({
     .optional(),
 });
 export type ApiState = z.infer<typeof stateSchema>;
+
+/**
+ * Capability header for `GET /state`. Clients that bundle the built-in catalog send
+ * `omit`, and built-in reward items then arrive as `{ id, name, category }` without
+ * their pixel grid; custom items keep theirs. Older clients receive full artifacts.
+ */
+export const catalogArtHeader = "x-beside-catalog-art";
+export const catalogArtOmit = "omit";
+/** A reward item as `GET /state` sends it: the artifact is omitted for built-ins on request. */
+export type WireRewardItem = Omit<ApiState["rewardItems"][number], "artifact"> &
+  Partial<Pick<ApiState["rewardItems"][number], "artifact">>;
+export type WireState = Omit<ApiState, "rewardItems"> & {
+  rewardItems: WireRewardItem[];
+};
 export type Session = z.infer<typeof sessionSchema>;
 export type AuthUser = z.infer<typeof authUserSchema>;
 export type MutationResult = z.infer<typeof mutationSchema>;

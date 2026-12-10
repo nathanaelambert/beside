@@ -6,6 +6,8 @@ import { execute } from "@beside/domain/model";
 import { parseDatabase } from "@beside/domain/validation";
 import { createPool, loadDatabase } from "../src/db/storage.ts";
 import { sqlName, tables } from "../src/db/tables.ts";
+import { syncRewardCatalog } from "../src/db/catalog-sync.ts";
+import { rewardItems } from "@beside/domain/catalog";
 
 it(
   "creates coordinate gardens with required grid positions and cascading homebase ownership",
@@ -146,6 +148,10 @@ it(
           },
           now,
         ).db;
+      // The original seventeen items: the whole catalog when these migrations shipped.
+      const legacyCatalog = new Set(
+        rewardItems.slice(0, 17).map((item) => item.id),
+      );
       // Later migrations seed these catalog rows into existing databases.
       const seededByMigration = new Set([
         "cozy-cottage",
@@ -164,7 +170,12 @@ it(
         if (key === "connections" || key === "activities")
           columns.push("personalOwnerId");
         for (const row of seed[key]) {
-          if (key === "rewardItems" && seededByMigration.has(row.id)) continue;
+          // Legacy databases only held the original catalog; later items arrive by sync.
+          if (
+            key === "rewardItems" &&
+            (seededByMigration.has(row.id) || !legacyCatalog.has(row.id))
+          )
+            continue;
           const record = { ...row } as unknown as Record<string, unknown>;
           if (key === "connections")
             record.personalOwnerId = record
@@ -357,6 +368,8 @@ it(
         0,
       );
 
+      // As in scripts/migrate.ts, catalog items added since ship with the code.
+      await syncRewardCatalog(client);
       const snapshot = await loadDatabase(client);
       assert.ok(
         snapshot.memberships.every(
@@ -392,6 +405,81 @@ it(
         [schema],
       );
       assert.equal(columns.rowCount, 0);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+      await pool.end();
+    }
+  },
+);
+
+it(
+  "upserts the built-in catalog idempotently, appending new items and keeping row order",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const pool = createPool(process.env.TEST_DATABASE_URL!);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL search_path TO pg_temp");
+      const initial = await readFile(
+        new URL("../src/db/migrations/001_initial.sql", import.meta.url),
+        "utf8",
+      );
+      const table = initial.slice(
+        initial.indexOf("CREATE TABLE reward_item"),
+        initial.indexOf(");", initial.indexOf("CREATE TABLE reward_item")) + 2,
+      );
+      await client.query(table.replace("CREATE TABLE", "CREATE TEMP TABLE"));
+      await client.query(
+        "ALTER TABLE reward_item ADD COLUMN row_order bigint GENERATED ALWAYS AS IDENTITY",
+      );
+      const [first, second] = rewardItems;
+      // A stale built-in (old art, old name) and a custom item are already stored.
+      await client.query(
+        "INSERT INTO reward_item (id, name, category, artifact) VALUES ($1, 'Old name', $2, $3), ('custom-keepsake', 'Custom', 'Keepsakes', $4)",
+        [
+          second!.id,
+          second!.category,
+          JSON.stringify(first!.artifact),
+          JSON.stringify(first!.artifact),
+        ],
+      );
+      const order = async () =>
+        (
+          await client.query<{ id: string; row_order: string }>(
+            "SELECT id, row_order FROM reward_item ORDER BY row_order",
+          )
+        ).rows;
+      const before = await order();
+
+      assert.deepEqual(await syncRewardCatalog(client), {
+        changed: rewardItems.length,
+      });
+      const after = await order();
+      // Existing rows keep their position; new items follow in catalog order.
+      assert.deepEqual(after.slice(0, 2), before);
+      assert.deepEqual(
+        after.slice(2).map((row) => row.id),
+        rewardItems
+          .filter((item) => item.id !== second!.id)
+          .map((item) => item.id),
+      );
+      const { rows } = await client.query(
+        "SELECT id, name, category, artifact FROM reward_item WHERE id = ANY($1::text[])",
+        [[second!.id, "custom-keepsake"]],
+      );
+      assert.deepEqual(
+        rows.find((row) => row.id === second!.id),
+        second,
+      );
+      assert.equal(
+        rows.find((row) => row.id === "custom-keepsake").name,
+        "Custom",
+      );
+      // A second run finds nothing to change.
+      assert.deepEqual(await syncRewardCatalog(client), { changed: 0 });
+      assert.deepEqual(await order(), after);
     } finally {
       await client.query("ROLLBACK");
       client.release();
