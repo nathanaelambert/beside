@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native"
-import type { ApiState } from "@beside/api-client"
+import type { ApiState, HomebaseGarden } from "@beside/api-client"
 import type { PixelArt } from "@beside/rewards"
 import Animated, {
   useAnimatedStyle,
@@ -18,6 +18,7 @@ import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 
+import { BoardMilestoneDraft, BoardMilestoneNote, type BoardDraft } from "./BoardMilestone"
 import { SheetScrim } from "./SheetScrim"
 
 type ActivityRow = {
@@ -115,6 +116,8 @@ export function BulletinBoardSheet({
   connectionId,
   homebaseName,
   state,
+  draft,
+  milestone,
   onSelectActivity,
   onCreateActivity,
   onClose,
@@ -122,6 +125,8 @@ export function BulletinBoardSheet({
   connectionId: string
   homebaseName: string
   state: ApiState
+  draft?: BoardDraft
+  milestone?: HomebaseGarden["introMilestone"]
   onSelectActivity: (activityId: string) => void
   onCreateActivity: () => void
   onClose: () => void
@@ -129,6 +134,9 @@ export function BulletinBoardSheet({
   const insets = useSafeAreaInsets()
   const reduceMotion = useReducedMotion()
   const reveal = useSharedValue(reduceMotion ? 1 : 0)
+  const milestoneActivityId =
+    milestone?.activityId ??
+    (milestone ? state.milestones.find((m) => m.id === milestone.id)?.activityId : undefined)
   const [rows, setRows] = useState<ActivityRow[]>()
   const [loading, setLoading] = useState(true)
 
@@ -141,7 +149,9 @@ export function BulletinBoardSheet({
     const serverNow = Date.parse(state.serverTime ?? "")
     const now = Number.isFinite(serverNow) ? serverNow : Date.now()
     const activities = state.activities
-      .filter((activity) => activity.connectionId === connectionId)
+      .filter(
+        (activity) => activity.connectionId === connectionId && activity.id !== milestoneActivityId,
+      )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     const items = new Map(state.rewardItems.map((item) => [item.id, item]))
     const rewards = new Map(state.rewards.map((reward) => [reward.id, reward]))
@@ -208,7 +218,7 @@ export function BulletinBoardSheet({
     return () => {
       active = false
     }
-  }, [connectionId, state])
+  }, [connectionId, state, milestoneActivityId])
 
   const revealStyle = useAnimatedStyle(() => ({
     opacity: reveal.value,
@@ -253,98 +263,117 @@ export function BulletinBoardSheet({
         <ScrollView
           style={styles.list}
           contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {!rows?.length ? (
-            <View style={styles.empty}>
-              <View style={styles.tack} pointerEvents="none">
-                <PixelArtSprite art={pushpinArt} scale={2} />
-              </View>
-              <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
-              <View style={styles.emptyCopy}>
-                <Text text="Nothing pinned yet" weight="semiBold" style={styles.emptyTitle} />
-                <Text
-                  text="Pin your first shared activity to start earning keepsakes together."
-                  style={styles.body}
-                />
-              </View>
-            </View>
+          {draft ? (
+            <BoardMilestoneDraft {...draft} />
           ) : (
-            rows.map(({ activity, summary, item, open: anyOpen, done, total, earned }, index) => {
-              const hasSchedule = summary !== "" && summary !== "No schedule yet"
-              const everyone = anyOpen && total > 0 && done >= total
-              // "Open now" means there's something left to do; once everyone's in, say so.
-              const open = anyOpen && !everyone
-              const unscheduledLine = earned
-                ? `${earned.name} earned · ready to place`
-                : everyone
-                  ? "Everyone's done"
-                  : open
-                    ? total > 1
-                      ? `${done} of ${total} done`
-                      : "Not done yet"
-                    : item
-                      ? `Earns ${item.name}`
-                      : summary === "No schedule yet"
-                        ? "Nothing planned yet"
-                        : summary
-              return (
-                <Pressable
-                  key={activity.id}
-                  testID={`bulletin-activity-${activity.id}`}
-                  accessibilityRole="button"
-                  onPress={() => onSelectActivity(activity.id)}
-                  style={({ pressed }) => [styles.noteCard, pressed && styles.notePressed]}
-                >
-                  <View
-                    style={[styles.tack, index % 2 === 0 ? styles.tackLeft : styles.tackRight]}
-                    pointerEvents="none"
-                  >
-                    <PixelArtSprite art={pushpinArt} scale={2} />
+            <>
+              {milestone && (
+                <BoardMilestoneNote
+                  milestone={milestone}
+                  onOpen={
+                    milestoneActivityId ? () => onSelectActivity(milestoneActivityId) : undefined
+                  }
+                />
+              )}
+              {!rows?.length ? (
+                !milestone && (
+                  <View style={styles.empty}>
+                    <View style={styles.tack} pointerEvents="none">
+                      <PixelArtSprite art={pushpinArt} scale={2} />
+                    </View>
+                    <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
+                    <View style={styles.emptyCopy}>
+                      <Text text="Nothing pinned yet" weight="semiBold" style={styles.emptyTitle} />
+                      <Text
+                        text="Pin your first shared activity to start earning keepsakes together."
+                        style={styles.body}
+                      />
+                    </View>
                   </View>
-                  <View style={styles.thumbnail}>
-                    {item ? (
-                      <RewardSprite item={item} scale={1.3} />
-                    ) : (
-                      <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
-                    )}
-                  </View>
-                  <View style={styles.rowContent}>
-                    <Text text={activity.name} weight="semiBold" style={styles.rowTitle} />
-                    {hasSchedule ? (
-                      <>
-                        <Text text={summary} style={styles.summary} numberOfLines={1} />
-                        {open && (
-                          <View style={styles.openPill}>
-                            <View style={styles.openDot} />
-                            <Text text="Open now" weight="medium" style={styles.openText} />
-                          </View>
-                        )}
-                      </>
-                    ) : unscheduledLine ? (
-                      <View style={styles.statusLine}>
-                        {open && <View style={styles.openDot} />}
-                        <Text text={unscheduledLine} style={styles.summary} numberOfLines={1} />
+                )
+              ) : (
+                rows.map(({ activity, summary, item, open: anyOpen, done, total, earned }, index) => {
+                  const hasSchedule = summary !== "" && summary !== "No schedule yet"
+                  const everyone = anyOpen && total > 0 && done >= total
+                  // "Open now" means there's something left to do; once everyone's in, say so.
+                  const open = anyOpen && !everyone
+                  const unscheduledLine = earned
+                    ? `${earned.name} earned · ready to place`
+                    : everyone
+                      ? "Everyone's done"
+                      : open
+                        ? total > 1
+                          ? `${done} of ${total} done`
+                          : "Not done yet"
+                        : item
+                          ? `Earns ${item.name}`
+                          : summary === "No schedule yet"
+                            ? "Nothing planned yet"
+                            : summary
+                  return (
+                    <Pressable
+                      key={activity.id}
+                      testID={`bulletin-activity-${activity.id}`}
+                      accessibilityRole="button"
+                      onPress={() => onSelectActivity(activity.id)}
+                      style={({ pressed }) => [styles.noteCard, pressed && styles.notePressed]}
+                    >
+                      <View
+                        style={[styles.tack, index % 2 === 0 ? styles.tackLeft : styles.tackRight]}
+                        pointerEvents="none"
+                      >
+                        <PixelArtSprite art={pushpinArt} scale={2} />
                       </View>
-                    ) : loading ? (
-                      <ActivityIndicator size="small" color={world.muted} style={styles.spinner} />
-                    ) : null}
-                  </View>
-                  <PixelArtSprite art={chevronArt} scale={2} />
-                </Pressable>
-              )
-            })
+                      <View style={styles.thumbnail}>
+                        {item ? (
+                          <RewardSprite item={item} scale={1.3} />
+                        ) : (
+                          <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
+                        )}
+                      </View>
+                      <View style={styles.rowContent}>
+                        <Text text={activity.name} weight="semiBold" style={styles.rowTitle} />
+                        {hasSchedule ? (
+                          <>
+                            <Text text={summary} style={styles.summary} numberOfLines={1} />
+                            {open && (
+                              <View style={styles.openPill}>
+                                <View style={styles.openDot} />
+                                <Text text="Open now" weight="medium" style={styles.openText} />
+                              </View>
+                            )}
+                          </>
+                        ) : unscheduledLine ? (
+                          <View style={styles.statusLine}>
+                            {open && <View style={styles.openDot} />}
+                            <Text text={unscheduledLine} style={styles.summary} numberOfLines={1} />
+                          </View>
+                        ) : loading ? (
+                          <ActivityIndicator size="small" color={world.muted} style={styles.spinner} />
+                        ) : null}
+                      </View>
+                      <PixelArtSprite art={chevronArt} scale={2} />
+                    </Pressable>
+                  )
+                })
+              )}
+            </>
           )}
         </ScrollView>
 
-        <Pressable
-          testID="homebase-create-activity"
-          accessibilityRole="button"
-          onPress={onCreateActivity}
-          style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
-        >
-          <Text text="Post new activity" weight="semiBold" style={styles.primaryText} />
-        </Pressable>
+        {!draft && (
+          <Pressable
+            testID="homebase-create-activity"
+            accessibilityRole="button"
+            onPress={onCreateActivity}
+            style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
+          >
+            <Text tx="islandTour:postNewActivity" weight="semiBold" style={styles.primaryText} />
+          </Pressable>
+        )}
       </Animated.View>
     </View>
   )

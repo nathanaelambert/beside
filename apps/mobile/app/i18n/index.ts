@@ -11,6 +11,7 @@ import es from "./es"
 import fr from "./fr"
 import hi from "./hi"
 import { islandLiveEn, islandLiveEs } from "./islandLive"
+import { islandTourEn, islandTourEs } from "./islandTour"
 import ja from "./ja"
 import ko from "./ko"
 
@@ -20,9 +21,9 @@ const systemLocales = Localization.getLocales()
 
 const resources = {
   ar,
-  en: { ...en, islandLive: islandLiveEn },
+  en: { ...en, islandLive: islandLiveEn, islandTour: islandTourEn },
   ko,
-  es: { ...es, islandLive: islandLiveEs },
+  es: { ...es, islandLive: islandLiveEs, islandTour: islandTourEs },
   fr,
   ja,
   hi,
@@ -71,7 +72,9 @@ export const initI18n = async () => {
  * Builds up valid keypaths for translations.
  */
 
-export type TxKeyPath = RecursiveKeyOf<Translations & { islandLive: typeof islandLiveEn }>
+export type TxKeyPath = RecursiveKeyOf<
+  Translations & { islandLive: typeof islandLiveEn; islandTour: typeof islandTourEn }
+>
 
 // via: https://stackoverflow.com/a/65333050
 type RecursiveKeyOf<TObj extends object> = {

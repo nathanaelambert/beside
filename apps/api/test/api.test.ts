@@ -1996,6 +1996,110 @@ describe(
         await save(bob, id, { body: "Missed it" }).expect(403);
       });
     });
+    it("records the optional welcome walk once per player and keeps solo board milestones scoped", async () => {
+      const base = await create(alice, "homebases", { name: "Walk & board" });
+      const gardenPath = `/api/v1/homebases/${base.id}/garden`;
+      const server = app.getHttpServer();
+      const oak = meadowPlacements([])[0]!;
+      const destination = meadowPlacements([oak])[0]!;
+      const walk = (actor: Session, point = destination) =>
+        request(server)
+          .put(`${gardenPath}/intro-walk`)
+          .set(auth(actor))
+          .send(point);
+
+      await request(server)
+        .put(`${gardenPath}/intro-walk`)
+        .send(destination)
+        .expect(401);
+      await walk(stranger).expect(404);
+      // Registered player needs a planted oak before recording the walk or solo board milestone.
+      await walk(alice).expect(409);
+      await request(server)
+        .put(`${gardenPath}/intro-milestone`)
+        .set(auth(alice))
+        .send({ name: "Take a walk tomorrow" })
+        .expect(409);
+
+      await request(server)
+        .post(`${gardenPath}/starter-oak`)
+        .set(auth(alice))
+        .send(oak)
+        .expect(200);
+      await walk(alice, { x: destination.x + 1, y: destination.y }).expect(400);
+
+      // Solo board milestone can be created once the oak is planted, without requiring the walk.
+      const firstBoard: HomebaseGarden = (
+        await request(server)
+          .put(`${gardenPath}/intro-milestone`)
+          .set(auth(alice))
+          .send({ name: "Take a walk tomorrow" })
+          .expect(200)
+      ).body;
+      assert.equal(firstBoard.introMilestone?.name, "Take a walk tomorrow");
+      assert.equal(firstBoard.introMilestone?.completed, false);
+      assert.equal("points" in (firstBoard.firstTour ?? {}), false);
+      assert.equal("introReward" in firstBoard, false);
+
+      // Retrying is idempotent and does not rename or duplicate.
+      const retryBoard: HomebaseGarden = (
+        await request(server)
+          .put(`${gardenPath}/intro-milestone`)
+          .set(auth(alice))
+          .send({ name: "Different title" })
+          .expect(200)
+      ).body;
+      assert.equal(retryBoard.introMilestone?.id, firstBoard.introMilestone?.id);
+      assert.equal(retryBoard.introMilestone?.name, "Take a walk tomorrow");
+
+      // Concurrent walk completions record one row per player.
+      const walkReplies = await Promise.all([
+        walk(alice).expect(200),
+        walk(alice).expect(200),
+      ]);
+      for (const { body } of walkReplies) {
+        assert.equal(body.introWalkCompleted, true);
+        assert.equal(body.firstTour?.awarded, false);
+      }
+
+      // Completing the cooperative welcome milestone awards the Cozy cottage once (no points).
+      await create(bob, "homebases/join", { inviteCode: base.inviteCode }, 200);
+      const started: HomebaseGarden = (
+        await request(server)
+          .put(`${gardenPath}/first-tour`)
+          .set(auth(alice))
+          .expect(200)
+      ).body;
+      assert.equal(started.firstTour?.started, true);
+      assert.equal(started.firstTour?.awarded, false);
+      assert.equal(started.firstTour?.required, 2);
+      assert.equal(started.firstTour?.canVisit, true);
+
+      const milestoneId = started.firstTour!.milestoneId!;
+      const rewardId = started.firstTour!.rewardId!;
+      await create(
+        alice,
+        "logs",
+        logBody(milestoneId, `tour-a-${crypto.randomUUID()}`),
+        200,
+      );
+      await create(
+        bob,
+        "logs",
+        logBody(milestoneId, `tour-b-${crypto.randomUUID()}`),
+        200,
+      );
+      const awarded: HomebaseGarden = (
+        await request(server).get(gardenPath).set(auth(alice)).expect(200)
+      ).body;
+      assert.equal(awarded.firstTour?.awarded, true);
+      assert.equal(awarded.firstTour?.visits, 2);
+      assert.ok(
+        awarded.unplacedRewards?.some(
+          (r) => r.id === rewardId && r.itemId === "cozy-cottage",
+        ),
+      );
+    });
     it("revokes a bearer session on logout", async () => {
       await request(app.getHttpServer())
         .get("/api/v1/auth/me")

@@ -265,6 +265,26 @@ export class BesideClient {
       signal,
     );
   }
+  startFirstTour(homebaseId: string) {
+    return this.request<HomebaseGarden>(
+      `/homebases/${encodeURIComponent(homebaseId)}/garden/first-tour`,
+      "PUT",
+    );
+  }
+  completeIntroWalk(homebaseId: string, destination: PlantStarterOakInput) {
+    return this.request<HomebaseGarden>(
+      `/homebases/${encodeURIComponent(homebaseId)}/garden/intro-walk`,
+      "PUT",
+      destination,
+    );
+  }
+  createIntroMilestone(homebaseId: string, name: string) {
+    return this.request<HomebaseGarden>(
+      `/homebases/${encodeURIComponent(homebaseId)}/garden/intro-milestone`,
+      "PUT",
+      { name },
+    );
+  }
   plantStarterOak(homebaseId: string, position: PlantStarterOakInput) {
     return this.request<HomebaseGarden>(
       `/homebases/${encodeURIComponent(homebaseId)}/garden/starter-oak`,

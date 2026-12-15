@@ -284,6 +284,58 @@ export class DomainController {
   ) {
     return this.garden.get(request.actor.id, homebaseId);
   }
+  @Put("homebases/:homebaseId/garden/intro-walk")
+  @GuestAccess()
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiBody({ schema: ref("PlantStarterOak") })
+  @ApiOperation({
+    summary: "Record completion of the optional welcome walk once per player",
+  })
+  @ApiOkResponse({ schema: ref("HomebaseGarden") })
+  completeIntroWalk(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.garden.completeIntroWalk(
+      request.actor.id,
+      id,
+      input.plantStarterOakSchema.parse(body),
+      request.actor.isGuest,
+    );
+  }
+  @Put("homebases/:homebaseId/garden/intro-milestone")
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiOperation({
+    summary:
+      "Create the player's first solo board milestone; retries return the same milestone.",
+  })
+  @ApiBody({ schema: ref("CreateIntroMilestone") })
+  @ApiOkResponse({ schema: ref("HomebaseGarden") })
+  @ApiConflictResponse({ description: "The solo board lesson is not available." })
+  createIntroMilestone(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.garden.createIntroMilestone(
+      request.actor.id,
+      id,
+      input.createIntroMilestoneSchema.parse(body).name,
+    );
+  }
+  @Put("homebases/:homebaseId/garden/first-tour")
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiOperation({
+    summary: "Start this island's welcome oak milestone once",
+  })
+  @ApiOkResponse({ schema: ref("HomebaseGarden") })
+  startTour(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") id: string,
+  ) {
+    return this.garden.startTour(request.actor.id, id);
+  }
   @Post("homebases/:homebaseId/garden/starter-oak")
   @HttpCode(200)
   @ApiParam({ name: "homebaseId", type: String })

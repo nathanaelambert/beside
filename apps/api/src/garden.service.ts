@@ -25,6 +25,8 @@ import {
 } from "@beside/domain/island-expansions";
 import type { PoolClient } from "pg";
 import { DatabaseService } from "./db/database.service.ts";
+import { readFirstTour, startFirstTour } from "./first-island-tour.ts";
+import { createBoardMilestone } from "./intro-board-milestone.ts";
 import { rewardBuildReadyAt } from "./reward-construction.ts";
 
 function rejectPlacement(rejection: PlacementRejection | null) {
@@ -51,6 +53,53 @@ export class GardenService {
     return this.database.transaction(false, (client) =>
       this.read(client, userId, homebaseId),
     );
+  }
+
+  startTour(userId: string, homebaseId: string) {
+    return this.database.transaction(true, async (client) => {
+      await startFirstTour(client, homebaseId, userId);
+      return this.read(client, userId, homebaseId);
+    });
+  }
+
+  completeIntroWalk(
+    userId: string,
+    homebaseId: string,
+    destination: MeadowPoint,
+    isGuest: boolean,
+  ) {
+    return this.database.transaction(true, async (client) => {
+      const garden = await this.read(client, userId, homebaseId);
+      if (!isGuest && !garden.oak)
+        throw new ConflictException("Plant the starter oak first.");
+      if (!garden.introWalkCompleted) {
+        const occupied: MeadowPoint[] = [
+          ...(garden.oak ? [garden.oak] : []),
+          ...garden.rewards,
+        ];
+        rejectPlacement(
+          checkMeadowPlacement(
+            destination,
+            occupied,
+            unlockedIslandZones(garden.expansions),
+          ),
+        );
+        await client.query(
+          "INSERT INTO player_intro_completion(player_id) VALUES ($1) ON CONFLICT DO NOTHING",
+          [userId],
+        );
+      }
+      return this.read(client, userId, homebaseId);
+    });
+  }
+
+  createIntroMilestone(userId: string, homebaseId: string, name: string) {
+    return this.database.transaction(true, async (client) => {
+      const garden = await this.read(client, userId, homebaseId);
+      if (garden.introMilestone) return garden;
+      await createBoardMilestone(client, userId, homebaseId, name, garden);
+      return this.read(client, userId, homebaseId);
+    });
   }
 
   plant(userId: string, homebaseId: string, position: PlantStarterOakInput) {
@@ -165,11 +214,21 @@ export class GardenService {
       x: number | null;
       y: number | null;
       revision: string;
+      intro_earned: boolean;
+      intro_id: string | null;
+      intro_activity_id: string | null;
+      intro_name: string | null;
+      intro_completed: boolean;
     }>(
-      `SELECT oak.x, oak.y, h.garden_revision::text AS revision
+      `SELECT oak.x, oak.y, h.garden_revision::text AS revision,
+         EXISTS (SELECT 1 FROM player_intro_completion p WHERE p.player_id = member.user_id) AS intro_earned,
+         personal.id AS intro_id, personal.activity_id AS intro_activity_id, personal.name AS intro_name,
+         EXISTS (SELECT 1 FROM activity_log l WHERE l.milestone_id = personal.id AND l.author_user_id = member.user_id AND l.is_success) AS intro_completed
        FROM homebase_member AS member
        JOIN homebase AS h ON h.id = member.connection_id
        LEFT JOIN homebase_starter_oak AS oak ON oak.homebase_id = member.connection_id
+       LEFT JOIN intro_board_milestone AS b ON b.player_id = member.user_id AND b.homebase_id = h.id
+       LEFT JOIN milestone AS personal ON personal.id = b.milestone_id
        WHERE member.connection_id = $1 AND member.user_id = $2`,
       [homebaseId, userId],
     );
@@ -218,6 +277,16 @@ export class GardenService {
       [homebaseId],
     );
     return {
+      firstTour: await readFirstTour(client, homebaseId, userId),
+      introWalkCompleted: rows[0]!.intro_earned,
+      introMilestone: rows[0]!.intro_id
+        ? {
+            id: rows[0]!.intro_id,
+            activityId: rows[0]!.intro_activity_id!,
+            name: rows[0]!.intro_name!,
+            completed: rows[0]!.intro_completed,
+          }
+        : null,
       layoutId: MEADOW_LAYOUT_ID,
       revision,
       unplacedRewards: waiting.rows.map((reward) => ({

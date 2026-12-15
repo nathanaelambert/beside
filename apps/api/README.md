@@ -519,3 +519,19 @@ These tests exercise real PostgreSQL transactions, authorization, persistence,
 server-time schedules, late membership, session revocation, and concurrent
 cooperative completions and retries. They create test accounts; never point
 `TEST_DATABASE_URL` at production.
+
+### First-island tour
+
+Apply migrations `016_first_island_tour.sql`, `017_personal_intro.sql`, and
+`018_intro_board_milestone.sql` before deploying the updated API.
+
+- `PUT /api/v1/homebases/:id/garden/first-tour` starts the island's one-time
+  welcome oak milestone (`"Meet at the oak"`, linked to `cozy-cottage`) once an
+  oak is planted and at least two registered members belong to the island.
+  Check-ins use the existing reward agreement and log endpoints; completing it
+  awards the Cozy cottage keepsake (no points or currency).
+- `PUT /api/v1/homebases/:id/garden/intro-walk` records completion of the
+  optional walk lesson once per player across islands (`introWalkCompleted`).
+- `PUT /api/v1/homebases/:id/garden/intro-milestone` creates a solo member's
+  first board milestone idempotently (`introMilestone`, 1–80 trimmed characters)
+  after planting the oak. Deleting the milestone removes its board link.

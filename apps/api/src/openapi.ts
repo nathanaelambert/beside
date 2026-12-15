@@ -30,6 +30,7 @@ export const schemas = {
   IslandExpansionStatus: api.islandExpansionStatusSchema,
   IslandExpansion: api.islandExpansionSchema,
   PlantStarterOak: api.plantStarterOakSchema,
+  CreateIntroMilestone: api.createIntroMilestoneSchema,
   PlaceReward: api.placeRewardSchema,
   RewardAgreement: api.rewardAgreementSchema,
   MilestoneNote: api.milestoneNoteSchema,

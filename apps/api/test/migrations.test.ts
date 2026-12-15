@@ -470,6 +470,19 @@ it(
       await client.query("ROLLBACK TO SAVEPOINT live_revision_checks");
       await client.query("RELEASE SAVEPOINT live_revision_checks");
 
+      for (const file of [
+        "016_first_island_tour.sql",
+        "017_personal_intro.sql",
+        "018_intro_board_milestone.sql",
+      ]) {
+        await client.query(
+          await readFile(
+            new URL(`../src/db/migrations/${file}`, import.meta.url),
+            "utf8",
+          ),
+        );
+      }
+
       // As in scripts/migrate.ts, catalog items added since ship with the code.
       await syncRewardCatalog(client);
       const snapshot = await loadDatabase(client);

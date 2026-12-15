@@ -31,6 +31,7 @@ import {
 } from "@/components/iso-world/archipelago"
 import type { WorldPopupAction } from "@/components/iso-world/AvatarEditPopup"
 import { BulletinBoardSheet } from "@/components/iso-world/BulletinBoardSheet"
+import { FirstIslandTour } from "@/components/iso-world/FirstIslandTour"
 import { HomeBaseInfoSheet } from "@/components/iso-world/HomeBaseInfoSheet"
 import {
   homeFocus,
@@ -39,6 +40,7 @@ import {
   plantingTap,
   rewardKey,
 } from "@/components/iso-world/homeWorld"
+import { introWalkSpot } from "@/components/iso-world/introWalkSpot"
 import { arrivalAnnouncement, IslandRosterBadge } from "@/components/iso-world/IslandArrival"
 import { IslandDetailCard } from "@/components/iso-world/IslandDetailCard"
 import type { FixtureKind } from "@/components/iso-world/islandFixturesArt"
@@ -69,6 +71,7 @@ import {
 } from "@/components/iso-world/scene"
 import { SeaPassage } from "@/components/iso-world/SeaPassage"
 import { useArchipelagoTravel, type Passage } from "@/components/iso-world/useArchipelagoTravel"
+import { useFirstTourGuide, type TourAction } from "@/components/iso-world/useFirstTourGuide"
 import { useHomeArchipelago } from "@/components/iso-world/useHomeArchipelago"
 import { useLawnWalk } from "@/components/iso-world/useLawnWalk"
 import { useRewardCountdown } from "@/components/iso-world/useRewardCountdown"
@@ -230,6 +233,7 @@ function HomeIslandScreen({
   const { user, logout } = useAuth()
   const [showInvite, setShowInvite] = useState(false)
   const [accountAction, setAccountAction] = useState<{ run?: () => void } | null>(null)
+  const [boardDraft, setBoardDraft] = useState<string>()
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>()
   const [zoneSheet, setZoneSheet] = useState<ExpansionZoneId>()
   const [unlocking, setUnlocking] = useState(false)
@@ -259,6 +263,7 @@ function HomeIslandScreen({
     focused,
     islands,
     arrival,
+    buildStatus,
     focusIsland,
     beginGardenUpdate,
     busy,
@@ -309,6 +314,25 @@ function HomeIslandScreen({
   )
 
   const members = focused?.members ?? []
+  const boardAvailable = !!(
+    user &&
+    !user.isGuest &&
+    homebase?.memberIds.length === 1 &&
+    homebase.memberIds[0] === user.id &&
+    data?.garden?.oak &&
+    data.garden.firstTour?.eligible === 1 &&
+    !data.garden.firstTour.started &&
+    data.garden.introMilestone === null
+  )
+  const editingBoard = !!(
+    boardDraft &&
+    boardAvailable &&
+    boardDraft === homebase?.id &&
+    activeSheet === "bulletin"
+  )
+  useEffect(() => {
+    if (boardDraft && !editingBoard) setBoardDraft(undefined)
+  }, [boardDraft, editingBoard])
   const avatars = focused?.avatars
   const arrivalAvatar = avatars?.find((avatar) => avatar.key === arrival?.id)
   useEffect(() => {
@@ -535,6 +559,19 @@ function HomeIslandScreen({
     !zoneSheet &&
     !reveal
   const canWalk = canInteractWorld && walkActive
+  const walkLessonAvailable = data?.garden?.introWalkCompleted === false
+  const lessonSpot = useMemo(() => {
+    if (!walkLessonAvailable || !canWalk || !scene || !lawn?.seat) return undefined
+    return introWalkSpot(
+      scene.map,
+      scene.frame,
+      scene.drawables,
+      lawn,
+      feet ?? lawn.seat,
+      occupied,
+      unlockedZones,
+    )
+  }, [walkLessonAvailable, canWalk, scene, lawn, feet, occupied, unlockedZones])
 
   function findWalk(tap: ScreenPoint) {
     if (!canWalk || !lawn?.seat || !scene) return undefined
@@ -549,7 +586,31 @@ function HomeIslandScreen({
   function moveHere() {
     if (!walkTarget || plantingLock.current) return
     dismissWalk()
-    walk(walkTarget)
+    const lesson =
+      tourGuide.highlight?.kind === "walk" &&
+      homebase &&
+      lessonSpot &&
+      lessonSpot.tile.col === walkTarget.cell.col &&
+      lessonSpot.tile.row === walkTarget.cell.row
+    const islandId = homebase?.id
+    const destination = walkTarget.route[walkTarget.route.length - 1]!
+    const session = viewSession.current
+    walk(
+      walkTarget,
+      lesson && islandId
+        ? () => {
+            const update = beginGardenUpdate(islandId)
+            setGardenError("")
+            void besideApi
+              .completeIntroWalk(islandId, destination)
+              .then(update)
+              .catch(() => {
+                if (session === viewSession.current)
+                  setGardenError(translate("islandTour:walkError"))
+              })
+          }
+        : undefined,
+    )
   }
 
   function rewardStory(state: ApiState, rewardId: string) {
@@ -557,6 +618,90 @@ function HomeIslandScreen({
     return milestone
       ? `Earned for “${milestone.name}”${activity ? ` · ${activity.name}` : ""}`
       : "Earned together"
+  }
+
+  const needsTourSpot =
+    !!data?.garden &&
+    (!oak ||
+      (!!data.garden.firstTour?.awarded &&
+        !data.garden.rewards.some((r) => r.rewardId === data.garden?.firstTour?.rewardId)))
+  const firstTourItemId = !oak ? oakAt({ x: 0, y: 0 }).itemId : "cozy-cottage"
+  const firstTourSpot = useMemo(
+    () =>
+      !needsTourSpot
+        ? undefined
+        : nextSuggestion(
+            plantableTiles(occupied, unlockedZones, firstTourItemId).map(({ col, row }) => ({
+              x: col * 16 + 8,
+              y: row * 16 + 8,
+            })),
+            friends,
+          ),
+    [needsTourSpot, occupied, unlockedZones, firstTourItemId],
+  )
+
+  async function playFirstTour(action: TourAction) {
+    if (action === "build" && buildStatus !== "ready") return
+    if (!homebase || !data?.garden) return
+    if (action === "board") {
+      if (boardAvailable) {
+        setBoardDraft(homebase.id)
+        activateFixture("bulletin")
+      }
+      return
+    }
+    if (action === "walk") {
+      if (lessonSpot && findWalk(lessonSpot.tap)) setWalkTap(lessonSpot.tap)
+      return
+    }
+    if (action === "inspect") {
+      if (data.garden.oak) setSelectedKey("starter-oak")
+      else activateFixture("bulletin")
+      return
+    }
+    if (action === "invite") {
+      setShowInvite(true)
+      return
+    }
+    if (action === "account") {
+      openAccountUpgrade()
+      return
+    }
+    const g = data.garden
+    const tour = g.firstTour
+    const id = homebase.id
+    const update = beginGardenUpdate(id)
+    if (action === "start") {
+      update(await besideApi.startFirstTour(id))
+      return
+    }
+    if (action === "visit" && tour?.milestoneId && tour.rewardId) {
+      await besideApi.agreeToReward(tour.rewardId)
+      await besideApi.recordLog({
+        milestoneId: tour.milestoneId,
+        isSuccess: true,
+        title: "Visited our island oak",
+        durationMinutes: 0,
+        origin: "manual",
+        externalKey: "first-tour:" + tour.milestoneId,
+      })
+      update(await besideApi.homebaseGarden(id))
+      return
+    }
+    const spot = firstTourSpot
+    if (!spot) throw new Error("No available spot")
+    const garden =
+      action === "plant"
+        ? await besideApi.plantStarterOak(id, spot)
+        : action === "build" && tour?.rewardId
+          ? await besideApi.placeReward(id, tour.rewardId, { ...spot, onlyIfUnplaced: true })
+          : undefined
+    if (garden && update(garden)) {
+      setFocus(
+        action === "build" ? garden.rewards.find((r) => r.rewardId === tour?.rewardId) : spot,
+      )
+      setCameraReset((v) => v + 1)
+    }
   }
 
   function startPlanting() {
@@ -1037,6 +1182,21 @@ function HomeIslandScreen({
     }
   }
 
+  const tourGuide = useFirstTourGuide(
+    "first-island-tour:" + homebase?.id + ":" + userId,
+    data?.garden,
+    !!user?.isGuest,
+    playFirstTour,
+    !!homebase?.inviteCode,
+    !!lessonSpot,
+    boardAvailable,
+  )
+  const showTour = canInteractWorld && appActive && !openFixture && !selectedKey && !walkTap
+  const worldGuide =
+    showTour && (tourGuide.highlight?.kind !== "plant" || firstTourSpot)
+      ? tourGuide.highlight
+      : undefined
+
   const canvasSelectedKey = editing
     ? undefined
     : activeSheet
@@ -1108,13 +1268,18 @@ function HomeIslandScreen({
               }
               fixtureTriggers={fixtureTriggers}
               fixturePopup={fixturePopup}
+              tourGuide={worldGuide}
               walkAction={walkTarget ? { onPress: moveHere, onDismiss: dismissWalk } : undefined}
               vacantPicnicSeat={canWalk && feet && lawn?.seat ? meadowCell(lawn.seat) : undefined}
               guideTiles={editing ? guideTiles : undefined}
               previewTile={
                 position
                   ? { col: (position.x - 8) / 16, row: (position.y - 8) / 16 }
-                  : walkTarget?.cell
+                  : worldGuide?.kind === "plant" && firstTourSpot
+                    ? meadowCell(firstTourSpot)
+                    : worldGuide?.kind === "walk"
+                      ? lessonSpot?.tile
+                      : walkTarget?.cell
               }
               onTap={tapWorld}
               onPinch={changeZoom}
@@ -1172,6 +1337,15 @@ function HomeIslandScreen({
         )}
       </View>
 
+      {showTour && homebase && data?.garden && (
+        <FirstIslandTour
+          key={homebase.id + ":" + userId}
+          guide={tourGuide}
+          buildStatus={buildStatus}
+          hasSpotlight={!!worldGuide}
+          bottom={Math.max(14, insets.bottom + 8)}
+        />
+      )}
       {!editing && (!!error || !!gardenError || !!passageError) && (
         <View style={[styles.floatingNotice, { top: Math.max(16, insets.top + 8) }]}>
           {!!gardenError && (
@@ -1324,6 +1498,24 @@ function HomeIslandScreen({
           connectionId={homebase.id}
           homebaseName={homebase.name}
           state={data.state}
+          milestone={!user?.isGuest ? data.garden?.introMilestone : undefined}
+          draft={
+            editingBoard
+              ? {
+                  cancel: () => {
+                    setBoardDraft(undefined)
+                    setActiveSheet(undefined)
+                  },
+                  save: async (name) => {
+                    if (!boardAvailable || !viewSession.current)
+                      throw new Error("Board unavailable")
+                    const update = beginGardenUpdate(homebase.id)
+                    const garden = await besideApi.createIntroMilestone(homebase.id, name)
+                    update(garden)
+                  },
+                }
+              : undefined
+          }
           onClose={() => setActiveSheet(undefined)}
           onSelectActivity={(activityId) =>
             requireAccount(() => {
