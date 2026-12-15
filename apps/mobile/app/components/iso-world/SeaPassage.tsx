@@ -14,6 +14,8 @@ import {
   withTiming,
 } from "react-native-reanimated"
 
+import { translate } from "@/i18n/translate"
+
 import { signScale } from "./archipelago"
 import { headingFor, type Heading } from "./archipelagoProps"
 import { CURTAIN, curtainEdgeTile, mistBodyTile, passageCard } from "./mistArt"
@@ -215,7 +217,7 @@ export function SeaPassage({
       <Pressable
         testID="sea-passage-skip"
         accessibilityRole="button"
-        accessibilityLabel={`Sailing to ${passage.destinationName}. Tap to skip.`}
+        accessibilityLabel={translate("island:sailing", { name: passage.destinationName })}
         style={StyleSheet.absoluteFill}
         onPress={onSkip}
       />

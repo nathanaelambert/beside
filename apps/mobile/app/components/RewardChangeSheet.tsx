@@ -3,6 +3,8 @@ import { Modal, Pressable, ScrollView, TextStyle, View, ViewStyle } from "react-
 import type { RewardItem } from "@beside/rewards"
 import { SafeAreaView } from "react-native-safe-area-context"
 
+import { rewardName } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import {
   draftCadence,
@@ -63,7 +65,7 @@ function UpgradeChoices({
           key={id}
           accessibilityRole="radio"
           accessibilityState={{ checked: id === value }}
-          accessibilityLabel={`${item.name}, ${detail}`}
+          accessibilityLabel={`${rewardName(item)}, ${detail}`}
           onPress={() => onChange(id)}
           style={[$choice, id === value && $selected]}
           testID={`reward-upgrade-option-${id}`}
@@ -117,18 +119,15 @@ export function RewardChangeSheet(props: Props) {
     upgradeId && upgradeId === initialUpgradeId ? initialUpgradeRosterNames : upgradeRosterNames
   const rosterNote =
     upgradeRewardId && !selectedUpgrade
-      ? "This activity needs its co-earners active to plan this upgrade."
+      ? translate("reward:inactive")
       : upgradeRoster.length
-        ? `${namesLabel(upgradeRoster)} must all check in to add one level.`
-        : "Everyone on the milestone roster must check in to add one level."
+        ? translate("reward:required", { names: namesLabel(upgradeRoster) })
+        : translate("reward:roster")
   // Upgrades attach to a single milestone, so they're offered for any-time milestones only.
   const canUpgrade =
     (upgrades.length > 0 || !!initialUpgradeId) && (!props.plan || draft.timing === "anytime")
   const upgrading = canUpgrade && mode === "upgrade"
-  const proposerNote =
-    rosterNames.length > 1
-      ? "Everyone can agree or suggest another item before the first check-in."
-      : undefined
+  const proposerNote = rosterNames.length > 1 ? translate("reward:agreeHint") : undefined
 
   function save() {
     if (props.plan) {
@@ -141,7 +140,7 @@ export function RewardChangeSheet(props: Props) {
       }
       if (upgrading && request.kind === "open") {
         if (!upgradeId) {
-          setDraftError("Choose a reward to upgrade, or remove the reward.")
+          setDraftError(translate("reward:pickUpgrade"))
           return
         }
         request = {
@@ -161,11 +160,11 @@ export function RewardChangeSheet(props: Props) {
   const modeSwitch = canUpgrade && (
     <SegmentedControl
       testID="reward-choice-mode"
-      accessibilityLabel="Reward type"
+      accessibilityLabel={translate("reward:type")}
       value={mode}
       options={[
-        { value: "item", label: "New keepsake" },
-        { value: "upgrade", label: "Upgrade one" },
+        { value: "item", label: translate("reward:new") },
+        { value: "upgrade", label: translate("reward:upgrade") },
       ]}
       onChange={setMode}
     />
@@ -181,10 +180,10 @@ export function RewardChangeSheet(props: Props) {
       <SafeAreaView style={$root} edges={["top", "bottom"]} testID="reward-change-sheet">
         <View style={$bar}>
           <Pressable accessibilityRole="button" onPress={onCancel} style={$barButton}>
-            <Text text="Cancel" style={activityWorldStyles.body} />
+            <Text text={translate("actions:cancel")} style={activityWorldStyles.body} />
           </Pressable>
           <Text
-            text={props.plan ? "New milestone" : "Milestone reward"}
+            text={props.plan ? translate("reward:milestone") : translate("reward:milestoneReward")}
             weight="semiBold"
             style={$barTitle}
           />
@@ -209,8 +208,8 @@ export function RewardChangeSheet(props: Props) {
               rewardTitle={
                 upgrading
                   ? selectedUpgrade
-                    ? `Upgrade: ${selectedUpgrade.item.name}`
-                    : "Upgrade a reward"
+                    ? translate("reward:upgradeLabel", { item: rewardName(selectedUpgrade.item) })
+                    : translate("reward:improve")
                   : undefined
               }
               rewardContent={
@@ -244,10 +243,7 @@ export function RewardChangeSheet(props: Props) {
             <>
               <View style={$heading}>
                 <Text text={milestoneName?.toUpperCase()} style={worldEyebrow} />
-                <Text
-                  text="Pick a keepsake that fits, or none. It lands when everyone checks in."
-                  style={formStyles.hint}
-                />
+                <Text text={translate("reward:pick")} style={formStyles.hint} />
               </View>
               {modeSwitch}
               {mode === "item" ? (
@@ -283,12 +279,12 @@ export function RewardChangeSheet(props: Props) {
           <WorldButton
             text={
               saving
-                ? "Saving…"
+                ? translate("actions:saving")
                 : props.plan
-                  ? "Add milestone"
+                  ? translate("reward:add")
                   : unchanged
-                    ? "Keep this reward"
-                    : "Save reward"
+                    ? translate("reward:keep")
+                    : translate("reward:save")
             }
             testID={props.plan ? "plan-milestone-save" : "reward-change-save"}
             preset="filled"

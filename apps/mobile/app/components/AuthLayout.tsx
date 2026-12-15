@@ -12,6 +12,7 @@ import {
 
 import { BesideMark } from "@/components/BesideMark"
 import { Button } from "@/components/Button"
+import { LanguageSelector } from "@/components/LanguageSelector"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { TextField, TextFieldProps } from "@/components/TextField"
@@ -38,9 +39,12 @@ export function AuthLayout({ title, description, children }: AuthLayoutProps) {
   const { wide, width } = useWideLayout()
   const content = (
     <>
-      <View style={themed($intro)} testID="login-brand">
-        <BesideMark scale={3} />
-        <Text text="beside" weight="bold" style={themed($wordmark)} />
+      <View style={themed($intro)}>
+        <View style={themed($brand)} testID="login-brand">
+          <BesideMark scale={3} />
+          <Text text="beside" weight="bold" style={themed($wordmark)} />
+        </View>
+        <LanguageSelector />
       </View>
       <View style={$headingBlock}>
         <Text text={title} testID="login-heading" preset="heading" style={$heading} />
@@ -280,12 +284,20 @@ const $page: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $intro: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
-  gap: spacing.sm,
+  flexWrap: "wrap",
+  gap: spacing.xs,
   marginTop: spacing.md,
   marginBottom: spacing.xxl,
 })
+const $brand: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexShrink: 1,
+  alignItems: "center",
+  gap: spacing.sm,
+})
 const $wordmark: ThemedStyle<TextStyle> = () => ({
   color: world.forest,
+  flexShrink: 1,
   fontSize: 30,
   lineHeight: 36,
   letterSpacing: -1,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native"
-import type { ApiState, HomebaseGarden } from "@beside/api-client"
+import type { ApiState, HomebaseGarden, MilestoneSchedule } from "@beside/api-client"
 import type { PixelArt } from "@beside/rewards"
 import Animated, {
   useAnimatedStyle,
@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { PixelArtSprite } from "@/components/BesideMark"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
+import { rewardName } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
 import { activityScheduleSummary } from "@/services/api/activitySummary"
 import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
@@ -25,7 +27,8 @@ import { wideSheet } from "./wideSheet"
 
 type ActivityRow = {
   activity: ApiState["activities"][number]
-  summary: string
+  /** Undefined while loading, null if the request failed. */
+  schedules?: MilestoneSchedule[] | null
   item?: ApiState["rewardItems"][number]
   open: boolean
   /** Of the first open milestone: who's done out of the active roster. */
@@ -187,7 +190,6 @@ export function BulletinBoardSheet({
         activity,
         item: preferred && items.get(preferred.itemId),
         open: open.length > 0,
-        summary: "",
         done,
         total: roster.size,
         earned: earnedReward?.obtainedAt ? items.get(earnedReward.itemId) : undefined,
@@ -204,11 +206,8 @@ export function BulletinBoardSheet({
     setLoading(true)
     Promise.all(
       initial.map(async (row) => {
-        const summary = await besideApi
-          .schedules(row.activity.id)
-          .then(activityScheduleSummary)
-          .catch(() => "Open activity to view schedule.")
-        return { ...row, summary }
+        const schedules = await besideApi.schedules(row.activity.id).catch(() => null)
+        return { ...row, schedules }
       }),
     )
       .then((next) => {
@@ -247,9 +246,9 @@ export function BulletinBoardSheet({
             <PixelArtSprite art={boardCrestArt} scale={2.5} />
           </View>
           <View style={styles.headerText}>
-            <Text text="BULLETIN BOARD" style={worldEyebrow} />
+            <Text text={translate("activity:bulletin")} style={worldEyebrow} />
             <Text
-              text="Activities"
+              text={translate("actions:activities")}
               weight="semiBold"
               accessibilityRole="header"
               style={styles.title}
@@ -260,7 +259,7 @@ export function BulletinBoardSheet({
             testID="bulletin-close"
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Close bulletin board"
+            accessibilityLabel={translate("activity:closeBoard")}
             onPress={onClose}
             style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
           >
@@ -295,36 +294,38 @@ export function BulletinBoardSheet({
                       <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
                       <View style={styles.emptyCopy}>
                         <Text
-                          text="Nothing pinned yet"
+                          text={translate("activity:emptyBoard")}
                           weight="semiBold"
                           style={styles.emptyTitle}
                         />
-                        <Text
-                          text="Pin your first shared activity to start earning keepsakes together."
-                          style={styles.body}
-                        />
+                        <Text text={translate("activity:pin")} style={styles.body} />
                       </View>
                     </View>
                   )
                 : rows.map(
-                    ({ activity, summary, item, open: anyOpen, done, total, earned }, index) => {
-                      const hasSchedule = summary !== "" && summary !== "No schedule yet"
+                    ({ activity, schedules, item, open: anyOpen, done, total, earned }, index) => {
+                      const summary =
+                        schedules === null
+                          ? translate("activity:openSchedule")
+                          : schedules?.length
+                            ? activityScheduleSummary(schedules)
+                            : undefined
                       const everyone = anyOpen && total > 0 && done >= total
                       // "Open now" means there's something left to do; once everyone's in, say so.
                       const open = anyOpen && !everyone
                       const unscheduledLine = earned
-                        ? `${earned.name} earned · ready to place`
+                        ? translate("activity:ready", { item: rewardName(earned) })
                         : everyone
-                          ? "Everyone's done"
+                          ? translate("actions:everyoneDone")
                           : open
                             ? total > 1
-                              ? `${done} of ${total} done`
-                              : "Not done yet"
+                              ? translate("actions:progress", { done, total })
+                              : translate("activity:notDone")
                             : item
-                              ? `Earns ${item.name}`
-                              : summary === "No schedule yet"
-                                ? "Nothing planned yet"
-                                : summary
+                              ? translate("activity:earns", { item: rewardName(item) })
+                              : schedules?.length === 0
+                                ? translate("actions:nothingPlanned")
+                                : undefined
                       return (
                         <Pressable
                           key={activity.id}
@@ -351,13 +352,17 @@ export function BulletinBoardSheet({
                           </View>
                           <View style={styles.rowContent}>
                             <Text text={activity.name} weight="semiBold" style={styles.rowTitle} />
-                            {hasSchedule ? (
+                            {summary ? (
                               <>
                                 <Text text={summary} style={styles.summary} numberOfLines={1} />
                                 {open && (
                                   <View style={styles.openPill}>
                                     <View style={styles.openDot} />
-                                    <Text text="Open now" weight="medium" style={styles.openText} />
+                                    <Text
+                                      text={translate("activity:open")}
+                                      weight="medium"
+                                      style={styles.openText}
+                                    />
                                   </View>
                                 )}
                               </>

@@ -16,6 +16,7 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useAuth } from "@/context/AuthContext"
 import { isRTL } from "@/i18n"
+import { translate } from "@/i18n/translate"
 import { DemoTabScreenProps } from "@/navigators/navigationTypes"
 import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
@@ -66,6 +67,10 @@ export const DemoDebugScreen: FC<DemoTabScreenProps<"DemoDebug">> = function Dem
 
   // Resets the theme to the system theme
   const colorScheme = useColorScheme()
+  const themeName = (name: string | null | undefined) =>
+    translate(
+      name === "dark" ? "preview:dark" : name === "light" ? "preview:light" : "language:auto",
+    )
   const resetTheme = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
     setThemeContextOverride(undefined)
@@ -84,18 +89,23 @@ export const DemoDebugScreen: FC<DemoTabScreenProps<"DemoDebug">> = function Dem
       />
 
       <Text style={themed($title)} preset="heading" tx="demoDebugScreen:title" />
-      <Text preset="bold">Current system theme: {colorScheme}</Text>
-      <Text preset="bold">Current app theme: {themeContext}</Text>
-      <Button onPress={resetTheme} text={`Reset`} />
+      <Text preset="bold">
+        {translate("preview:systemTheme", { theme: themeName(colorScheme) })}
+      </Text>
+      <Text preset="bold">{translate("preview:appTheme", { theme: themeName(themeContext) })}</Text>
+      <Button onPress={resetTheme} text={translate("preview:resetTheme")} />
 
       <View style={themed($itemsContainer)}>
-        <Button onPress={toggleTheme} text={`Toggle Theme: ${themeContext}`} />
+        <Button
+          onPress={toggleTheme}
+          text={translate("preview:toggleTheme", { theme: themeName(themeContext) })}
+        />
       </View>
       <View style={themed($itemsContainer)}>
         <ListItem
           LeftComponent={
             <View style={themed($item)}>
-              <Text preset="bold">App Id</Text>
+              <Text preset="bold">{translate("preview:AppId")}</Text>
               <Text>{Application.applicationId}</Text>
             </View>
           }
@@ -103,7 +113,7 @@ export const DemoDebugScreen: FC<DemoTabScreenProps<"DemoDebug">> = function Dem
         <ListItem
           LeftComponent={
             <View style={themed($item)}>
-              <Text preset="bold">App Name</Text>
+              <Text preset="bold">{translate("preview:AppName")}</Text>
               <Text>{Application.applicationName}</Text>
             </View>
           }
@@ -111,7 +121,7 @@ export const DemoDebugScreen: FC<DemoTabScreenProps<"DemoDebug">> = function Dem
         <ListItem
           LeftComponent={
             <View style={themed($item)}>
-              <Text preset="bold">App Version</Text>
+              <Text preset="bold">{translate("preview:AppVersion")}</Text>
               <Text>{Application.nativeApplicationVersion}</Text>
             </View>
           }
@@ -119,7 +129,7 @@ export const DemoDebugScreen: FC<DemoTabScreenProps<"DemoDebug">> = function Dem
         <ListItem
           LeftComponent={
             <View style={themed($item)}>
-              <Text preset="bold">App Build Version</Text>
+              <Text preset="bold">{translate("preview:AppBuildVersion")}</Text>
               <Text>{Application.nativeBuildVersion}</Text>
             </View>
           }
@@ -127,16 +137,16 @@ export const DemoDebugScreen: FC<DemoTabScreenProps<"DemoDebug">> = function Dem
         <ListItem
           LeftComponent={
             <View style={themed($item)}>
-              <Text preset="bold">Hermes Enabled</Text>
-              <Text>{String(usingHermes)}</Text>
+              <Text preset="bold">{translate("preview:HermesEnabled")}</Text>
+              <Text>{translate(usingHermes ? "preview:yes" : "preview:no")}</Text>
             </View>
           }
         />
         <ListItem
           LeftComponent={
             <View style={themed($item)}>
-              <Text preset="bold">Fabric Enabled</Text>
-              <Text>{String(usingFabric)}</Text>
+              <Text preset="bold">{translate("preview:FabricEnabled")}</Text>
+              <Text>{translate(usingFabric ? "preview:yes" : "preview:no")}</Text>
             </View>
           }
         />

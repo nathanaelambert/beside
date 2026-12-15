@@ -1,5 +1,6 @@
 import { StyleSheet, View } from "react-native"
 
+import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
 
 import { activityWorldStyles, WorldButton } from "./ActivityWorld"
@@ -31,12 +32,12 @@ export function LinkedNotesModal({
   return (
     <WorldModal
       visible={visible}
-      title={`Notes · ${milestoneName}`}
+      title={translate("activity:notesFor", { milestone: milestoneName })}
       onRequestClose={onClose}
       dismissOnBackdropPress
       footer={
         <WorldButton
-          text="Close"
+          text={translate("actions:close")}
           preset="filled"
           style={styles.primary}
           testID="linked-notes-close"
@@ -49,7 +50,7 @@ export function LinkedNotesModal({
         {loading ? (
           <View style={styles.statusCard}>
             <Text
-              text="Loading notes…"
+              text={translate("activity:loadingNotes")}
               testID="linked-notes-loading"
               style={activityWorldStyles.muted}
             />
@@ -57,7 +58,7 @@ export function LinkedNotesModal({
         ) : notes.length === 0 ? (
           <View style={styles.statusCard}>
             <Text
-              text="No one else has left a note yet."
+              text={translate("activity:noNotes")}
               testID="linked-notes-empty"
               style={activityWorldStyles.muted}
             />

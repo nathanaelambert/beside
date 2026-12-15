@@ -1,5 +1,6 @@
 import { ApiError } from "@beside/api-client"
 
+import { serverMessage } from "@/i18n/serverMessage"
 import { translate } from "@/i18n/translate"
 
 /** Only these locally generated session messages are safe to display as-is. */
@@ -17,7 +18,7 @@ export function authErrorMessage(cause: unknown): string {
   if (cause instanceof ApiError) {
     if (cause.status === 408) return translate("auth:connectionError")
     if (cause.status >= 500) return translate("auth:unavailable")
-    if (cause.message.trim()) return cause.message
+    return serverMessage(cause, "auth:requestError")
   }
   return translate("auth:requestError")
 }

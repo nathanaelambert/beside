@@ -16,25 +16,30 @@ import {
 import { WorldCanvas } from "@/components/pixel-world/WorldCanvas"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
+import type { TxKeyPath } from "@/i18n"
+import { rewardName } from "@/i18n/catalog"
+import { useLanguage } from "@/i18n/language"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 
-const memories: Record<string, string> = {
-  "oak-tree": "A little shade for the things you do together.",
-  "pine-tree": "Your growing corner of the woods.",
-  "sunflower": "A small reminder of brighter days.",
-  "pink-tulip": "Something lovely, just because.",
-  "owl-statue": "Nathaniel left this here after your first shared book.",
-  "star-statue": "A keepsake from a month of showing up together.",
-  "rose-pennant": "A little celebration for your shared space.",
-  "blue-banner": "Planted here to mark a new beginning.",
+const memories: Record<string, TxKeyPath> = {
+  "oak-tree": "preview:shade",
+  "pine-tree": "preview:corner",
+  "sunflower": "preview:brighter",
+  "pink-tulip": "preview:lovely",
+  "owl-statue": "preview:book",
+  "star-statue": "preview:month",
+  "rose-pennant": "preview:celebrate",
+  "blue-banner": "preview:beginning",
 }
 
-const avatarNotes: Record<string, string> = {
-  you: "That's you, settled in on the picnic blanket.",
-  nathaniel: "Nathaniel saved you the sunny side of the blanket.",
+const avatarNotes: Record<string, TxKeyPath> = {
+  you: "preview:picnicSelf",
+  nathaniel: "preview:friend",
 }
 
 export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld">) {
+  useLanguage()
   const [items, setItems] = useState(initialItems)
   const [selectedKey, setSelectedKey] = useState<string | undefined>("owl")
   const [decorating, setDecorating] = useState(false)
@@ -43,15 +48,16 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
   const [photo, setPhoto] = useState(false)
   const [cameraReset, setCameraReset] = useState(0)
   const [size, setSize] = useState({ width: 0, height: 0 })
-  const [status, setStatus] = useState("Drag to explore. Tap a little something.")
+  const [status, setStatus] = useState(translate("preview:explore"))
   const selected = items.find((item) => item.key === selectedKey)
   const selectedAvatar = avatars.find((avatar) => avatar.key === selectedKey)
   const selectedItem = selected && catalogue.get(selected.itemId)
+  const avatarName = selectedAvatar?.key === "you" ? translate("preview:you") : selectedAvatar?.name
   const thumbnail = selectedAvatar
     ? {
         id: selectedAvatar.key,
-        name: selectedAvatar.name,
-        category: "Friends",
+        name: avatarName ?? selectedAvatar.name,
+        category: translate("actions:friends"),
         artifact: selectedAvatar.frames.idle,
       }
     : selectedItem
@@ -61,21 +67,17 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
     if (decorating) {
       const position = placementAt(x, y, items)
       setPreview(position ? { ...position, key: "preview", itemId: chosenId } : undefined)
-      setStatus(
-        position
-          ? "A good spot? Place it here, or tap another patch."
-          : "Try an open patch of lawn, away from the pond.",
-      )
+      setStatus(position ? translate("preview:goodSpot") : translate("preview:lawn"))
     } else {
       const hit = hitTest(items, x, y, scale)
       const friend = hit ? undefined : avatarAt(x, y, scale)
       setSelectedKey(hit?.key ?? friend?.key)
       setStatus(
         hit
-          ? `You found ${catalogue.get(hit.itemId)!.name}.`
+          ? translate("preview:found", { item: rewardName(catalogue.get(hit.itemId)!) })
           : friend
-            ? "A quiet afternoon, side by side."
-            : "A little room to grow, together.",
+            ? translate("preview:afternoon")
+            : translate("preview:grow"),
       )
     }
   }
@@ -83,7 +85,7 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
   function stopDecorating() {
     setDecorating(false)
     setPreview(undefined)
-    setStatus("Drag to explore. Tap a little something.")
+    setStatus(translate("preview:explore"))
   }
 
   return (
@@ -94,7 +96,7 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
           <View style={styles.headingRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back to app"
+              accessibilityLabel={translate("preview:back")}
               onPress={() =>
                 navigation.canGoBack() ? navigation.goBack() : navigation.navigate("RewardItems")
               }
@@ -103,19 +105,19 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
               <Text text="‹" style={styles.backText} />
             </Pressable>
             <View style={styles.heading}>
-              <Text text="YOUR SHARED SPACE" style={styles.eyebrow} />
-              <Text text="A little beside" weight="semiBold" style={styles.title} />
+              <Text text={translate("preview:space")} style={styles.eyebrow} />
+              <Text text={translate("preview:beside")} weight="semiBold" style={styles.title} />
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Hide controls for a screenshot"
+              accessibilityLabel={translate("preview:screenshot")}
               onPress={() => setPhoto(true)}
               style={styles.smallButton}
             >
-              <Text text="Photo" style={styles.smallText} />
+              <Text text={translate("preview:photo")} style={styles.smallText} />
             </Pressable>
           </View>
-          <Text text="You & Nathaniel  ·  A quiet afternoon" style={styles.subtitle} />
+          <Text text={translate("preview:picnic")} style={styles.subtitle} />
         </View>
       )}
 
@@ -136,15 +138,23 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
         )}
         <View pointerEvents="none" style={styles.worldLabel}>
           <View style={styles.dot} />
-          <Text text={decorating ? "Finding a home" : "The meadow"} style={styles.labelText} />
+          <Text
+            text={decorating ? translate("preview:finding") : translate("preview:meadow")}
+            style={styles.labelText}
+          />
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={photo ? "Show controls" : "Recenter world"}
+          accessibilityLabel={
+            photo ? translate("preview:controls") : translate("preview:centerWorld")
+          }
           onPress={() => (photo ? setPhoto(false) : setCameraReset((value) => value + 1))}
           style={styles.recenter}
         >
-          <Text text={photo ? "Show controls" : "Recenter"} style={styles.smallText} />
+          <Text
+            text={photo ? translate("preview:controls") : translate("preview:center")}
+            style={styles.smallText}
+          />
         </Pressable>
       </View>
 
@@ -164,23 +174,25 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
                 <Text
                   text={
                     decorating
-                      ? "Make yourself at home"
-                      : (selectedAvatar?.name ?? selectedItem?.name ?? "Room for your story")
+                      ? translate("preview:home")
+                      : (avatarName ??
+                        (selectedItem ? rewardName(selectedItem) : translate("preview:story")))
                   }
                   weight="semiBold"
                   style={styles.sectionTitle}
                 />
-                <Text text="LOCAL MOCK" style={styles.mock} />
+                <Text text={translate("preview:mock")} style={styles.mock} />
               </View>
               <Text
                 text={
                   decorating
-                    ? "Choose a decoration, then tap an open spot."
+                    ? translate("preview:choose")
                     : selectedAvatar
-                      ? avatarNotes[selectedAvatar.key]
+                      ? avatarNotes[selectedAvatar.key] &&
+                        translate(avatarNotes[selectedAvatar.key])
                       : selectedItem
-                        ? memories[selectedItem.id]
-                        : "Trees, keepsakes, and a place to return to."
+                        ? memories[selectedItem.id] && translate(memories[selectedItem.id])
+                        : translate("preview:trees")
                 }
                 style={styles.description}
               />
@@ -192,14 +204,14 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.tray}
-              accessibilityLabel="Decoration catalogue"
+              accessibilityLabel={translate("preview:catalog")}
             >
               {rewardItems.map((item) => (
                 <Pressable
                   key={item.id}
                   testID={`choose-${item.id}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`Choose ${item.name}`}
+                  accessibilityLabel={translate("preview:chooseItem", { item: rewardName(item) })}
                   accessibilityState={{ selected: chosenId === item.id }}
                   onPress={() => {
                     setChosenId(item.id)
@@ -208,7 +220,7 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
                   style={[styles.trayItem, chosenId === item.id && styles.chosenItem]}
                 >
                   <RewardSprite item={item} scale={2} />
-                  <Text text={item.name} style={styles.itemName} numberOfLines={2} />
+                  <Text text={rewardName(item)} style={styles.itemName} numberOfLines={2} />
                 </Pressable>
               ))}
             </ScrollView>
@@ -223,12 +235,12 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
                   onPress={stopDecorating}
                   style={styles.secondary}
                 >
-                  <Text text="Cancel" style={styles.smallText} />
+                  <Text text={translate("actions:cancel")} style={styles.smallText} />
                 </Pressable>
                 <Pressable
                   testID="confirm-placement"
                   accessibilityRole="button"
-                  accessibilityLabel={`Place ${chosen.name}`}
+                  accessibilityLabel={translate("preview:placeItem", { item: rewardName(chosen) })}
                   accessibilityState={{ disabled: !preview || items.length >= 40 }}
                   disabled={!preview || items.length >= 40}
                   style={[styles.primary, (!preview || items.length >= 40) && styles.disabled]}
@@ -239,11 +251,15 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
                     setSelectedKey(placed.key)
                     setPreview(undefined)
                     setDecorating(false)
-                    setStatus(`${chosen.name} feels right at home.`)
+                    setStatus(translate("preview:placed", { item: rewardName(chosen) }))
                   }}
                 >
                   <Text
-                    text={items.length >= 40 ? "Meadow is full" : "Place here"}
+                    text={
+                      items.length >= 40
+                        ? translate("preview:full")
+                        : translate("actions:placeHere")
+                    }
                     weight="semiBold"
                     style={styles.primaryText}
                   />
@@ -257,30 +273,31 @@ export function PixelWorldScreen({ navigation }: AppStackScreenProps<"PixelWorld
                     setItems(initialItems)
                     setSelectedKey("owl")
                     setCameraReset((value) => value + 1)
-                    setStatus("Back to a fresh afternoon.")
+                    setStatus(translate("preview:reset"))
                   }}
                   style={styles.secondary}
                 >
-                  <Text text="Reset scene" style={styles.smallText} />
+                  <Text text={translate("preview:resetScene")} style={styles.smallText} />
                 </Pressable>
                 <Pressable
                   testID="decorate-world"
                   accessibilityRole="button"
                   onPress={() => {
                     setDecorating(true)
-                    setStatus("Tap the lawn to preview your decoration.")
+                    setStatus(translate("preview:tap"))
                   }}
                   style={styles.primary}
                 >
-                  <Text text="+  Decorate" weight="semiBold" style={styles.primaryText} />
+                  <Text
+                    text={translate("preview:decorate")}
+                    weight="semiBold"
+                    style={styles.primaryText}
+                  />
                 </Pressable>
               </>
             )}
           </View>
-          <Text
-            text="A playful prototype. Changes stay only for this session."
-            style={styles.footnote}
-          />
+          <Text text={translate("preview:prototype")} style={styles.footnote} />
         </ScrollView>
       )}
     </SafeAreaView>

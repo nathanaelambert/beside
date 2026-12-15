@@ -2,6 +2,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native"
 import type { ApiHomebase } from "@beside/api-client"
 
 import { Text } from "@/components/Text"
+import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
 
 const islandDots = ["#6b8658", "#5aa0a3", "#c4677b", "#db9d46"] as const
@@ -29,7 +30,11 @@ export function IslandSwitcher({
           <Pressable
             key={base.id}
             accessibilityRole="button"
-            accessibilityLabel={selected ? `${base.name}, you are here` : `Sail to ${base.name}`}
+            accessibilityLabel={
+              selected
+                ? translate("island:here", { name: base.name })
+                : translate("island:sail", { name: base.name })
+            }
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
             onPress={() => onTravel(base.id)}

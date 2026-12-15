@@ -12,6 +12,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { WorldButton } from "@/components/ActivityWorld"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
+import { rewardName } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
 import { world } from "@/theme/world"
 
 /** Same flow as planting the starter oak: preview on a marked spot, then confirm. */
@@ -58,7 +60,10 @@ export function PlaceRewardPanel({
         </View>
         <View style={styles.copy}>
           <Text
-            text={`${moving ? "Move" : "Place"} the ${item.name}`}
+            text={translate("island:actionItem", {
+              action: moving ? translate("island:move") : translate("actions:place"),
+              item: rewardName(item),
+            })}
             weight="semiBold"
             style={styles.title}
             accessibilityRole="header"
@@ -67,26 +72,22 @@ export function PlaceRewardPanel({
         </View>
       </View>
       <Text
-        text={
-          hasPreview
-            ? "Preview · Tap another marked spot to try it there"
-            : "Tap a marked spot on the lawn to preview it"
-        }
+        text={hasPreview ? translate("island:previewHint") : translate("island:marked")}
         style={styles.detail}
         accessibilityLiveRegion="polite"
       />
       <Text text={error || " "} style={styles.error} accessibilityLiveRegion="polite" />
       <View style={styles.row}>
-        <WorldButton text="Cancel" onPress={onCancel} disabled={saving} />
+        <WorldButton text={translate("actions:cancel")} onPress={onCancel} disabled={saving} />
         <WorldButton
-          text="Suggest spot"
+          text={translate("actions:suggest")}
           testID="suggest-reward-spot"
           onPress={onSuggest}
           disabled={saving}
           style={styles.copy}
         />
         <WorldButton
-          text={saving ? "Placing…" : "Place here"}
+          text={saving ? translate("island:placing") : translate("actions:placeHere")}
           testID="confirm-reward-placement"
           preset="filled"
           onPress={onPlace}

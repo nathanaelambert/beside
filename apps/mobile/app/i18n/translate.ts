@@ -1,23 +1,14 @@
 import i18n from "i18next"
 import type { TOptions } from "i18next"
 
-import { authEn } from "./auth"
-import en from "./en"
-import { islandLiveEn } from "./islandLive"
-import { islandTourEn } from "./islandTour"
+import { english as fallbackResources } from "./resources"
 
 import type { TxKeyPath } from "."
 
-const fallbackResources: Record<string, unknown> = {
-  ...en,
-  auth: authEn,
-  islandLive: islandLiveEn,
-  islandTour: islandTourEn,
-}
-
 function fallbackEnglish(key: string, options?: TOptions): string {
   const [ns, rest] = key.includes(":") ? key.split(":", 2) : [undefined, key]
-  let node: unknown = ns ? fallbackResources[ns] : fallbackResources
+  const resources: Record<string, unknown> = fallbackResources
+  let node: unknown = ns ? resources[ns] : resources
   for (const part of (rest ?? "").split(".")) {
     if (!part) continue
     if (node && typeof node === "object" && part in node) {

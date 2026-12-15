@@ -3,6 +3,8 @@ import { Pressable, ScrollView, TextStyle, View, ViewStyle } from "react-native"
 import type { RewardItem } from "@beside/rewards"
 import { categoryGuides, guideFor, type RewardRole } from "@beside/rewards/guidance"
 
+import { rewardName, categoryHint, categoryLabel } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import { namesLabel, rewardMirror, suggestion, type Cadence } from "@/utils/rewardChoice"
 
@@ -10,14 +12,14 @@ import { activityWorldStyles } from "./ActivityWorld"
 import { PixelArtSprite } from "./BesideMark"
 import { Text } from "./Text"
 
-const roleTabs: readonly { role: RewardRole; label: string; fit: string }[] = [
+const roleTabs = (): { role: RewardRole; label: string; fit: string }[] => [
   {
     role: "collection",
-    label: "Collections",
-    fit: "Small things that read best in groups. One lands every session.",
+    label: translate("reward:collections"),
+    fit: translate("reward:groups"),
   },
-  { role: "marker", label: "Markers", fit: "For a first, a start or a kick-off." },
-  { role: "landmark", label: "Landmarks", fit: "One big moment, given its own place." },
+  { role: "marker", label: translate("reward:markers"), fit: translate("reward:starts") },
+  { role: "landmark", label: translate("reward:landmarks"), fit: translate("reward:moment") },
 ]
 
 /** Tiles render a page at a time. RewardPicker lives inside screen and sheet ScrollViews,
@@ -68,7 +70,7 @@ export function RewardTile({
       testID={`reward-option-${item.id}`}
       accessibilityRole="radio"
       accessibilityState={{ selected }}
-      accessibilityLabel={`${item.name}. ${count ? `${count} already in your meadow.` : ""}`}
+      accessibilityLabel={`${rewardName(item)}. ${count ? translate("reward:already", { amount: count }) : ""}`}
       onPress={onPress}
       style={({ pressed }) => [
         $tile,
@@ -80,8 +82,11 @@ export function RewardTile({
       <View style={$tileArt}>
         <PixelArtSprite art={item.artifact} scale={2} />
       </View>
-      <Text text={item.name} numberOfLines={2} style={$tileName} />
-      <Text text={count ? `${count} in meadow` : " "} style={$tileCount} />
+      <Text text={rewardName(item)} numberOfLines={2} style={$tileName} />
+      <Text
+        text={count ? translate("reward:inMeadow", { amount: count }) : " "}
+        style={$tileCount}
+      />
       {selected && (
         <View style={$check} pointerEvents="none">
           <Text text="✓" style={$checkText} />
@@ -120,7 +125,7 @@ export function RewardPicker({
   const hint = suggestion(cadence)
   const mirror = picked && rewardMirror(picked, cadence)
   const groups = useMemo(() => groupByRole(items), [items])
-  const tabs = roleTabs.filter(({ role }) => groups.has(role))
+  const tabs = roleTabs().filter(({ role }) => groups.has(role))
   const primary = hint.roles.find((role) => groups.has(role)) ?? tabs[0]?.role ?? "collection"
   const [role, setRole] = useState<RewardRole>(primary)
   const [category, setCategory] = useState<string | null>(null)
@@ -163,7 +168,7 @@ export function RewardPicker({
   return (
     <View style={$root} testID="reward-picker">
       <Text
-        text={`Every reward counts the same. ${hint.text}`}
+        text={translate("reward:equal", { hint: hint.text })}
         style={activityWorldStyles.muted}
         testID="reward-suggestion"
       />
@@ -177,7 +182,11 @@ export function RewardPicker({
               testID={`reward-role-${tab.role}`}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
-              accessibilityLabel={`${tab.label}, ${groups.get(tab.role)!.items.length} items${suggested ? ", suggested" : ""}`}
+              accessibilityLabel={translate("reward:tab", {
+                label: tab.label,
+                amount: groups.get(tab.role)!.items.length,
+                hint: suggested ? translate("reward:hint") : "",
+              })}
               onPress={() => chooseRole(tab.role)}
               style={({ pressed }) => [$tab, selected && $tabSelected, pressed && $pressed]}
             >
@@ -188,7 +197,7 @@ export function RewardPicker({
               />
               {suggested && (
                 <Text
-                  text="Suggested"
+                  text={translate("reward:suggested")}
                   style={[$tabNote, selected && $tabTextSelected]}
                   accessibilityElementsHidden
                 />
@@ -212,22 +221,28 @@ export function RewardPicker({
                 : group.items.length
               return (
                 <Pressable
-                  key={value ?? "All"}
+                  key={value ?? "all"}
                   testID={`reward-category-${value ?? "all"}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  accessibilityLabel={`${value ?? "All"}, ${count} items`}
+                  accessibilityLabel={translate("reward:category", {
+                    label: value ? categoryLabel(value) : translate("actions:all"),
+                    amount: count,
+                  })}
                   onPress={() => chooseCategory(value)}
                   style={({ pressed }) => [$chip, selected && $chipSelected, pressed && $pressed]}
                 >
-                  <Text text={value ?? "All"} style={[$chipText, selected && $chipTextSelected]} />
+                  <Text
+                    text={value ? categoryLabel(value) : translate("actions:all")}
+                    style={[$chipText, selected && $chipTextSelected]}
+                  />
                 </Pressable>
               )
             })}
           </ScrollView>
           {!!activeCategory && (
             <Text
-              text={guideFor(activeCategory).fit}
+              text={categoryHint(activeCategory)}
               style={activityWorldStyles.muted}
               testID="reward-category-fit"
             />
@@ -259,7 +274,9 @@ export function RewardPicker({
             style={({ pressed }) => [$more, pressed && $pressed]}
           >
             <Text
-              text={`Show ${Math.min(remaining, rewardPickerPageSize)} more`}
+              text={translate("actions:more", {
+                amount: Math.min(remaining, rewardPickerPageSize),
+              })}
               style={activityWorldStyles.body}
             />
           </Pressable>
@@ -273,7 +290,7 @@ export function RewardPicker({
             style={({ pressed }) => [$none, !value && $noneSelected, pressed && $pressed]}
           >
             <Text
-              text={value ? "No reward for this milestone" : "✓ No reward for this milestone"}
+              text={value ? translate("reward:noReward") : translate("reward:noRewardSelected")}
               style={activityWorldStyles.body}
             />
           </Pressable>
@@ -286,19 +303,19 @@ export function RewardPicker({
               <PixelArtSprite art={picked.artifact} scale={3} />
             </View>
             <View style={$flex}>
-              <Text text="YOUR PICK" style={worldEyebrow} />
+              <Text text={translate("reward:selection")} style={worldEyebrow} />
               <Text
-                text={picked.name}
+                text={rewardName(picked)}
                 weight="semiBold"
                 style={activityWorldStyles.sectionTitle}
                 testID="reward-summary-name"
               />
-              <Text text={guideFor(picked.category).fit} style={activityWorldStyles.muted} />
+              <Text text={categoryHint(picked.category)} style={activityWorldStyles.muted} />
             </View>
           </View>
           {!!mirror && (
             <View style={$mirror} testID="reward-mirror">
-              <Text text="WORTH A THOUGHT" style={worldEyebrow} />
+              <Text text={translate("reward:consider")} style={worldEyebrow} />
               <Text text={mirror} style={activityWorldStyles.body} />
             </View>
           )}
@@ -306,8 +323,8 @@ export function RewardPicker({
             <Text
               text={
                 cadence.recurring
-                  ? `One lands in your meadow each session that ${namesLabel(rosterNames)} all check in.`
-                  : `Lands in your meadow when ${namesLabel(rosterNames)} all check in.`
+                  ? translate("reward:recurring", { names: namesLabel(rosterNames) })
+                  : translate("reward:once", { names: namesLabel(rosterNames) })
               }
               style={activityWorldStyles.body}
             />
@@ -315,12 +332,9 @@ export function RewardPicker({
           {!!proposerNote && <Text text={proposerNote} style={activityWorldStyles.muted} />}
         </View>
       ) : showNone ? (
-        <Text
-          text="No reward: this milestone still counts, it just won’t add anything to the meadow."
-          style={activityWorldStyles.muted}
-        />
+        <Text text={translate("reward:none")} style={activityWorldStyles.muted} />
       ) : (
-        <Text text="Tap a keepsake to choose it." style={activityWorldStyles.muted} />
+        <Text text={translate("reward:choose")} style={activityWorldStyles.muted} />
       )}
     </View>
   )

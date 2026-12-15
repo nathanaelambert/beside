@@ -26,6 +26,8 @@ import {
   type SharedValue,
 } from "react-native-reanimated"
 
+import { translate } from "@/i18n/translate"
+
 import { AVATAR_HEIGHT, AVATAR_WIDTH, avatars as defaultAvatars, type Avatar } from "./avatars"
 import { cameraFrame, type WorldFraming } from "./camera"
 import { catalogue, footprint, WORLD_HEIGHT, WORLD_WIDTH, type WorldItem } from "./scene"
@@ -279,7 +281,7 @@ export function WorldCanvas({
   avatars = defaultAvatars,
   framing,
   picnic = "pair",
-  accessibilityLabel = "Pixel meadow ringed by woods, with a pond and dock, two friends on a picnic blanket, and catalogue decorations. Drag to explore; tap an item to inspect it.",
+  accessibilityLabel = translate("preview:scene"),
   selectedKey,
   preview,
   showPlantingGuide,

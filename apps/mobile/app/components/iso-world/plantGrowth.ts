@@ -1,3 +1,5 @@
+import { translate } from "@/i18n/translate"
+
 import { hasGrowthArt, type TreeArtStage } from "./worldDetailArt"
 
 type GrowingPlacement = {
@@ -37,12 +39,12 @@ export function plantArtStage(
 
 export function plantStageLabel(stage: TreeArtStage, flower: boolean) {
   return stage === "sprout"
-    ? "Sprout"
+    ? translate("island:sprout")
     : stage === "young"
       ? flower
-        ? "Bud"
-        : "Young"
+        ? translate("island:bud")
+        : translate("island:young")
       : flower
-        ? "In bloom"
-        : "Mature"
+        ? translate("island:bloom")
+        : translate("island:mature")
 }

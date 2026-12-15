@@ -78,6 +78,7 @@ import { useRewardCountdown } from "@/components/iso-world/useRewardCountdown"
 import { hasGrowthArt, type TreeArtStage } from "@/components/iso-world/worldDetailArt"
 import type { ZoneReveal } from "@/components/iso-world/ZoneLayer"
 import { ZoneUnlockSheet } from "@/components/iso-world/ZoneUnlockSheet"
+import { LanguageDialog } from "@/components/LanguageSelector"
 import { avatarThumbnailScale } from "@/components/pixel-world/detailedAvatars"
 import { PlaceRewardPanel } from "@/components/pixel-world/PlaceRewardPanel"
 import { PlantOakPanel } from "@/components/pixel-world/PlantOakPanel"
@@ -85,7 +86,11 @@ import { oakAt } from "@/components/pixel-world/starterOak"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
 import { useAuth } from "@/context/AuthContext"
+import { rewardName } from "@/i18n/catalog"
+import { currentLanguage, useLanguage } from "@/i18n/language"
+import { serverMessageKey } from "@/i18n/serverMessage"
 import { translate } from "@/i18n/translate"
+import { useMessage } from "@/i18n/useMessage"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { world, worldShape } from "@/theme/world"
@@ -102,17 +107,19 @@ const picnicFeet = ({ x, y }: MeadowPoint): MeadowPoint => ({ x, y: homeAvatarY(
 
 function placementMessage(rejection: string | null) {
   return rejection === "occupied"
-    ? "That spot is occupied."
+    ? "island:occupied"
     : rejection === "locked-zone"
-      ? "Clear the trail before planting there."
+      ? "island:blocked"
       : rejection
-        ? "Choose a clear patch of lawn."
+        ? "island:chooseSpot"
         : ""
 }
 
 function RewardBuildStatus({ deadline, visible }: { deadline?: number; visible: boolean }) {
   const seconds = useRewardCountdown(deadline, visible)
-  return seconds > 0 ? <Text text={`Building · ${seconds}s`} style={styles.description} /> : null
+  return seconds > 0 ? (
+    <Text text={translate("island:building", { seconds })} style={styles.description} />
+  ) : null
 }
 
 /** A first planting's stage, stepped by the shared build countdown (idle once it is ready). */
@@ -125,6 +132,7 @@ function usePlantStage(item: HomeGardenItem | undefined, visible: boolean): Tree
 }
 
 export function HomeBaseScreen(props: AppStackScreenProps<"HomeBase">) {
+  useLanguage()
   const { user } = useAuth()
   return <HomeArchipelagoScreen key={user?.id ?? "anonymous"} {...props} userId={user?.id} />
 }
@@ -136,7 +144,11 @@ function HomeArchipelagoScreen({
 }: AppStackScreenProps<"HomeBase"> & { userId?: string }) {
   const [attempt, setAttempt] = useState(0)
   const [docking, setDocking] = useState(false)
-  const [passageError, setPassageError] = useState("")
+  const [failedIsland, setFailedIsland] = useState<string>()
+  const passageError =
+    failedIsland === undefined
+      ? ""
+      : translate("island:unreachable", { name: failedIsland || translate("island:other") })
   const archipelago = useHomeArchipelago(userId, route.params?.connectionId, attempt)
   const { focusIsland, prepareIsland, focused } = archipelago
   const myAvatar = focused?.avatars.find((avatar) => avatar.key === userId)
@@ -161,7 +173,7 @@ function HomeArchipelagoScreen({
     onArrive,
     onError: (id) => {
       const name = archipelago.data?.bases.find((base) => base.id === id)?.name
-      setPassageError(`We couldn’t reach ${name ?? "that island"}. Try again.`)
+      setFailedIsland(name ?? "")
     },
   })
   const { passage } = travel
@@ -187,9 +199,9 @@ function HomeArchipelagoScreen({
         passage={passage}
         glide={!!passage || docking}
         passageError={passageError}
-        clearPassageError={() => setPassageError("")}
+        clearPassageError={() => setFailedIsland(undefined)}
         sailTo={(id) => {
-          setPassageError("")
+          setFailedIsland(undefined)
           return travel.travel(id)
         }}
         retry={() => setAttempt((value) => value + 1)}
@@ -232,12 +244,13 @@ function HomeIslandScreen({
   const insets = useSafeAreaInsets()
   const { user, logout } = useAuth()
   const [showInvite, setShowInvite] = useState(false)
+  const [languageOpen, setLanguageOpen] = useState(false)
   const [accountAction, setAccountAction] = useState<{ run?: () => void } | null>(null)
   const [boardDraft, setBoardDraft] = useState<string>()
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>()
   const [zoneSheet, setZoneSheet] = useState<ExpansionZoneId>()
   const [unlocking, setUnlocking] = useState(false)
-  const [zoneError, setZoneError] = useState("")
+  const [zoneError, setZoneError] = useMessage()
   const [reveal, setReveal] = useState<ZoneReveal>()
   const [openFixture, setOpenFixture] = useState<PopupFixture>()
   const [walkTap, setWalkTap] = useState<ScreenPoint>()
@@ -283,7 +296,7 @@ function HomeIslandScreen({
     target: PlacementTarget
     position?: MeadowPoint
   }>()
-  const [gardenError, setGardenError] = useState("")
+  const [gardenError, setGardenError] = useMessage()
   const [savingOak, setSavingOak] = useState(false)
   const [focus, setFocus] = useState<MeadowPoint>()
   const [screenFocused, setScreenFocused] = useState(false)
@@ -310,7 +323,7 @@ function HomeIslandScreen({
         viewSession.current = undefined
         setScreenFocused(false)
       }
-    }, []),
+    }, [setGardenError]),
   )
 
   const members = focused?.members ?? []
@@ -467,8 +480,8 @@ function HomeIslandScreen({
     if (!remoteOak) return
     setFocus(planting?.position)
     setPlanting(undefined)
-    setGardenError(translate("islandLive:oakAlreadyPlanted"))
-  }, [planting?.position, remoteOak])
+    setGardenError("islandLive:oakAlreadyPlanted")
+  }, [planting?.position, remoteOak, setGardenError])
   const occupied = useMemo(
     () => [
       ...(oak ? [oak] : []),
@@ -605,8 +618,7 @@ function HomeIslandScreen({
               .completeIntroWalk(islandId, destination)
               .then(update)
               .catch(() => {
-                if (session === viewSession.current)
-                  setGardenError(translate("islandTour:walkError"))
+                if (session === viewSession.current) setGardenError("islandTour:walkError")
               })
           }
         : undefined,
@@ -616,8 +628,11 @@ function HomeIslandScreen({
   function rewardStory(state: ApiState, rewardId: string) {
     const { milestone, activity } = rewardMemory(state, rewardId)
     return milestone
-      ? `Earned for “${milestone.name}”${activity ? ` · ${activity.name}` : ""}`
-      : "Earned together"
+      ? translate("island:earnedFor", {
+          name: milestone.name,
+          detail: activity ? ` · ${activity.name}` : "",
+        })
+      : translate("island:earnedTogether")
   }
 
   const needsTourSpot =
@@ -680,7 +695,7 @@ function HomeIslandScreen({
       await besideApi.recordLog({
         milestoneId: tour.milestoneId,
         isSuccess: true,
-        title: "Visited our island oak",
+        title: translate("island:visited"),
         durationMinutes: 0,
         origin: "manual",
         externalKey: "first-tour:" + tour.milestoneId,
@@ -689,7 +704,7 @@ function HomeIslandScreen({
       return
     }
     const spot = firstTourSpot
-    if (!spot) throw new Error("No available spot")
+    if (!spot) throw new Error(translate("island:noSpot"))
     const garden =
       action === "plant"
         ? await besideApi.plantStarterOak(id, spot)
@@ -817,11 +832,7 @@ function HomeIslandScreen({
       setCameraReset((value) => value + 1)
     } catch (e) {
       if (viewSession.current !== session) return
-      setZoneError(
-        e instanceof ApiError && (e.status === 400 || e.status === 409)
-          ? e.message
-          : "We couldn’t clear the trail. Try again.",
-      )
+      setZoneError(serverMessageKey(e, "island:clearError"))
       update(undefined)
       try {
         const garden = await besideApi.homebaseGarden(homebaseId)
@@ -936,11 +947,7 @@ function HomeIslandScreen({
       setCameraReset((value) => value + 1)
     } catch (e) {
       if (viewSession.current !== session) return
-      setGardenError(
-        e instanceof ApiError && (e.status === 400 || e.status === 409)
-          ? e.message
-          : "We couldn’t place it. Try again.",
-      )
+      setGardenError(serverMessageKey(e, "island:placeError"))
       if (e instanceof ApiError && e.status === 400) {
         setPlanting((current) => current && { ...current, position: undefined })
         try {
@@ -948,7 +955,7 @@ function HomeIslandScreen({
           if (!update(garden) || viewSession.current !== session) return
         } catch {
           if (viewSession.current !== session) return
-          setGardenError("We couldn’t refresh free spots. Cancel and try again.")
+          setGardenError("island:refreshError")
         }
       }
     } finally {
@@ -1019,7 +1026,7 @@ function HomeIslandScreen({
       if (viewSession.current !== session) return
       if (e instanceof ApiError && e.status === 409) {
         setPlanting(undefined)
-        setGardenError("Someone already planted the shared oak.")
+        setGardenError("islandLive:oakAlreadyPlanted")
         update(undefined)
         try {
           const garden = await besideApi.homebaseGarden(homebase.id)
@@ -1028,13 +1035,13 @@ function HomeIslandScreen({
           if (viewSession.current !== session) return
           if (refreshError instanceof ApiError && refreshError.status === 404) {
             update(undefined)
-            setError("This home base is no longer available. Please try again.")
+            setError("island:unavailable")
           } else {
-            setError("We couldn’t load garden decorations. Please try again.")
+            setError("island:loadDecorations")
           }
         }
       } else {
-        setGardenError("We couldn’t plant the oak. Try again.")
+        setGardenError("island:plantError")
       }
     } finally {
       setSavingOak(false)
@@ -1047,7 +1054,7 @@ function HomeIslandScreen({
     try {
       await logout()
     } catch {
-      setError("We couldn’t log you out. Please try again.")
+      setError("island:logoutError")
     } finally {
       setLoggingOut(false)
     }
@@ -1058,7 +1065,7 @@ function HomeIslandScreen({
       ? [
           {
             key: "save-account",
-            label: "Save account",
+            label: translate("island:saveAccount"),
             testID: "homebase-save-account",
             icon: "account" as const,
             onPress: () => {
@@ -1069,8 +1076,18 @@ function HomeIslandScreen({
         ]
       : []),
     {
+      key: "language",
+      label: translate("language:title"),
+      testID: "homebase-language",
+      icon: "language",
+      onPress: () => {
+        setSelectedKey(undefined)
+        setLanguageOpen(true)
+      },
+    },
+    {
       key: "logout",
-      label: loggingOut ? "Logging out…" : "Log out",
+      label: loggingOut ? translate("island:loggingOut") : translate("island:logout"),
       testID: "homebase-logout",
       icon: "logout",
       tone: "destructive",
@@ -1087,28 +1104,30 @@ function HomeIslandScreen({
       ? [
           {
             id: "lighthouse",
-            label: `${homebase.name} lighthouse`,
-            hint: "Opens home base details and islands",
+            label: translate("island:lighthouse", { name: homebase.name }),
+            hint: translate("island:details"),
             onPress: () => activateFixture("lighthouse"),
           },
           {
             id: "bulletin",
-            label: "Bulletin board",
-            hint: "Opens shared activities",
+            label: translate("island:bulletin"),
+            hint: translate("island:shared"),
             onPress: () => activateFixture("bulletin"),
           },
           {
             id: "mailbox",
-            label: "Mailbox",
-            hint: "Shows friend invite options",
+            label: translate("island:mailbox"),
+            hint: translate("island:inviteOptions"),
             onPress: () => activateFixture("mailbox"),
           },
           ...(hasCrate
             ? [
                 {
                   id: "crate" as const,
-                  label: nextUpItem ? `Delivery crate (${nextUpItem.name})` : "Oak sapling crate",
-                  hint: "Shows planting and placement options",
+                  label: nextUpItem
+                    ? translate("island:crate", { item: rewardName(nextUpItem) })
+                    : translate("island:sapling"),
+                  hint: translate("island:crateHint"),
                   onPress: () => activateFixture("crate"),
                 },
               ]
@@ -1122,12 +1141,12 @@ function HomeIslandScreen({
     fixturePopup = {
       fixtureId: "mailbox",
       testID: "mailbox-popup",
-      dismissLabel: "Close mailbox options",
+      dismissLabel: translate("island:closeMailbox"),
       onDismiss: () => setOpenFixture(undefined),
       actions: [
         {
           key: "invite",
-          label: "Invite friends",
+          label: translate("island:invite"),
           testID: "homebase-invite",
           icon: "mail",
           disabled: !canInvite,
@@ -1149,7 +1168,7 @@ function HomeIslandScreen({
       const isPlant = growth
       crateActions.push({
         key: "place-reward",
-        label: `${isPlant ? "Plant" : "Place"} ${nextUpItem.name}`,
+        label: `${isPlant ? translate("island:plant") : translate("actions:place")} ${rewardName(nextUpItem)}`,
         badge: waiting.length > 1 ? String(waiting.length) : undefined,
         testID: "homebase-place-reward",
         icon: isFlower ? "flower" : isPlant ? "sprout" : "gift",
@@ -1165,7 +1184,7 @@ function HomeIslandScreen({
     if (canPlant) {
       crateActions.push({
         key: "plant-oak",
-        label: "Plant a tree",
+        label: translate("island:plantTree"),
         testID: "start-planting-oak",
         icon: "sprout",
         onPress: () => requireAccount(startPlanting),
@@ -1175,7 +1194,7 @@ function HomeIslandScreen({
       fixturePopup = {
         fixtureId: "crate",
         testID: "crate-popup",
-        dismissLabel: "Close crate options",
+        dismissLabel: translate("island:closeCrate"),
         onDismiss: () => setOpenFixture(undefined),
         actions: crateActions,
       }
@@ -1282,7 +1301,20 @@ function HomeIslandScreen({
               onTap={tapWorld}
               onPinch={changeZoom}
               detailedSea
-              accessibilityLabel={`${homebase.name}, an island garden. ${members.length} members: ${members.map((member) => member.name).join(", ")}. ${islands.length > 1 ? "Tap the lighthouse to sail to another island. " : ""}${expansions.some(({ status }) => status !== "unlocked") ? "Tap a misty trail to see what it takes to clear it. " : ""}${editing ? `Tap a marked lawn tile to preview the ${placingItem?.name ?? "oak"}, or use Suggest spot.` : "Drag to explore, pinch to zoom. Tap the bulletin board for activities, lighthouse for home base details, mailbox to invite, dock crate to plant or place keepsakes, free lawn to move, your avatar for profile and account, or a friend or reward to learn about it."}`}
+              accessibilityLabel={translate("island:garden", {
+                name: homebase.name,
+                amount: members.length,
+                names: members.map((member) => member.name).join(", "),
+                sail: islands.length > 1 ? translate("island:sailHint") : "",
+                trail: expansions.some(({ status }) => status !== "unlocked")
+                  ? translate("island:mistHint")
+                  : "",
+                instructions: editing
+                  ? translate("island:previewItem", {
+                      item: placingItem ? rewardName(placingItem) : translate("island:oak"),
+                    })
+                  : translate("island:explore"),
+              })}
             />
             {!editing && !voyage && !showInvite && !activeSheet && !zoneSheet && !accountAction && (
               <IslandRosterBadge
@@ -1310,11 +1342,11 @@ function HomeIslandScreen({
                   text={
                     editing
                       ? target?.kind === "reward"
-                        ? "Marked spots are free lawn"
-                        : "Marked spots are plantable"
+                        ? translate("island:freeLawn")
+                        : translate("island:plantable")
                       : passage?.phase === "loading"
-                        ? "Readying the boat…"
-                        : "Sailing…"
+                        ? translate("island:boat")
+                        : translate("island:traveling")
                   }
                   style={styles.labelText}
                 />
@@ -1325,12 +1357,12 @@ function HomeIslandScreen({
         {!data && busy && (
           <View style={styles.loading}>
             <ActivityIndicator color={world.forest} />
-            <Text text="Opening your island…" style={styles.body} />
+            <Text text={translate("island:opening")} style={styles.body} />
           </View>
         )}
         {!busy && !homebase && !error && (
           <View style={styles.loading}>
-            <Text text="You haven’t joined a home base yet." style={styles.body} />
+            <Text text={translate("island:noBase")} style={styles.body} />
           </View>
         )}
       </View>
@@ -1358,11 +1390,11 @@ function HomeIslandScreen({
               />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Dismiss"
+                accessibilityLabel={translate("island:dismiss")}
                 onPress={clearPassageError}
                 style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
               >
-                <Text text="OK" weight="medium" style={styles.smallText} />
+                <Text text={translate("island:okay")} weight="medium" style={styles.smallText} />
               </Pressable>
             </View>
           )}
@@ -1374,7 +1406,7 @@ function HomeIslandScreen({
                 onPress={retry}
                 style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
               >
-                <Text text="Try again" weight="medium" style={styles.smallText} />
+                <Text text={translate("actions:retry")} weight="medium" style={styles.smallText} />
               </Pressable>
             </View>
           )}
@@ -1384,7 +1416,7 @@ function HomeIslandScreen({
       {!editing && !activeSheet && selectedPlacement && memory && selectedArt && (
         <IslandDetailCard
           testID="homebase-reward-memory"
-          title={selectedArt.name}
+          title={rewardName(selectedArt)}
           titleTestID="homebase-selected-reward"
           onClose={() => setSelectedKey(undefined)}
           thumbnail={
@@ -1415,7 +1447,7 @@ function HomeIslandScreen({
                   )
                 }
               >
-                <Text text="Move" weight="medium" style={styles.smallText} />
+                <Text text={translate("island:move")} weight="medium" style={styles.smallText} />
               </Pressable>
             ) : undefined
           }
@@ -1425,7 +1457,14 @@ function HomeIslandScreen({
             style={styles.description}
           />
           <Text
-            text={`Level ${rewardLevel(selectedUpgradeCount)} · ${selectedUpgradeCount} ${selectedUpgradeCount === 1 ? "upgrade" : "upgrades"}`}
+            text={translate("island:upgrades", {
+              level: rewardLevel(selectedUpgradeCount),
+              amount: selectedUpgradeCount,
+              unit:
+                selectedUpgradeCount === 1
+                  ? translate("island:upgrade")
+                  : translate("island:upgradePlural"),
+            })}
             style={styles.description}
             testID="homebase-reward-level"
           />
@@ -1434,11 +1473,13 @@ function HomeIslandScreen({
           <Text
             text={[
               selectedReward?.obtainedAt &&
-                new Date(selectedReward.obtainedAt).toLocaleDateString("en-US", {
+                new Date(selectedReward.obtainedAt).toLocaleDateString(currentLanguage(), {
                   month: "short",
                   day: "numeric",
                 }),
-              earnedBy.length ? `with ${namesLabel(earnedBy)}` : "",
+              earnedBy.length
+                ? translate("island:withFriends", { names: namesLabel(earnedBy) })
+                : "",
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -1449,7 +1490,7 @@ function HomeIslandScreen({
 
       {!editing && !activeSheet && !selectedPlacement && selectedItem && selectedArt && (
         <IslandDetailCard
-          title={selectedArt.name}
+          title={rewardName(selectedArt)}
           onClose={() => setSelectedKey(undefined)}
           thumbnail={
             <RewardSprite item={selectedArt} scale={1.4} detailed growthStage={selectedStage} />
@@ -1458,8 +1499,8 @@ function HomeIslandScreen({
           <Text
             text={
               selectedItem.key === "starter-oak"
-                ? "Your starter oak, planted together."
-                : "Part of the meadow."
+                ? translate("island:oakStory")
+                : translate("island:meadow")
             }
             style={styles.description}
           />
@@ -1477,7 +1518,7 @@ function HomeIslandScreen({
               item={{
                 id: selectedFriend.key,
                 name: selectedFriend.name,
-                category: "Friends",
+                category: translate("actions:friends"),
                 artifact: selectedFriend.frames.idle,
               }}
               scale={avatarThumbnailScale(selectedFriend, 2.35)}
@@ -1485,7 +1526,11 @@ function HomeIslandScreen({
           }
         >
           <Text
-            text={homebase ? `Hanging out on ${homebase.name}.` : "Part of your home base."}
+            text={
+              homebase
+                ? translate("island:hanging", { name: homebase.name })
+                : translate("island:part")
+            }
             style={styles.description}
           />
         </IslandDetailCard>
@@ -1506,7 +1551,7 @@ function HomeIslandScreen({
                   },
                   save: async (name) => {
                     if (!boardAvailable || !viewSession.current)
-                      throw new Error("Board unavailable")
+                      throw new Error(translate("island:unavailableBoard"))
                     const update = beginGardenUpdate(homebase.id)
                     const garden = await besideApi.createIntroMilestone(homebase.id, name)
                     update(garden)
@@ -1578,6 +1623,7 @@ function HomeIslandScreen({
         />
       )}
 
+      {languageOpen && <LanguageDialog visible onClose={() => setLanguageOpen(false)} />}
       {accountAction && (
         <AccountUpgradeSheet
           onCancel={() => setAccountAction(null)}

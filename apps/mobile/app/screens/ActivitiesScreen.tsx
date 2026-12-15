@@ -1,11 +1,13 @@
 import { useCallback, useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, View } from "react-native"
-import type { ApiState } from "@beside/api-client"
+import type { ApiState, MilestoneSchedule } from "@beside/api-client"
 import { useFocusEffect } from "@react-navigation/native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
+import { useLanguage } from "@/i18n/language"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { activityScheduleSummary } from "@/services/api/activitySummary"
 import { attendanceMilestones } from "@/services/api/attendance"
@@ -14,16 +16,17 @@ import { world, worldEyebrow, worldShape } from "@/theme/world"
 
 type ActivityRow = {
   activity: ApiState["activities"][number]
-  summary: string
+  schedules: MilestoneSchedule[] | null
   item?: ApiState["rewardItems"][number]
   open: boolean
 }
 
 export function ActivitiesScreen({ navigation, route }: AppStackScreenProps<"Activities">) {
+  useLanguage()
   const [rows, setRows] = useState<ActivityRow[]>([])
-  const [homeName, setHomeName] = useState("")
+  const [homeName, setHomeName] = useState<string | null>()
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
+  const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useFocusEffect(
@@ -31,7 +34,7 @@ export function ActivitiesScreen({ navigation, route }: AppStackScreenProps<"Act
       void attempt
       let active = true
       setLoading(true)
-      setError("")
+      setError(false)
       async function load() {
         try {
           const state = await besideApi.state()
@@ -52,27 +55,23 @@ export function ActivitiesScreen({ navigation, route }: AppStackScreenProps<"Act
               ]
                 .map((m) => rewards.get(m.upgradeRewardId ?? m.rewardId ?? ""))
                 .find((reward) => reward && items.has(reward.itemId))
-              const summary = await besideApi
-                .schedules(activity.id)
-                .then(activityScheduleSummary)
-                .catch(() => "Schedule unavailable. Open the activity to try again.")
+              const schedules = await besideApi.schedules(activity.id).catch(() => null)
               return {
                 activity,
                 item: preferred && items.get(preferred.itemId),
                 open: open.length > 0,
-                summary,
+                schedules,
               }
             }),
           )
           if (active) {
             setRows(next)
             setHomeName(
-              state.connections.find((base) => base.id === route.params.connectionId)?.name ??
-                "Your home base",
+              state.connections.find((base) => base.id === route.params.connectionId)?.name ?? null,
             )
           }
         } catch {
-          if (active) setError("We couldn’t load your activities. Please try again.")
+          if (active) setError(true)
         } finally {
           if (active) setLoading(false)
         }
@@ -94,36 +93,38 @@ export function ActivitiesScreen({ navigation, route }: AppStackScreenProps<"Act
           onPress={() => navigation.goBack()}
           style={styles.back}
         >
-          <Text text="‹ Home base" style={styles.backText} />
+          <Text text={translate("activity:backHome")} style={styles.backText} />
         </Pressable>
-        <Text text="THINGS YOU DO TOGETHER" style={worldEyebrow} />
-        <Text text="Activities" weight="semiBold" style={styles.title} />
-        {!!homeName && <Text text={homeName} style={styles.subtitle} />}
+        <Text text={translate("activity:shared")} style={worldEyebrow} />
+        <Text text={translate("actions:activities")} weight="semiBold" style={styles.title} />
+        {homeName !== undefined && (
+          <Text text={homeName ?? translate("activity:home")} style={styles.subtitle} />
+        )}
       </View>
       <ScrollView testID="activities-screen" contentContainerStyle={styles.content}>
         {loading ? (
           <View style={styles.empty}>
             <ActivityIndicator color={world.forest} />
-            <Text text="Opening your activities…" style={styles.body} />
+            <Text text={translate("activity:opening")} style={styles.body} />
           </View>
         ) : error ? (
           <View style={styles.empty}>
-            <Text text={error} accessibilityRole="alert" style={styles.error} />
+            <Text tx="activity:loadError" accessibilityRole="alert" style={styles.error} />
             <Pressable
               accessibilityRole="button"
               style={styles.retry}
               onPress={() => setAttempt((value) => value + 1)}
             >
-              <Text text="Try again" style={styles.body} />
+              <Text text={translate("actions:retry")} style={styles.body} />
             </Pressable>
           </View>
         ) : !rows.length ? (
           <View style={styles.empty}>
-            <Text text="No activities yet" weight="semiBold" style={styles.emptyTitle} />
-            <Text text="Start an activity to plan milestones together." style={styles.body} />
+            <Text text={translate("activity:empty")} weight="semiBold" style={styles.emptyTitle} />
+            <Text text={translate("activity:start")} style={styles.body} />
           </View>
         ) : (
-          rows.map(({ activity, summary, item, open }) => (
+          rows.map(({ activity, schedules, item, open }) => (
             <Pressable
               key={activity.id}
               testID={`activity-row-${activity.id}`}
@@ -140,8 +141,15 @@ export function ActivitiesScreen({ navigation, route }: AppStackScreenProps<"Act
               </View>
               <View style={styles.rowContent}>
                 <Text text={activity.name} weight="semiBold" style={styles.activityName} />
-                <Text text={summary} style={styles.summary} />
-                {open && <Text text="● Open now" style={styles.open} />}
+                <Text
+                  text={
+                    schedules
+                      ? activityScheduleSummary(schedules)
+                      : translate("activity:unavailable")
+                  }
+                  style={styles.summary}
+                />
+                {open && <Text text={translate("activity:openNow")} style={styles.open} />}
               </View>
               <Text text="›" style={styles.chevron} />
             </Pressable>

@@ -2,7 +2,10 @@ import { useRef, useState } from "react"
 // eslint-disable-next-line no-restricted-imports
 import { Pressable, ScrollView, TextInput, TextStyle, View, ViewStyle } from "react-native"
 
+import { currentLanguage } from "@/i18n/language"
+import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
+import { weekdayLabel } from "@/utils/milestoneSchedule"
 import {
   dateInZone,
   milestoneHelp,
@@ -47,7 +50,7 @@ export function FormChoice<T extends string>({
       <SelectRow
         first={first}
         label={label}
-        value={options.find((o) => o.value === value)?.label ?? "Choose"}
+        value={options.find((o) => o.value === value)?.label ?? translate("actions:choose")}
         testID={testID}
         expanded={open}
         onPress={() => setOpen(!open)}
@@ -101,7 +104,11 @@ export function ScheduleDateField({
       <SelectRow
         first={first}
         label={label}
-        value={value === today ? `Today · ${shortDate(value)}` : shortDate(value)}
+        value={
+          value === today
+            ? translate("schedule:today", { date: shortDate(value) })
+            : shortDate(value)
+        }
         testID={testID}
         accessibilityLabel={`${label}, ${shortDate(value)}`}
         expanded={open}
@@ -116,7 +123,7 @@ export function ScheduleDateField({
             <Pressable
               testID={`${testID}-previous`}
               accessibilityRole="button"
-              accessibilityLabel="Previous month"
+              accessibilityLabel={translate("schedule:previous")}
               onPress={() => moveMonth(-1)}
               style={$monthButton}
             >
@@ -127,7 +134,7 @@ export function ScheduleDateField({
             <Text
               style={$monthTitle}
               weight="semiBold"
-              text={new Intl.DateTimeFormat("en-US", {
+              text={new Intl.DateTimeFormat(currentLanguage(), {
                 month: "long",
                 year: "numeric",
                 timeZone: "UTC",
@@ -136,7 +143,7 @@ export function ScheduleDateField({
             <Pressable
               testID={`${testID}-next`}
               accessibilityRole="button"
-              accessibilityLabel="Next month"
+              accessibilityLabel={translate("schedule:next")}
               onPress={() => moveMonth(1)}
               style={$monthButton}
             >
@@ -144,11 +151,13 @@ export function ScheduleDateField({
             </Pressable>
           </View>
           <View style={$grid}>
-            {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
-              <View style={$weekday} key={`${day}-${index}`}>
-                <Text size="xs" text={day} style={formStyles.hint} />
-              </View>
-            ))}
+            {Array.from({ length: 7 }, (_, index) => weekdayLabel(index, "narrow")).map(
+              (day, index) => (
+                <View style={$weekday} key={`${day}-${index}`}>
+                  <Text size="xs" text={day} style={formStyles.hint} />
+                </View>
+              ),
+            )}
             {Array.from({ length: date.getUTCDay() }, (_, index) => (
               <View key={`blank-${index}`} style={$day} />
             ))}
@@ -161,7 +170,7 @@ export function ScheduleDateField({
                   key={day}
                   testID={`${testID}-${day}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`${shortDate(day)}${day === today ? ", today" : ""}`}
+                  accessibilityLabel={`${shortDate(day)}${day === today ? translate("schedule:todaySuffix") : ""}`}
                   accessibilityState={{ selected, disabled: past }}
                   disabled={past}
                   style={$day}
@@ -210,7 +219,7 @@ function ScheduleTimeField({
     <>
       <SelectRow
         label={label}
-        value={after && value === "00:00" ? "Midnight" : timeLabel(value)}
+        value={after && value === "00:00" ? translate("schedule:midnight") : timeLabel(value)}
         testID={testID}
         expanded={open}
         onPress={() => setOpen(!open)}
@@ -269,13 +278,13 @@ export function MilestoneScheduleFields({
     onChange({ ...value, [key]: next })
   const repeats = value.repeat !== "none"
   const repeatChoices = repeatOptions(value.startDate).map((o) =>
-    o.value === "none" ? { ...o, label: "Doesn't repeat" } : o,
+    o.value === "none" ? { ...o, label: translate("schedule:noRepeat") } : o,
   )
   return (
     <View style={$fields}>
       <RowGroup>
         <ScheduleDateField
-          label={repeats ? "Starts" : "Date"}
+          label={repeats ? translate("schedule:starts") : translate("schedule:date")}
           testID="schedule-start-date"
           value={value.startDate}
           timeZone={value.timeZone}
@@ -284,20 +293,20 @@ export function MilestoneScheduleFields({
         <FormChoice<RepeatOption>
           bare
           first={false}
-          label="Repeats"
+          label={translate("schedule:repeats")}
           testID="schedule-repeat"
           value={value.repeat}
           options={repeatChoices}
           onChange={(v) => update("repeat", v)}
         />
         <ScheduleTimeField
-          label="Check-in opens"
+          label={translate("schedule:opens")}
           testID="schedule-start-time"
           value={value.startTime}
           onChange={(v) => update("startTime", v)}
         />
         <ScheduleTimeField
-          label="Check-in closes"
+          label={translate("schedule:closes")}
           testID="schedule-end-time"
           value={value.endTime}
           after={value.startTime}
@@ -307,13 +316,13 @@ export function MilestoneScheduleFields({
           <FormChoice<ScheduleForm["end"]>
             bare
             first={false}
-            label="Ends"
+            label={translate("schedule:ends")}
             testID="schedule-end"
             value={value.end}
             options={[
-              { value: "never", label: "Never" },
-              { value: "date", label: "On a date" },
-              { value: "count", label: "After a number of times" },
+              { value: "never", label: translate("schedule:never") },
+              { value: "date", label: translate("schedule:onDate") },
+              { value: "count", label: translate("schedule:after") },
             ]}
             onChange={(v) => update("end", v)}
           />
@@ -321,7 +330,7 @@ export function MilestoneScheduleFields({
         {repeats && value.end === "date" && (
           <ScheduleDateField
             first={false}
-            label="Last date"
+            label={translate("schedule:lastDate")}
             testID="schedule-until"
             value={value.until}
             timeZone={value.timeZone}
@@ -330,10 +339,10 @@ export function MilestoneScheduleFields({
         )}
         {repeats && value.end === "count" && (
           <View style={$countRow}>
-            <Text text="Times" style={$rowLabel} />
+            <Text text={translate("schedule:times")} style={$rowLabel} />
             <TextInput
               testID="schedule-count"
-              accessibilityLabel="Number of times"
+              accessibilityLabel={translate("schedule:timesLabel")}
               value={value.count}
               keyboardType="number-pad"
               onChangeText={(v) => update("count", v)}
@@ -349,7 +358,7 @@ export function MilestoneScheduleFields({
         <Text
           style={formStyles.hint}
           testID="schedule-timezone"
-          text={`Times are in Eastern Time (${value.timeZone}).`}
+          text={translate("schedule:timezone", { zone: value.timeZone })}
         />
       </View>
     </View>

@@ -396,7 +396,11 @@ it("previews a move, jumps with reduced motion, and relocates avatar hit and edi
   const shift = (point.x - start.baseX) * canvasProps().zoom
   expect(triggerLeft()).toBe(startTrigger + shift)
   expect(popupLeft()).toBe(startPopup + shift)
-  expect(popupLeft()).toBe(movePopupLeft)
+  // The taller profile menu can anchor beside the avatar instead of above it.
+  // Both popovers must still overlap horizontally at this destination.
+  const popupWidth = StyleSheet.flatten(screen.getByTestId("avatar-edit-popup").props.style).width
+  expect(Math.abs(popupLeft() - movePopupLeft)).toBeLessThan(popupWidth)
+  expect(screen.getByRole("button", { name: "Language" })).toBeTruthy()
   fireEvent.press(screen.getByRole("button", { name: "Edit avatar" }))
   expect(screen.navigation.navigate).toHaveBeenCalledWith("AvatarEditor", {
     connectionId: base.id,

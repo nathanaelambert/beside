@@ -40,6 +40,11 @@ import { RewardChip } from "@/components/RewardChip"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useAuth } from "@/context/AuthContext"
+import { rewardName } from "@/i18n/catalog"
+import { currentLanguage, useLanguage } from "@/i18n/language"
+import { english } from "@/i18n/resources"
+import { serverMessage } from "@/i18n/serverMessage"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import {
   attendanceMembers,
@@ -68,6 +73,7 @@ import {
 type Milestone = ApiState["milestones"][number]
 
 export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<"ActivityDetail">) {
+  useLanguage()
   const { user } = useAuth()
   const [data, setData] = useState<ApiState>()
   const [schedules, setSchedules] = useState<MilestoneSchedule[]>([])
@@ -114,7 +120,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       const linkedNotes = besideApi.milestoneNotes(activityId).then(
         (rows) => new Map(rows.map((row) => [row.milestoneId, row])),
         (e: unknown) => {
-          console.warn("Could not load linked notes.", e)
+          console.warn(translate("activity:linkedError"), e)
           return undefined
         },
       )
@@ -153,7 +159,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           if (noteSummaries !== undefined) setNotes(noteSummaries)
         })
         .catch((e: unknown) => {
-          if (active) setError(e instanceof Error ? e.message : "Could not load the activity.")
+          if (active) setError(serverMessage(e, "activity:detailError"))
         })
         .finally(() => {
           if (active) setLoading(false)
@@ -219,7 +225,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           const item = itemFor(reward.itemId)
           if (!item) return []
           const { milestone, activity: source } = rewardMemory(data, reward.id)
-          const date = new Date(reward.obtainedAt).toLocaleString(undefined, {
+          const date = new Date(reward.obtainedAt).toLocaleString(currentLanguage(), {
             month: "short",
             day: "numeric",
             hour: "numeric",
@@ -230,7 +236,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
               id: reward.id,
               item,
               detail: [
-                `Level ${rewardLevel(reward.upgradeCount)}`,
+                translate("reward:level", { level: rewardLevel(reward.upgradeCount) }),
                 source?.name,
                 milestone?.name,
                 date,
@@ -304,7 +310,9 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         .map((note) => {
           const avatar = authorAvatars.get(note.authorUserId)
           return {
-            author: avatar ? { name: avatar.name, avatar } : { name: "Former member" },
+            author: avatar
+              ? { name: avatar.name, avatar }
+              : { name: translate("activity:formerMember") },
             body: note.body,
             updatedAt: note.updatedAt,
           }
@@ -332,12 +340,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     } catch (e) {
       setNoteError(
         e instanceof ApiError && e.status === 403
-          ? "Check in to this milestone before leaving a note."
-          : e instanceof Error && e.message
-            ? e.message
-            : body === undefined
-              ? "Could not delete your note."
-              : "Could not save your note.",
+          ? translate("activity:needCheckIn")
+          : body === undefined
+            ? translate("activity:deleteError")
+            : translate("activity:noteError"),
       )
     } finally {
       setNoteBusy(false)
@@ -354,14 +360,17 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     return (
       <View style={$noteButtons}>
         <Button
-          text={mine ? "Edit my note" : "＋ Leave a note"}
+          text={mine ? translate("activity:editNote") : translate("activity:addNote")}
           size="small"
           testID="milestone-add-note"
           onPress={() => openNoteEditor(milestoneId)}
         />
         {others > 0 && (
           <Button
-            text={`Read ${others} ${others === 1 ? "note" : "notes"}`}
+            text={translate("activity:read", {
+              amount: others,
+              unit: others === 1 ? translate("activity:note") : translate("activity:notes"),
+            })}
             size="small"
             testID="milestone-view-notes"
             onPress={() => setNoteViewer(milestoneId)}
@@ -376,7 +385,9 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     if (!count) return null
     return (
       <Text
-        text={`${count} ${count === 1 ? "note is" : "notes are"} waiting for you here. Finish this to read ${count === 1 ? "it" : "them"}.`}
+        text={translate(count === 1 ? "activity:waitingOne" : "activity:waitingMany", {
+          amount: count,
+        })}
         testID="milestone-notes-teaser"
         style={activityWorldStyles.muted}
       />
@@ -404,7 +415,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     } catch (e) {
       setRewardError({
         rewardId,
-        message: e instanceof Error ? e.message : "Could not save your agreement.",
+        message: serverMessage(e, "activity:agreementError"),
       })
     } finally {
       setRewardBusy(undefined)
@@ -426,7 +437,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       setEditor(undefined)
       setRefresh((value) => value + 1)
     } catch (e) {
-      setChangeError(e instanceof Error ? e.message : "Could not save the milestone.")
+      setChangeError(serverMessage(e, "activity:milestoneError"))
     } finally {
       savingMilestone.current = false
       setChangeSaving(false)
@@ -442,7 +453,11 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       const roster = milestone.upgradeRequiredUserIds
       const waiting = roster
         .filter((id) => !attendance.has(id))
-        .map((id) => firstName(data.users.find((member) => member.id === id)?.name ?? "Member"))
+        .map((id) =>
+          firstName(
+            data.users.find((member) => member.id === id)?.name ?? translate("actions:member"),
+          ),
+        )
       const level = rewardLevel(target.upgradeCount)
       const canEarn = hasCooperativeUpgradeRoster(
         target.requiredUserIds,
@@ -450,16 +465,20 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         roster.filter((id) => activeIds.has(id)),
       )
       const outcome = milestone.upgradeCreditedAt
-        ? "Upgrade earned"
+        ? translate("reward:upgraded")
         : milestone.endAt && Date.parse(milestone.endAt) < now
-          ? "Upgrade window closed"
+          ? translate("reward:expired")
           : canEarn
-            ? `Upgrade planned · ${roster.length - waiting.length} of ${roster.length} checked in · Waiting on ${namesLabel(waiting)}`
-            : "Upgrade needs its co-earners active in this activity"
+            ? translate("reward:planned", {
+                done: roster.length - waiting.length,
+                total: roster.length,
+                pending: namesLabel(waiting),
+              })
+            : translate("reward:needsActive")
       const chip = (
         <RewardChip
           item={upgradeItem}
-          detail={`Level ${level} · ${outcome}`}
+          detail={translate("reward:levelStatus", { level, status: outcome })}
           upgradeCount={target.upgradeCount}
         />
       )
@@ -495,7 +514,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           onPress={() => setEditor(milestone)}
           style={$addReward}
         >
-          <Text text="＋ Add a reward" style={activityWorldStyles.body} />
+          <Text text={translate("activity:plusReward")} style={activityWorldStyles.body} />
         </Pressable>
       ) : null
     const item = itemFor(reward.itemId)
@@ -510,22 +529,28 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     const agreed = agreedUserIds(reward, agreements)
     const roster = avatarsForMembers(
       reward.requiredUserIds.map(
-        (id) => data.users.find((u) => u.id === id) ?? { id, name: "Member" },
+        (id) => data.users.find((u) => u.id === id) ?? { id, name: translate("actions:member") },
       ),
       appearances,
     )
     if (!open) {
       const detail =
         status === "proposed"
-          ? `${agreed.length} of ${roster.length} agreed${changeable(milestone) ? " · Tap to suggest another" : ""}`
+          ? translate("reward:accepted", {
+              yes: agreed.length,
+              total: roster.length,
+              hint: changeable(milestone) ? translate("reward:tap") : "",
+            })
           : status === "earned"
-            ? "Earned · ready to place"
+            ? translate("reward:ready")
             : status === "placed"
-              ? "In your meadow"
+              ? translate("reward:placedStatus")
               : status === "missed"
-                ? "Not earned"
-                : "Locked in"
-      const level = reward.obtainedAt ? `Level ${rewardLevel(reward.upgradeCount)} · ` : ""
+                ? translate("reward:notEarned")
+                : translate("reward:confirmedStatus")
+      const level = reward.obtainedAt
+        ? translate("reward:levelPrefix", { level: rewardLevel(reward.upgradeCount) })
+        : ""
       const chip = (
         <RewardChip
           item={item}
@@ -536,7 +561,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       return changeable(milestone) ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Reward ${item.name}. ${detail}`}
+          accessibilityLabel={translate("reward:status", {
+            item: rewardName(item),
+            status: detail,
+          })}
           onPress={() => setEditor(milestone)}
         >
           {chip}
@@ -592,15 +620,15 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       setRefresh((value) => value + 1)
     } catch (e) {
       const reason = e instanceof Error ? e.message : ""
-      const closed = reason === "This milestone's logging window has closed."
-      const notStarted = reason === "This milestone has not started yet."
+      const closed = reason === english.activity.windowClosed
+      const notStarted = reason === english.activity.notStarted
       if (closed || notStarted) setRefresh((value) => value + 1)
       setLogError(
         closed
-          ? "This check-in window has closed."
+          ? translate("activity:closed")
           : notStarted
-            ? "This check-in window hasn’t opened yet."
-            : reason || "Could not save that. Please try again.",
+            ? translate("activity:notOpen")
+            : serverMessage(e, "activity:failed"),
       )
     } finally {
       submittingRef.current = false
@@ -620,10 +648,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     const everyone = open && members.length > 0 && members.every((m) => attendance.has(m.id))
     const when = !startAt
       ? everyone
-        ? "Everyone's done"
-        : "Any time"
+        ? translate("actions:everyoneDone")
+        : translate("actions:anytime")
       : open
-        ? `Open until ${time.split(" – ")[1] ?? "later"}`
+        ? translate("activity:until", { time: time.split(" – ")[1] ?? translate("activity:later") })
         : `${date} · ${time}`
     return (
       <View
@@ -647,7 +675,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         )}
         {open && members.length > 1 && !everyone && (
           <Text
-            text={`${members.filter((m) => attendance.has(m.id)).length} of ${members.length} done`}
+            text={translate("actions:progress", {
+              done: members.filter((m) => attendance.has(m.id)).length,
+              total: members.length,
+            })}
             style={activityWorldStyles.muted}
             testID={primary ? "activity-plot-caption" : undefined}
           />
@@ -699,18 +730,25 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         }}
       >
         {loading && !data && (
-          <ActivityIndicator color={world.forest} accessibilityLabel="Loading activity" />
+          <ActivityIndicator
+            color={world.forest}
+            accessibilityLabel={translate("activity:loading")}
+          />
         )}
         {!!error && (
           <>
             <Text text={error} accessibilityRole="alert" style={activityWorldStyles.error} />
-            <Button text="Try again" onPress={() => setRefresh((v) => v + 1)} />
+            <Button text={translate("actions:retry")} onPress={() => setRefresh((v) => v + 1)} />
           </>
         )}
         {activity ? (
           <>
             <Text
-              text={`${data?.connections.find((c) => c.id === activity.connectionId)?.name ?? "Project Beside"} · ACTIVITY`.toUpperCase()}
+              text={translate("activity:heading", {
+                home:
+                  data?.connections.find((c) => c.id === activity.connectionId)?.name ??
+                  "Project Beside",
+              }).toUpperCase()}
               style={worldEyebrow}
             />
             <Text
@@ -725,7 +763,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             <View
               style={$members}
               testID="activity-members-section"
-              accessibilityLabel={`${memberAvatars.length} people in this activity`}
+              accessibilityLabel={translate("activity:people", { amount: memberAvatars.length })}
             >
               {memberAvatars.map((avatar) => {
                 const done = !!currentOccurrence && currentAttendance.has(avatar.key)
@@ -733,7 +771,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                   <View
                     key={avatar.key}
                     style={$member}
-                    accessibilityLabel={`${avatar.name}${done ? ", done" : ""}`}
+                    accessibilityLabel={`${avatar.name}${done ? translate("activity:done") : ""}`}
                   >
                     <View style={[$memberArt, done && $memberArtDone]}>
                       <View style={$memberSprite}>
@@ -764,7 +802,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             {currentOccurrence && renderMilestone(currentOccurrence, true)}
             {otherOpen.length > 0 && (
               <View style={$milestoneList}>
-                <Text text="ALSO OPEN" style={worldEyebrow} />
+                <Text text={translate("activity:alsoOpen")} style={worldEyebrow} />
                 {otherOpen.map((milestone) => renderMilestone(milestone, true))}
               </View>
             )}
@@ -779,17 +817,14 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             {!currentOccurrence && !upcoming.length ? (
               <View style={$empty} testID="activity-empty">
                 <Text
-                  text="Nothing planned yet"
+                  text={translate("actions:nothingPlanned")}
                   weight="semiBold"
                   style={activityWorldStyles.sectionTitle}
                 />
-                <Text
-                  text="Add a milestone: a chapter to finish, a run to do, a night to meet. Everyone marks it when they're done."
-                  style={activityWorldStyles.muted}
-                />
+                <Text text={translate("activity:addHint")} style={activityWorldStyles.muted} />
                 {user && activeIds.has(user.id) && (
                   <Button
-                    text="Add a milestone"
+                    text={translate("activity:add")}
                     testID="activity-plan-milestone"
                     preset="filled"
                     onPress={() => setEditor("plan")}
@@ -799,10 +834,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             ) : (
               <View style={$milestoneList}>
                 <View style={$listHeader}>
-                  <Text text="COMING UP" style={worldEyebrow} />
+                  <Text text={translate("activity:upcoming")} style={worldEyebrow} />
                   {user && activeIds.has(user.id) && (
                     <Button
-                      text="＋ Add milestone"
+                      text={translate("activity:plusMilestone")}
                       size="small"
                       testID="activity-plan-milestone"
                       onPress={() => setEditor("plan")}
@@ -813,7 +848,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                   <Text
                     key={schedule.id}
                     testID="activity-schedule-summary"
-                    text={`${schedule.configuration.name}: ${scheduleSummary(schedule.configuration)} · Eastern Time`}
+                    text={translate("activity:eastern", {
+                      label: schedule.configuration.name,
+                      time: scheduleSummary(schedule.configuration),
+                    })}
                     style={activityWorldStyles.muted}
                   />
                 ))}
@@ -827,20 +865,25 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                     onPress={() => setShowAllUpcoming(true)}
                   >
                     <Text
-                      text={`Show ${upcoming.length - UPCOMING_PREVIEW} more`}
+                      text={translate("actions:more", {
+                        amount: upcoming.length - UPCOMING_PREVIEW,
+                      })}
                       weight="semiBold"
                       style={$moreLink}
                     />
                   </Pressable>
                 )}
                 {!upcoming.length && (
-                  <Text text="Nothing else planned yet." style={activityWorldStyles.muted} />
+                  <Text
+                    text={translate("activity:nothingElse")}
+                    style={activityWorldStyles.muted}
+                  />
                 )}
               </View>
             )}
             {!!pastRewards.length && (
               <View style={$milestoneList} testID="activity-earned-rewards">
-                <Text text="EARLIER REWARDS" style={worldEyebrow} />
+                <Text text={translate("activity:earlier")} style={worldEyebrow} />
                 {pastRewards.map((milestone) => (
                   <View key={milestone.id} style={$section}>
                     <Text
@@ -855,7 +898,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             )}
             {!!notes && !!reachedMilestones.length && (
               <View style={$milestoneList} testID="activity-reached-milestones">
-                <Text text="DONE" style={worldEyebrow} />
+                <Text text={translate("activity:doneLabel")} style={worldEyebrow} />
                 {reachedMilestones.map((milestone) => {
                   const { date, time } = occurrenceLabels(
                     milestone.startAt,
@@ -880,7 +923,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             )}
           </>
         ) : !loading && !error ? (
-          <Text text="Activity not found." style={activityWorldStyles.body} />
+          <Text text={translate("activity:notFound")} style={activityWorldStyles.body} />
         ) : null}
       </Screen>
       <LinkedNoteEditorModal
@@ -917,7 +960,9 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           upgradeRosterNames={activeNames}
           initialUpgradeRosterNames={
             changing?.upgradeRequiredUserIds?.map((id) =>
-              firstName(data.users.find((member) => member.id === id)?.name ?? "Member"),
+              firstName(
+                data.users.find((member) => member.id === id)?.name ?? translate("actions:member"),
+              ),
             ) ?? []
           }
           cadence={cadenceFromSchedule(editor === "plan" ? undefined : schedules[0]?.configuration)}
@@ -939,7 +984,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
 
 /** "Any time" milestones have no date; show them as such once done. */
 function startAtLabel(date: string, time: string) {
-  return time ? `${date} · ${time}` : "No deadline"
+  return time ? `${date} · ${time}` : translate("activity:unlimited")
 }
 
 const $milestoneList: ViewStyle = { gap: 12 }

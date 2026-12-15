@@ -11,6 +11,7 @@ import Animated, {
 } from "react-native-reanimated"
 
 import { PixelArtSprite } from "@/components/BesideMark"
+import { languageIcon } from "@/components/LanguageSelector"
 import { Text } from "@/components/Text"
 import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
@@ -168,7 +169,7 @@ const flowerIcon: PixelArt = {
 }
 
 export type WorldPopupIcon =
-  "edit" | "walk" | "mail" | "sprout" | "flower" | "gift" | "account" | "logout"
+  "edit" | "walk" | "mail" | "sprout" | "flower" | "gift" | "account" | "language" | "logout"
 
 const icons: Record<WorldPopupIcon, PixelArt> = {
   edit: pencil,
@@ -178,6 +179,7 @@ const icons: Record<WorldPopupIcon, PixelArt> = {
   flower: flowerIcon,
   gift: giftIcon,
   account: accountIcon,
+  language: languageIcon,
   logout: doorIcon,
 }
 
@@ -798,7 +800,7 @@ export function AvatarEditControl({
   const actions: WorldPopupAction[] = [
     {
       key: "edit",
-      label: "Edit avatar",
+      label: translate("island:editAvatar"),
       testID: "homebase-edit-avatar",
       icon: "edit",
       onPress: () => {
@@ -822,8 +824,8 @@ export function AvatarEditControl({
           accessible
           focusable
           accessibilityRole="button"
-          accessibilityLabel="Your avatar"
-          accessibilityHint="Shows avatar and account options"
+          accessibilityLabel={translate("island:yourAvatar")}
+          accessibilityHint={translate("island:avatarOptions")}
           accessibilityState={{ expanded }}
           onPress={onToggle}
           onAccessibilityTap={onToggle}
@@ -840,7 +842,7 @@ export function AvatarEditControl({
           avoidRects={screenAvoid}
           buttonRef={editButton}
           testID="avatar-edit-popup"
-          dismissLabel="Close avatar options"
+          dismissLabel={translate("island:closeAvatar")}
           actions={actions}
           boxWidth={160}
           onDismiss={onToggle}

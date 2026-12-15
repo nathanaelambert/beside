@@ -1,4 +1,13 @@
 export const authEn = {
+  emailTaken: "An account with this email already exists.",
+  alreadySaved: "This account is already saved.",
+  incorrect: "Email or password is incorrect.",
+  missingInvite: "Invitation code was not found.",
+  unknownCode: "Invitation code was not found. Check the code and try again.",
+  inviteRetry: "Too many invitation checks. Try again later.",
+  inviteLimit: "Too many invitation checks. Try again in 15 minutes.",
+  signInLimit: "Too many sign-in attempts. Try again in 15 minutes.",
+  saveRequired: "Save your account to use this feature.",
   connectionError: "We couldn’t connect. Check your connection and try again.",
   unavailable: "The service is temporarily unavailable. Please try again later.",
   requestError: "We couldn’t complete your request. Please try again.",
@@ -66,6 +75,15 @@ export const authEn = {
 }
 
 export const authEs: typeof authEn = {
+  emailTaken: "Ya existe una cuenta con este correo electrónico.",
+  alreadySaved: "Esta cuenta ya está guardada.",
+  incorrect: "El correo electrónico o la contraseña son incorrectos.",
+  missingInvite: "No se encontró el código de invitación.",
+  unknownCode: "No se encontró la invitación. Revisa el código e inténtalo de nuevo.",
+  inviteRetry: "Demasiadas comprobaciones de invitación. Inténtalo más tarde.",
+  inviteLimit: "Demasiadas comprobaciones de invitación. Inténtalo de nuevo en 15 minutos.",
+  signInLimit: "Demasiados intentos de acceso. Inténtalo de nuevo en 15 minutos.",
+  saveRequired: "Guarda tu cuenta para usar esta función.",
   connectionError: "No pudimos conectarnos. Revisa tu conexión y vuelve a intentarlo.",
   unavailable: "El servicio no está disponible por el momento. Inténtalo más tarde.",
   requestError: "No pudimos completar tu solicitud. Vuelve a intentarlo.",

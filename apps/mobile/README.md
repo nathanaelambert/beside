@@ -9,6 +9,24 @@ pnpm install
 pnpm dev --filter=mobile
 ```
 
+## Interface language
+
+Use the globe on sign-in, registration or an invitation, or choose **Language**
+from your avatar menu on the island. **Automatic** uses the first English or
+Spanish locale in the device's preference list, falling back to English.
+Choosing **English** or **Español** overrides detection immediately, without
+restarting the app. The preference belongs to the device/browser, not the
+account. Returning to **Automatic** resumes device detection.
+
+Add interface copy to both languages in `app/i18n` and register new namespaces
+in `resources.ts`. Translate at render time. Use catalog IDs to localize built-in
+items and templates for display; keep user-entered names, notes, stored data
+and wire values unchanged. The other Ignite example locales are not complete
+Beside translations and are not offered by the selector.
+
+Run `pnpm --filter mobile test --runInBand test/i18n.test.ts` to check resource
+parity, interpolation, catalog coverage, language switching and formatting.
+
 ## Local iOS development
 
 The default mobile workflow is an **iPhone simulator running iOS 27**. On macOS,

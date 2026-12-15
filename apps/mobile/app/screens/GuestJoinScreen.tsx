@@ -12,6 +12,7 @@ import {
   AuthSwitchLink,
 } from "@/components/AuthLayout"
 import { useAuth } from "@/context/AuthContext"
+import { useLanguage } from "@/i18n/language"
 import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
@@ -127,8 +128,10 @@ function OpenInvitation({
   inviteCode,
   isGuest,
 }: Pick<Props, "navigation"> & { inviteCode?: string; isGuest: boolean }) {
+  useLanguage()
   const [attempt, setAttempt] = useState(0)
-  const [error, setError] = useState("")
+  const [failure, setFailure] = useState<unknown>()
+  const error = failure ? authErrorMessage(failure) : ""
   const [inviteRequiringAccount, setInviteRequiringAccount] = useState<string>()
 
   const goHome = useCallback(
@@ -147,7 +150,7 @@ function OpenInvitation({
         return
       }
       let active = true
-      setError("")
+      setFailure(undefined)
       setInviteRequiringAccount(undefined)
       const open = async () => {
         if (isGuest) {
@@ -162,7 +165,7 @@ function OpenInvitation({
       }
       void open().catch((cause: unknown) => {
         if (!active) return
-        setError(authErrorMessage(cause))
+        setFailure(cause)
       })
       return () => {
         active = false
