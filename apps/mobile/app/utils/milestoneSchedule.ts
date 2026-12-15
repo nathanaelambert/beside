@@ -150,9 +150,18 @@ export function milestoneHelp(form: Pick<ScheduleForm, "repeat" | "startDate">) 
   const subject =
     form.repeat === "weekly" && validDate(form.startDate)
       ? `Each ${weekdays[new Date(`${form.startDate}T12:00:00Z`).getUTCDay()]}`
-      : "Each occurrence"
+      : "Each date"
   const monthly = form.repeat === "monthly" || form.repeat === "monthly-weekday"
-  return `${subject} is its own milestone. Log within the window; missed ones fail automatically.${monthly ? " Monthly dates that don't exist are skipped." : ""}`
+  return `${subject} is its own check-in; if you miss one, catch the next.${monthly ? " Monthly dates that don't exist are skipped." : ""}`
+}
+
+/** One line saying when people can check in, e.g. "Check in between 5:00 PM and midnight." */
+export function windowHint(form: Pick<ScheduleForm, "startTime" | "endTime">) {
+  const end =
+    form.endTime === "00:00"
+      ? "midnight"
+      : `${timeLabel(form.endTime)}${form.endTime <= form.startTime ? " the next day" : ""}`
+  return `Everyone can check in between ${timeLabel(form.startTime)} and ${end}.`
 }
 
 export function overnightHint(form: ScheduleForm) {

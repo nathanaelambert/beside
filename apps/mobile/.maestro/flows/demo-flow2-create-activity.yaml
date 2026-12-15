@@ -41,7 +41,9 @@ name: Create the CivicTechWR Wednesday schedule
     id: milestone-name
 - assertTrue: ${maestro.copiedText === 'Hacknight attendance'}
 - hideKeyboard
-- assertVisible: "Nov 4, 2026"
+- tapOn:
+    id: milestone-timing-scheduled
+- assertVisible: "Today · Nov 4, 2026"
 - tapOn:
     id: schedule-repeat
 - scrollUntilVisible:
@@ -99,7 +101,7 @@ name: Create the CivicTechWR Wednesday schedule
       id: activity-save
     direction: DOWN
     speed: 50
-- assertVisible: "Every Wednesday · 5:00 PM – midnight · until Dec 31, 2026"
+- assertVisible: "Everyone can check in between 5:00 PM and midnight."
 - takeScreenshot: flow2-summary
 - evalScript: ${ (function() { var until = Date.now() + 2000; while (Date.now() < until) {} })() }
 - tapOn:
@@ -111,15 +113,17 @@ name: Create the CivicTechWR Wednesday schedule
 - assertVisible:
     id: activity-schedule-summary
 - assertNotVisible: "1 step"
-- assertVisible: "WHO'S IN"
-- assertVisible: "Open now"
+- assertVisible:
+    id: activity-members-section
+- assertVisible: "Open until midnight"
 - takeScreenshot: flow2-detail-top
 - evalScript: ${ (function() { var until = Date.now() + 3000; while (Date.now() < until) {} })() }
 - swipe:
     start: "50%, 78%"
     end: "50%, 52%"
     duration: 1400
-- assertVisible: "WHO'S IN"
+- assertVisible:
+    id: activity-members-section
 - assertVisible: "Wed, Nov 4"
 - takeScreenshot: flow2-detail
 - tapOn:

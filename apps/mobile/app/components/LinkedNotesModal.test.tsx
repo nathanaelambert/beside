@@ -34,7 +34,7 @@ it("lists each author's name and note", () => {
       updatedAt: "2026-11-30T13:00:00.000Z",
     },
   ])
-  expect(screen.getByText("Linked notes · First hike")).toBeTruthy()
+  expect(screen.getByText("Notes · First hike")).toBeTruthy()
   expect(screen.getAllByTestId("linked-note-row")).toHaveLength(2)
   expect(screen.getByText("Bob")).toBeTruthy()
   expect(screen.getByText("Made it to the top!")).toBeTruthy()
@@ -51,7 +51,7 @@ it("shows the empty state when no one else has written", () => {
 
 it("shows a loading state while unlocked notes are still fetching", () => {
   const { screen } = renderList([], true)
-  expect(screen.getByTestId("linked-notes-loading")).toHaveTextContent("Loading linked notes…")
+  expect(screen.getByTestId("linked-notes-loading")).toHaveTextContent("Loading notes…")
   expect(screen.queryByTestId("linked-notes-empty")).toBeNull()
 })
 

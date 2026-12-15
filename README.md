@@ -13,19 +13,19 @@ system flows](#how-beside-works) · [Run locally](#getting-started)
 flowchart LR
     A["Sign in"] --> B["Open your shared garden"]
     B --> C["Create or open an activity"]
-    C --> D["Set a milestone window"]
-    D --> E["Tap I was there when it opens"]
+    C --> D["Add a milestone: any time or on a schedule"]
+    D --> E["Check in or mark it done"]
     E --> F["See your progress and earn rewards together"]
 ```
 
-| I want to…                              | What happens                                                                                                                                                                 |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start or join a shared garden           | Register through the playground’s **Backend API** panel or the API. An invite code joins an existing home base; otherwise a new one is created. Then sign in to the app.     |
-| Plan something to do together           | Create an activity such as **Read together**. Set a milestone window once or repeat it on a schedule.                                                                        |
-| Check in                                | Open the activity, find the named active milestone at the top, and tap **I was there**. **Attendance recorded** confirms it was saved.                                       |
-| See the group's progress                | Open the same activity from another device or refresh it. The clients read the same home-base data; no live sync is required.                                                |
-| Earn a decoration                       | When all participants required for a reward complete its milestone, the shared garden earns the item once.                                                                   |
-| Experiment without changing shared data | Use the showcase to explore the concept or the playground's local model. The playground's **Backend API** panel is separate and does change the API data it is connected to. |
+| I want to…                              | What happens                                                                                                                                                                        |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start or join a shared garden           | Register through the playground’s **Backend API** panel or the API. An invite code joins an existing home base; otherwise a new one is created. Then sign in to the app.            |
+| Plan something to do together           | Create an activity from scratch or from an idea such as **Read a book together**. Add a first milestone that’s open any time, or scheduled once or on repeat. Rewards are optional. |
+| Check in                                | Open the activity, find the named active milestone at the top, and tap **Check in** (or a verb that fits, like **Mark as read**). A ✓ line confirms it was saved.                   |
+| See the group's progress                | Open the same activity from another device or refresh it. The clients read the same home-base data; no live sync is required.                                                       |
+| Earn a decoration                       | When all participants required for a reward complete its milestone, the shared garden earns the item once.                                                                          |
+| Experiment without changing shared data | Use the showcase to explore the concept or the playground's local model. The playground's **Backend API** panel is separate and does change the API data it is connected to.        |
 
 <details>
 <summary>System map: which apps share data?</summary>
@@ -107,7 +107,7 @@ sequenceDiagram
     App->>API: GET /state and GET /activities/{id}/schedules
     API-->>App: Milestones, attendance, and server time
     App-->>Member: Show active milestone before upcoming milestones
-    Member->>App: Tap I was there
+    Member->>App: Tap Check in
     App->>API: POST /logs without occurredAt, with retry key
     alt New check-in in an open window
         API->>DB: Save attendance at server time and apply progress

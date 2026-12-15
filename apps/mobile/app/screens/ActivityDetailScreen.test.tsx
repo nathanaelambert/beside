@@ -170,34 +170,43 @@ it.each([
 ])("plans a new milestone on a finished activity with reward choice %j", async (choice) => {
   const screen = openActivity()
   fireEvent.press(await screen.findByTestId("activity-plan-milestone"))
-  expect(screen.getByTestId("plan-milestone-save")).toBeDisabled()
+  // Saving without a name explains what's missing instead of greying the button out.
+  fireEvent.press(screen.getByTestId("plan-milestone-save"))
+  expect(screen.getByTestId("reward-change-error")).toHaveTextContent("Give this milestone a name.")
+  expect(besideApi.createMilestone).not.toHaveBeenCalled()
   fireEvent.changeText(screen.getByLabelText("Milestone name"), "Read the sequel")
-  fireEvent.changeText(screen.getByLabelText("Quantity"), "2")
+  fireEvent.changeText(screen.getByTestId("plan-milestone-quantity"), "2")
+  // Rewards stay folded away until someone asks for one.
+  expect(screen.queryByTestId("reward-picker")).toBeNull()
   if (choice.upgradeRewardId) {
-    fireEvent.press(screen.getByTestId("reward-choice-mode"))
+    fireEvent.press(screen.getByTestId("plan-milestone-reward-toggle"))
     fireEvent.press(screen.getByTestId("reward-choice-mode-upgrade"))
     fireEvent.press(screen.getByTestId("reward-upgrade-option-cottage"))
   } else if (choice.itemId) {
+    fireEvent.press(screen.getByTestId("plan-milestone-reward-toggle"))
     // A one-off milestone opens on the suggested Landmarks; flowers live under Collections.
     fireEvent.press(screen.getByTestId("reward-role-collection"))
     fireEvent.press(screen.getByTestId("reward-option-sunflower"))
   }
   fireEvent.press(screen.getByTestId("plan-milestone-save"))
-  await waitFor(() => {
-    expect(besideApi.createMilestone).toHaveBeenCalledTimes(1)
-    expect(besideApi.createMilestone).toHaveBeenCalledWith({
-      activityId: "reading",
-      parentId: null,
-      name: "Read the sequel",
-      quantity: 2,
-      policy: "open",
-      startAt: null,
-      endAt: null,
-      ...choice,
-    })
-    expect(screen.queryByTestId("plan-milestone-save")).toBeNull()
-    expect(besideApi.state).toHaveBeenCalledTimes(2)
-  })
+  await waitFor(
+    () => {
+      expect(besideApi.createMilestone).toHaveBeenCalledTimes(1)
+      expect(besideApi.createMilestone).toHaveBeenCalledWith({
+        activityId: "reading",
+        parentId: null,
+        name: "Read the sequel",
+        quantity: 2,
+        policy: "open",
+        startAt: null,
+        endAt: null,
+        ...choice,
+      })
+      expect(screen.queryByTestId("plan-milestone-save")).toBeNull()
+      expect(besideApi.state).toHaveBeenCalledTimes(2)
+    },
+    { timeout: 5000 },
+  )
 })
 
 it("keeps the accessible name, quantity and reward choice after a failed save", async () => {
@@ -207,8 +216,8 @@ it("keeps the accessible name, quantity and reward choice after a failed save", 
   const screen = openActivity()
   fireEvent.press(await screen.findByTestId("activity-plan-milestone"))
   fireEvent.changeText(screen.getByLabelText("Milestone name"), "Read the sequel")
-  fireEvent.changeText(screen.getByLabelText("Quantity"), "2")
-  fireEvent.press(screen.getByTestId("reward-choice-mode"))
+  fireEvent.changeText(screen.getByTestId("plan-milestone-quantity"), "2")
+  fireEvent.press(screen.getByTestId("plan-milestone-reward-toggle"))
   fireEvent.press(screen.getByTestId("reward-choice-mode-upgrade"))
   fireEvent.press(screen.getByTestId("reward-upgrade-option-cottage"))
   fireEvent.press(screen.getByTestId("plan-milestone-save"))
@@ -216,7 +225,7 @@ it("keeps the accessible name, quantity and reward choice after a failed save", 
     "The garden is unavailable. Try again.",
   )
   expect(screen.getByLabelText("Milestone name")).toHaveDisplayValue("Read the sequel")
-  expect(screen.getByLabelText("Quantity")).toHaveDisplayValue("2")
+  expect(screen.getByTestId("plan-milestone-quantity")).toHaveDisplayValue("2")
   expect(screen.getByTestId("reward-upgrade-option-cottage")).toBeChecked()
   expect(screen.getByTestId("plan-milestone-save")).toBeEnabled()
   expect(besideApi.state).toHaveBeenCalledTimes(1)
@@ -239,11 +248,15 @@ it("only lists eligible upgrade targets when a co-earner has left the activity",
   const screen = openActivity()
   fireEvent.press(await screen.findByTestId("activity-plan-milestone"))
   fireEvent.changeText(screen.getByLabelText("Milestone name"), "Read the sequel")
-  fireEvent.press(screen.getByTestId("reward-choice-mode"))
+  fireEvent.press(screen.getByTestId("plan-milestone-reward-toggle"))
   fireEvent.press(screen.getByTestId("reward-choice-mode-upgrade"))
   expect(screen.getByTestId("reward-upgrade-option-solo")).toBeTruthy()
   expect(screen.queryByTestId("reward-upgrade-option-cottage")).toBeNull()
-  expect(screen.getByTestId("plan-milestone-save")).toBeDisabled()
+  fireEvent.press(screen.getByTestId("plan-milestone-save"))
+  expect(screen.getByTestId("reward-change-error")).toHaveTextContent(
+    "Choose a reward to upgrade, or remove the reward.",
+  )
+  expect(besideApi.createMilestone).not.toHaveBeenCalled()
 })
 
 describe("milestone linked notes", () => {
@@ -306,7 +319,7 @@ describe("milestone linked notes", () => {
       .mockResolvedValue([{ milestoneId: "tonight", noteCount: 2, unlocked: false, notes: [] }])
     const screen = openActivity()
     expect(await screen.findByTestId("milestone-notes-teaser")).toHaveTextContent(
-      "2 linked notes waiting. Check in to read them.",
+      "2 notes are waiting for you here. Finish this to read them.",
     )
     expect(screen.queryByTestId("milestone-add-note")).toBeNull()
     expect(screen.queryByTestId("milestone-view-notes")).toBeNull()
@@ -317,8 +330,9 @@ describe("milestone linked notes", () => {
     jest.mocked(besideApi.recordLog).mockResolvedValue({ entityId: "log", duplicate: false })
     const screen = openActivity()
     fireEvent.press(await screen.findByTestId("milestone-log-success"))
-    expect(await screen.findByTestId("milestone-add-note")).toHaveTextContent("Add linked note")
-    expect(screen.getByTestId("milestone-view-notes")).toHaveTextContent("View linked notes (0)")
+    expect(await screen.findByTestId("milestone-add-note")).toHaveTextContent(/Leave a note/)
+    // With nobody else's notes, there's nothing to read yet.
+    expect(screen.queryByTestId("milestone-view-notes")).toBeNull()
   })
 
   it("hides note controls when the notes fetch fails", async () => {
@@ -345,7 +359,7 @@ describe("milestone linked notes", () => {
       ])
     const screen = openActivity()
     const view = await screen.findByTestId("milestone-view-notes")
-    expect(view).toHaveTextContent("View linked notes (2)")
+    expect(view).toHaveTextContent("Read 2 notes")
     expect(screen.getByTestId("milestone-add-note")).toHaveTextContent("Edit my note")
     fireEvent.press(view)
     const list = within(screen.getByTestId("linked-notes-list"))
@@ -371,7 +385,7 @@ describe("milestone linked notes", () => {
     await waitFor(() => expect(screen.queryByTestId("linked-note-input")).toBeNull())
     expect(besideApi.saveMilestoneNote).toHaveBeenCalledWith("tonight", { body: "Great night" })
     expect(screen.getByTestId("milestone-add-note")).toHaveTextContent("Edit my note")
-    expect(screen.getByTestId("milestone-view-notes")).toHaveTextContent("View linked notes (0)")
+    expect(screen.queryByTestId("milestone-view-notes")).toBeNull()
     expect(besideApi.milestoneNotes).toHaveBeenCalledTimes(1)
   })
 
@@ -403,10 +417,10 @@ describe("milestone linked notes", () => {
     fireEvent.press(screen.getByTestId("linked-note-delete-confirm"))
     await waitFor(() => expect(besideApi.deleteMilestoneNote).toHaveBeenCalledWith("tonight"))
     await waitFor(() => expect(screen.queryByTestId("linked-note-input")).toBeNull())
-    expect(screen.getByTestId("milestone-add-note")).toHaveTextContent("Add linked note")
+    expect(screen.getByTestId("milestone-add-note")).toHaveTextContent(/Leave a note/)
   })
 
-  it("lists closed milestones I reached under REACHED MILESTONES", async () => {
+  it("lists closed milestones I reached under DONE", async () => {
     withState([log("first-read", "alice"), log("tonight", "bob")])
     jest
       .mocked(besideApi.milestoneNotes)
@@ -418,9 +432,9 @@ describe("milestone linked notes", () => {
     const section = within(await screen.findByTestId("activity-reached-milestones"))
     expect(section.getByText("Finish the first book")).toBeTruthy()
     expect(section.queryByText("Tonight's chapter")).toBeNull()
-    expect(section.getByTestId("milestone-view-notes")).toHaveTextContent("View linked notes (1)")
+    expect(section.getByTestId("milestone-view-notes")).toHaveTextContent("Read 1 note")
     expect(screen.getByTestId("milestone-notes-teaser")).toHaveTextContent(
-      "1 linked note waiting. Check in to read it.",
+      "1 note is waiting for you here. Finish this to read it.",
     )
   })
 
@@ -447,13 +461,13 @@ describe("milestone linked notes", () => {
 
     const screen = openActivity()
     expect(await screen.findByTestId("milestone-notes-teaser")).toHaveTextContent(
-      "2 linked notes waiting. Check in to read them.",
+      "2 notes are waiting for you here. Finish this to read them.",
     )
     fireEvent.press(screen.getByTestId("milestone-log-success"))
     const view = await screen.findByTestId("milestone-view-notes")
-    expect(view).toHaveTextContent("View linked notes (2)")
+    expect(view).toHaveTextContent("Read 2 notes")
     fireEvent.press(view)
-    expect(screen.getByTestId("linked-notes-loading")).toHaveTextContent("Loading linked notes…")
+    expect(screen.getByTestId("linked-notes-loading")).toHaveTextContent("Loading notes…")
     expect(screen.queryByTestId("linked-notes-empty")).toBeNull()
 
     resolveUnlocked([

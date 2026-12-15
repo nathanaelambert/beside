@@ -78,6 +78,7 @@ export function MilestoneReward({
   onChange,
   onPlace,
   onView,
+  showCheckIns = true,
 }: {
   item: RewardItem
   status: RewardStatus
@@ -92,6 +93,8 @@ export function MilestoneReward({
   onChange?: () => void
   onPlace?: () => void
   onView?: () => void
+  /** False where the page already shows who's done, so only agreement rosters repeat. */
+  showCheckIns?: boolean
 }) {
   const names = roster.map((member) => firstName(member.name))
   const agreedNames = roster
@@ -133,7 +136,7 @@ export function MilestoneReward({
           />
         </View>
       </View>
-      {status !== "placed" && roster.length > 1 && (
+      {status !== "placed" && roster.length > 1 && (status === "proposed" || showCheckIns) && (
         <View style={$roster} accessibilityRole="list">
           {roster.map((member) => {
             const done =
@@ -314,7 +317,7 @@ const $card: ViewStyle = {
   padding: 12,
   gap: 12,
 }
-const $earned: ViewStyle = { borderColor: world.leaf, borderWidth: 2, padding: 11 }
+const $earned: ViewStyle = { borderColor: world.leaf }
 const $heading: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 12 }
 const $art: ViewStyle = {
   width: 72,

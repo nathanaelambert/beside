@@ -54,11 +54,14 @@ export function RewardTile({
   selected,
   count,
   onPress,
+  width,
 }: {
   item: RewardItem
   selected: boolean
   count: number
   onPress: () => void
+  /** Fills the grid's columns; defaults to the compact tile width. */
+  width?: number
 }) {
   return (
     <Pressable
@@ -67,7 +70,12 @@ export function RewardTile({
       accessibilityState={{ selected }}
       accessibilityLabel={`${item.name}. ${count ? `${count} already in your meadow.` : ""}`}
       onPress={onPress}
-      style={({ pressed }) => [$tile, selected && $tileSelected, pressed && $pressed]}
+      style={({ pressed }) => [
+        $tile,
+        width ? { width } : null,
+        selected && $tileSelected,
+        pressed && $pressed,
+      ]}
     >
       <View style={$tileArt}>
         <PixelArtSprite art={item.artifact} scale={2} />
@@ -96,6 +104,7 @@ export function RewardPicker({
   counts,
   rosterNames,
   proposerNote,
+  showNone = true,
 }: {
   items: RewardItem[]
   value: string | null
@@ -104,6 +113,8 @@ export function RewardPicker({
   counts: Map<string, number>
   rosterNames: string[]
   proposerNote?: string
+  /** False where removing the reward happens outside the picker (an optional disclosure). */
+  showNone?: boolean
 }) {
   const picked = items.find((item) => item.id === value)
   const hint = suggestion(cadence)
@@ -114,6 +125,12 @@ export function RewardPicker({
   const [role, setRole] = useState<RewardRole>(primary)
   const [category, setCategory] = useState<string | null>(null)
   const [limit, setLimit] = useState(rewardPickerPageSize)
+  const [gridWidth, setGridWidth] = useState(0)
+  // As many columns as fit at the compact width, then stretch tiles to fill the row.
+  const columns = Math.max(3, Math.floor((gridWidth + TILE_GAP) / (TILE_WIDTH + TILE_GAP)))
+  const tileWidth = gridWidth
+    ? Math.floor((gridWidth - TILE_GAP * (columns - 1)) / columns)
+    : undefined
 
   // A new cadence brings its own suggestion: open that role from the top.
   useEffect(() => {
@@ -145,21 +162,11 @@ export function RewardPicker({
 
   return (
     <View style={$root} testID="reward-picker">
-      <View style={$principle}>
-        <Text text="EQUAL VALUE" style={worldEyebrow} />
-        <Text
-          text="Every reward is worth the same: one milestone earns one. What makes it special is picking the one that fits."
-          style={activityWorldStyles.body}
-        />
-      </View>
-      <View style={$hintRow}>
-        <View style={$dot} />
-        <Text
-          text={hint.text}
-          style={[activityWorldStyles.muted, $flex]}
-          testID="reward-suggestion"
-        />
-      </View>
+      <Text
+        text={`Every reward counts the same. ${hint.text}`}
+        style={activityWorldStyles.muted}
+        testID="reward-suggestion"
+      />
       <View accessibilityRole="tablist" style={$tabs}>
         {tabs.map((tab) => {
           const selected = tab.role === activeTab?.role
@@ -179,7 +186,13 @@ export function RewardPicker({
                 weight={selected ? "semiBold" : "normal"}
                 style={[$tabText, selected && $tabTextSelected]}
               />
-              {suggested && <View style={[$tabDot, selected && $tabDotSelected]} />}
+              {suggested && (
+                <Text
+                  text="Suggested"
+                  style={[$tabNote, selected && $tabTextSelected]}
+                  accessibilityElementsHidden
+                />
+              )}
             </Pressable>
           )
         })}
@@ -212,21 +225,28 @@ export function RewardPicker({
               )
             })}
           </ScrollView>
-          <Text
-            text={activeCategory ? guideFor(activeCategory).fit : (activeTab?.fit ?? "")}
-            style={activityWorldStyles.muted}
-            testID="reward-category-fit"
-          />
+          {!!activeCategory && (
+            <Text
+              text={guideFor(activeCategory).fit}
+              style={activityWorldStyles.muted}
+              testID="reward-category-fit"
+            />
+          )}
         </View>
       )}
       <View accessibilityRole="radiogroup" style={$sections}>
-        <View style={$tiles} testID="reward-grid">
+        <View
+          style={$tiles}
+          testID="reward-grid"
+          onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}
+        >
           {visible.slice(0, shown).map((item) => (
             <RewardTile
               key={item.id}
               item={item}
               selected={item.id === value}
               count={counts.get(item.id) ?? 0}
+              width={tileWidth}
               onPress={() => onChange(item.id)}
             />
           ))}
@@ -244,18 +264,20 @@ export function RewardPicker({
             />
           </Pressable>
         )}
-        <Pressable
-          testID="reward-option-none"
-          accessibilityRole="radio"
-          accessibilityState={{ selected: !value }}
-          onPress={() => onChange(null)}
-          style={({ pressed }) => [$none, !value && $noneSelected, pressed && $pressed]}
-        >
-          <Text
-            text={value ? "No reward for this milestone" : "✓ No reward for this milestone"}
-            style={activityWorldStyles.body}
-          />
-        </Pressable>
+        {showNone && (
+          <Pressable
+            testID="reward-option-none"
+            accessibilityRole="radio"
+            accessibilityState={{ selected: !value }}
+            onPress={() => onChange(null)}
+            style={({ pressed }) => [$none, !value && $noneSelected, pressed && $pressed]}
+          >
+            <Text
+              text={value ? "No reward for this milestone" : "✓ No reward for this milestone"}
+              style={activityWorldStyles.body}
+            />
+          </Pressable>
+        )}
       </View>
       {picked ? (
         <View style={$summary} testID="reward-summary" accessibilityLiveRegion="polite">
@@ -292,11 +314,13 @@ export function RewardPicker({
           )}
           {!!proposerNote && <Text text={proposerNote} style={activityWorldStyles.muted} />}
         </View>
-      ) : (
+      ) : showNone ? (
         <Text
           text="No reward: this milestone still counts, it just won’t add anything to the meadow."
           style={activityWorldStyles.muted}
         />
+      ) : (
+        <Text text="Tap a keepsake to choose it." style={activityWorldStyles.muted} />
       )}
     </View>
   )
@@ -304,16 +328,6 @@ export function RewardPicker({
 
 const $root: ViewStyle = { gap: 16 }
 const $flex: ViewStyle & TextStyle = { flex: 1 }
-const $principle: ViewStyle = {
-  backgroundColor: world.meadow,
-  borderColor: world.meadowBorder,
-  borderWidth: worldShape.border,
-  borderRadius: worldShape.radius,
-  padding: 14,
-  gap: 4,
-}
-const $hintRow: ViewStyle = { flexDirection: "row", gap: 10, alignItems: "flex-start" }
-const $dot: ViewStyle = { width: 6, height: 6, backgroundColor: world.leaf, marginTop: 7 }
 const $sections: ViewStyle = { gap: 12 }
 const $section: ViewStyle = { gap: 8 }
 const $tabs: ViewStyle = {
@@ -327,19 +341,16 @@ const $tabs: ViewStyle = {
 }
 const $tab: ViewStyle = {
   flex: 1,
-  minHeight: 40,
-  flexDirection: "row",
+  minHeight: 44,
   alignItems: "center",
   justifyContent: "center",
-  gap: 5,
   borderRadius: worldShape.smallRadius,
   paddingHorizontal: 6,
 }
 const $tabSelected: ViewStyle = { backgroundColor: world.forest }
 const $tabText: TextStyle = { color: world.ink, fontSize: 13, lineHeight: 18 }
 const $tabTextSelected: TextStyle = { color: world.onForest }
-const $tabDot: ViewStyle = { width: 5, height: 5, backgroundColor: world.leaf }
-const $tabDotSelected: ViewStyle = { backgroundColor: world.onForest }
+const $tabNote: TextStyle = { color: world.leaf, fontSize: 10, lineHeight: 13 }
 const $chips: ViewStyle = { gap: 6, paddingVertical: 2 }
 const $chip: ViewStyle = {
   minHeight: 32,
@@ -362,9 +373,11 @@ const $more: ViewStyle = {
   borderColor: world.line,
   backgroundColor: world.panel,
 }
-const $tiles: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 8 }
+const TILE_WIDTH = 78
+const TILE_GAP = 8
+const $tiles: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: TILE_GAP }
 const $tile: ViewStyle = {
-  width: 78,
+  width: TILE_WIDTH,
   alignItems: "center",
   backgroundColor: world.panel,
   borderColor: world.line,

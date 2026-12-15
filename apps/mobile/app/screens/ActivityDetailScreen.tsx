@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, RefreshControl, View, ViewStyle } from "react-native"
+import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  TextStyle,
+  View,
+  ViewStyle,
+} from "react-native"
 import {
   ApiError,
   rewardLevel,
@@ -16,11 +23,8 @@ import {
   ActivityWorldHeader,
   activityWorldStyles,
   WorldButton as Button,
-  WorldSchedulePanel,
 } from "@/components/ActivityWorld"
 import { PixelArtSprite } from "@/components/BesideMark"
-import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
-import { buildGatheringScene } from "@/components/iso-world/scene"
 import { LinkedNoteEditorModal } from "@/components/LinkedNoteEditorModal"
 import { LinkedNotesModal, type LinkedNote } from "@/components/LinkedNotesModal"
 import { MilestoneReward, RewardLanded } from "@/components/MilestoneReward"
@@ -29,7 +33,7 @@ import { avatarThumbnailScale, detailedAvatar } from "@/components/pixel-world/d
 import { catalogue } from "@/components/pixel-world/scene"
 import {
   RewardChangeSheet,
-  type MilestoneDraft,
+  type MilestoneRequest,
   type MilestoneRewardChoice,
 } from "@/components/RewardChangeSheet"
 import { RewardChip } from "@/components/RewardChip"
@@ -44,6 +48,7 @@ import {
 } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
+import { completionCopy } from "@/utils/completionCopy"
 import {
   isWindowOpen,
   occurrenceLabels,
@@ -69,6 +74,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [refresh, setRefresh] = useState(0)
+  const [showAllUpcoming, setShowAllUpcoming] = useState(false)
   const [submitting, setSubmitting] = useState<string>()
   const [logError, setLogError] = useState("")
   const [confirmed, setConfirmed] = useState<Record<string, string>>({})
@@ -348,17 +354,19 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     return (
       <View style={$noteButtons}>
         <Button
-          text={mine ? "Edit my note" : "Add linked note"}
+          text={mine ? "Edit my note" : "＋ Leave a note"}
           size="small"
           testID="milestone-add-note"
           onPress={() => openNoteEditor(milestoneId)}
         />
-        <Button
-          text={`View linked notes (${others})`}
-          size="small"
-          testID="milestone-view-notes"
-          onPress={() => setNoteViewer(milestoneId)}
-        />
+        {others > 0 && (
+          <Button
+            text={`Read ${others} ${others === 1 ? "note" : "notes"}`}
+            size="small"
+            testID="milestone-view-notes"
+            onPress={() => setNoteViewer(milestoneId)}
+          />
+        )}
       </View>
     )
   }
@@ -368,7 +376,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     if (!count) return null
     return (
       <Text
-        text={`${count} linked ${count === 1 ? "note" : "notes"} waiting. Check in to read ${count === 1 ? "it" : "them"}.`}
+        text={`${count} ${count === 1 ? "note is" : "notes are"} waiting for you here. Finish this to read ${count === 1 ? "it" : "them"}.`}
         testID="milestone-notes-teaser"
         style={activityWorldStyles.muted}
       />
@@ -403,21 +411,15 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     }
   }
 
-  async function saveMilestone(choice: MilestoneDraft | MilestoneRewardChoice) {
+  async function saveMilestone(choice: MilestoneRequest | MilestoneRewardChoice) {
     if (!editor || savingMilestone.current) return
     savingMilestone.current = true
     setChangeSaving(true)
     setChangeError("")
     try {
-      if ("name" in choice) {
-        await besideApi.createMilestone({
-          ...choice,
-          activityId,
-          parentId: null,
-          policy: "open",
-          startAt: null,
-          endAt: null,
-        })
+      if ("kind" in choice) {
+        if (choice.kind === "schedule") await besideApi.createSchedule(activityId, choice.input)
+        else await besideApi.createMilestone({ ...choice.input, activityId })
       } else if (changing) {
         await besideApi.updateMilestone(changing.id, choice)
       }
@@ -565,29 +567,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         onChange={changeable(milestone) ? () => setEditor(milestone) : undefined}
         onPlace={() => placeReward(reward.id)}
         onView={() => viewReward(reward.id)}
+        showCheckIns={milestone.id !== currentOccurrence?.id}
       />
     )
   }
   const confirmedAttendee = currentOccurrence && confirmed[currentOccurrence.id]
   if (confirmedAttendee) currentAttendance.add(confirmedAttendee)
-  const attendeeKey = memberAvatars
-    .filter((avatar) => currentAttendance.has(avatar.key))
-    .map((avatar) => avatar.key)
-    .join(",")
-  const plot = useMemo(
-    () =>
-      buildGatheringScene(
-        memberAvatars.filter((avatar) => attendeeKey.split(",").includes(avatar.key)),
-      ),
-    // memberAvatars is rebuilt every render; the attendee keys capture what is drawn.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [attendeeKey, data],
-  )
-  const [plotWidth, setPlotWidth] = useState(0)
-  const plotZoom = plotWidth >= plot.frame.width * 3 ? 3 : plotWidth >= plot.frame.width * 2 ? 2 : 1
-  const plotHeight = Math.min(plot.frame.height * plotZoom, 240)
-
-  async function logAttendance(milestoneId: string) {
+  async function logAttendance(milestoneId: string, logTitle: string) {
     if (!user || submittingRef.current) return
     submittingRef.current = true
     setSubmitting(milestoneId)
@@ -596,7 +582,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       await besideApi.recordLog({
         milestoneId,
         isSuccess: true,
-        title: "I was there",
+        title: logTitle,
         durationMinutes: 0,
         origin: "manual",
         externalKey: `attendance:${milestoneId}`,
@@ -611,10 +597,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       if (closed || notStarted) setRefresh((value) => value + 1)
       setLogError(
         closed
-          ? "This session has ended."
+          ? "This check-in window has closed."
           : notStarted
-            ? "This session hasn’t started yet."
-            : reason || "Could not save your attendance. Please try again.",
+            ? "This check-in window hasn’t opened yet."
+            : reason || "Could not save that. Please try again.",
       )
     } finally {
       submittingRef.current = false
@@ -628,6 +614,17 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     const { date, time } = occurrenceLabels(startAt, endAt, timeZone)
     const done = open && reached(id)
     const saving = submitting === id
+    const copy = completionCopy(activity?.unit, !!endAt)
+    const attendance = open ? attendanceMembers(data?.logs ?? [], id) : new Set<string>()
+    if (primary && confirmedAttendee) attendance.add(confirmedAttendee)
+    const everyone = open && members.length > 0 && members.every((m) => attendance.has(m.id))
+    const when = !startAt
+      ? everyone
+        ? "Everyone's done"
+        : "Any time"
+      : open
+        ? `Open until ${time.split(" – ")[1] ?? "later"}`
+        : `${date} · ${time}`
     return (
       <View
         key={id}
@@ -635,18 +632,32 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         testID={primary ? "activity-active-milestone" : undefined}
       >
         <View style={$occurrenceHeading}>
-          <Text text={name} weight="semiBold" style={activityWorldStyles.sectionTitle} />
-          {open && <Text text="Open now" style={activityWorldStyles.muted} />}
+          <Text
+            text={name}
+            weight="semiBold"
+            style={[activityWorldStyles.sectionTitle, $flexShrink]}
+          />
+          <View style={[$badge, open && !everyone && $badgeOpen]}>
+            <Text text={when} style={[$badgeText, open && !everyone && $badgeTextOpen]} />
+          </View>
         </View>
-        <Text text={time ? `${date} · ${time}` : date} style={activityWorldStyles.muted} />
+        {open && !!startAt && <Text text={`${date} · ${time}`} style={activityWorldStyles.muted} />}
         {quantity > 1 && activity && (
           <Text text={quantityLabel(quantity, activity.unit)} style={activityWorldStyles.muted} />
+        )}
+        {open && members.length > 1 && !everyone && (
+          <Text
+            text={`${members.filter((m) => attendance.has(m.id)).length} of ${members.length} done`}
+            style={activityWorldStyles.muted}
+            testID={primary ? "activity-plot-caption" : undefined}
+          />
         )}
         {done ? (
           <>
             <View testID="milestone-done" accessibilityLiveRegion="polite">
               <Text
-                text="✓ Attendance recorded"
+                text={`✓ ${copy.done}`}
+                weight="medium"
                 style={{ ...activityWorldStyles.body, color: world.leaf }}
               />
             </View>
@@ -655,11 +666,11 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         ) : open && user ? (
           <>
             <Button
-              text={saving ? "Saving attendance…" : "I was there"}
+              text={saving ? copy.busy : copy.action}
               testID="milestone-log-success"
               preset="filled"
               disabled={!!submitting}
-              onPress={() => void logAttendance(id)}
+              onPress={() => void logAttendance(id, copy.logTitle)}
             />
             {renderNoteTeaser(id)}
           </>
@@ -708,6 +719,40 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
               style={activityWorldStyles.title}
               testID="activity-detail-name"
             />
+            {!!activity.description && (
+              <Text text={activity.description} style={activityWorldStyles.body} />
+            )}
+            <View
+              style={$members}
+              testID="activity-members-section"
+              accessibilityLabel={`${memberAvatars.length} people in this activity`}
+            >
+              {memberAvatars.map((avatar) => {
+                const done = !!currentOccurrence && currentAttendance.has(avatar.key)
+                return (
+                  <View
+                    key={avatar.key}
+                    style={$member}
+                    accessibilityLabel={`${avatar.name}${done ? ", done" : ""}`}
+                  >
+                    <View style={[$memberArt, done && $memberArtDone]}>
+                      <View style={$memberSprite}>
+                        <PixelArtSprite
+                          art={avatar.frames.idle}
+                          scale={avatarThumbnailScale(avatar, 2.5)}
+                        />
+                      </View>
+                    </View>
+                    {done && (
+                      <View style={$memberCheck} testID={`member-done-${avatar.key}`}>
+                        <Text text="✓" style={$memberCheckText} />
+                      </View>
+                    )}
+                    <Text text={firstName(avatar.name)} numberOfLines={1} style={$memberName} />
+                  </View>
+                )
+              })}
+            </View>
             {landedReward && landedItem && landedMilestone && (
               <RewardLanded
                 item={landedItem}
@@ -716,36 +761,6 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                 onDismiss={() => setLanded(undefined)}
               />
             )}
-            <View
-              testID="activity-plot"
-              style={[$plot, { height: plotHeight || 200 }]}
-              onLayout={(event) => setPlotWidth(event.nativeEvent.layout.width)}
-            >
-              {plotWidth > 0 && (
-                <IsoWorldCanvas
-                  width={plotWidth}
-                  height={plotHeight}
-                  map={plot.map}
-                  frame={plot.frame}
-                  drawables={plot.drawables}
-                  zoom={plotZoom}
-                  focus={{ u: 2.2, v: 1.6 }}
-                  interactive={false}
-                  accessibilityLabel={`${currentAttendance.size} of ${memberAvatars.length} friends checked in.`}
-                />
-              )}
-              <View pointerEvents="none" style={$plotLabel}>
-                <Text
-                  testID="activity-plot-caption"
-                  text={
-                    currentOccurrence
-                      ? `${currentAttendance.size} of ${memberAvatars.length} checked in`
-                      : "No session open"
-                  }
-                  style={$plotLabelText}
-                />
-              </View>
-            </View>
             {currentOccurrence && renderMilestone(currentOccurrence, true)}
             {otherOpen.length > 0 && (
               <View style={$milestoneList}>
@@ -761,59 +776,71 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                 style={activityWorldStyles.error}
               />
             )}
-            {!!activity.description && (
-              <Text text={activity.description} style={activityWorldStyles.body} />
-            )}
-            {schedules.map((schedule) => (
-              <WorldSchedulePanel
-                key={schedule.id}
-                name={schedule.configuration.name}
-                summary={scheduleSummary(schedule.configuration)}
-                timeZone={schedule.configuration.timeZone}
-                testID="activity-schedule-summary"
-              />
-            ))}
-            <View style={$membersSection} testID="activity-members-section">
-              <Text text="WHO'S IN" style={worldEyebrow} />
-              <View style={$members}>
-                {memberAvatars.map((avatar) => (
-                  <View key={avatar.key} style={$member} accessibilityLabel={avatar.name}>
-                    <PixelArtSprite
-                      art={avatar.frames.idle}
-                      scale={avatarThumbnailScale(avatar, 3)}
-                    />
-                    <Text
-                      text={avatar.name.trim().split(/\s+/)[0]}
-                      style={activityWorldStyles.muted}
-                    />
-                    {currentAttendance.has(avatar.key) && (
-                      <Text
-                        text="✓ Done"
-                        testID={`member-done-${avatar.key}`}
-                        style={{ ...activityWorldStyles.muted, color: world.leaf }}
-                      />
-                    )}
-                  </View>
-                ))}
-              </View>
-            </View>
-            <View style={$milestoneList}>
-              {user && activeIds.has(user.id) && (
-                <Button
-                  text="Plan milestone"
-                  testID="activity-plan-milestone"
-                  onPress={() => setEditor("plan")}
+            {!currentOccurrence && !upcoming.length ? (
+              <View style={$empty} testID="activity-empty">
+                <Text
+                  text="Nothing planned yet"
+                  weight="semiBold"
+                  style={activityWorldStyles.sectionTitle}
                 />
-              )}
-              <Text text="UPCOMING MILESTONES" style={worldEyebrow} />
-              {upcoming.map((milestone) => renderMilestone(milestone))}
-              {!upcoming.length && (
-                <Text text="No upcoming milestones." style={activityWorldStyles.muted} />
-              )}
-            </View>
+                <Text
+                  text="Add a milestone: a chapter to finish, a run to do, a night to meet. Everyone marks it when they're done."
+                  style={activityWorldStyles.muted}
+                />
+                {user && activeIds.has(user.id) && (
+                  <Button
+                    text="Add a milestone"
+                    testID="activity-plan-milestone"
+                    preset="filled"
+                    onPress={() => setEditor("plan")}
+                  />
+                )}
+              </View>
+            ) : (
+              <View style={$milestoneList}>
+                <View style={$listHeader}>
+                  <Text text="COMING UP" style={worldEyebrow} />
+                  {user && activeIds.has(user.id) && (
+                    <Button
+                      text="＋ Add milestone"
+                      size="small"
+                      testID="activity-plan-milestone"
+                      onPress={() => setEditor("plan")}
+                    />
+                  )}
+                </View>
+                {schedules.map((schedule) => (
+                  <Text
+                    key={schedule.id}
+                    testID="activity-schedule-summary"
+                    text={`${schedule.configuration.name}: ${scheduleSummary(schedule.configuration)} · Eastern Time`}
+                    style={activityWorldStyles.muted}
+                  />
+                ))}
+                {(showAllUpcoming ? upcoming : upcoming.slice(0, UPCOMING_PREVIEW)).map(
+                  (milestone) => renderMilestone(milestone),
+                )}
+                {!showAllUpcoming && upcoming.length > UPCOMING_PREVIEW && (
+                  <Pressable
+                    accessibilityRole="button"
+                    testID="activity-upcoming-more"
+                    onPress={() => setShowAllUpcoming(true)}
+                  >
+                    <Text
+                      text={`Show ${upcoming.length - UPCOMING_PREVIEW} more`}
+                      weight="semiBold"
+                      style={$moreLink}
+                    />
+                  </Pressable>
+                )}
+                {!upcoming.length && (
+                  <Text text="Nothing else planned yet." style={activityWorldStyles.muted} />
+                )}
+              </View>
+            )}
             {!!pastRewards.length && (
               <View style={$milestoneList} testID="activity-earned-rewards">
-                <Text text="PAST REWARDS" style={worldEyebrow} />
+                <Text text="EARLIER REWARDS" style={worldEyebrow} />
                 {pastRewards.map((milestone) => (
                   <View key={milestone.id} style={$section}>
                     <Text
@@ -828,7 +855,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             )}
             {!!notes && !!reachedMilestones.length && (
               <View style={$milestoneList} testID="activity-reached-milestones">
-                <Text text="REACHED MILESTONES" style={worldEyebrow} />
+                <Text text="DONE" style={worldEyebrow} />
                 {reachedMilestones.map((milestone) => {
                   const { date, time } = occurrenceLabels(
                     milestone.startAt,
@@ -843,22 +870,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                         style={activityWorldStyles.sectionTitle}
                       />
                       <View style={$reachedRow}>
-                        <Text
-                          text={time ? `${date} · ${time}` : date}
-                          style={activityWorldStyles.muted}
-                        />
+                        <Text text={startAtLabel(date, time)} style={activityWorldStyles.muted} />
                         {renderNoteControls(milestone.id)}
                       </View>
                     </View>
                   )
                 })}
               </View>
-            )}
-            {!!schedules.length && (
-              <Text
-                text="Occurrences are generated up to 35 days ahead. Pull to refresh for the latest milestones."
-                style={activityWorldStyles.muted}
-              />
             )}
           </>
         ) : !loading && !error ? (
@@ -889,7 +907,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
       />
       {data && editor && (
         <RewardChangeSheet
-          {...(editor === "plan" ? { plan: true as const } : {})}
+          {...(editor === "plan" ? { plan: true as const, unit: activity?.unit } : {})}
           visible
           milestoneName={changing?.name}
           items={data.rewardItems}
@@ -912,14 +930,69 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
             setEditor(undefined)
             setChangeError("")
           }}
-          onSave={(choice: MilestoneDraft | MilestoneRewardChoice) => void saveMilestone(choice)}
+          onSave={(choice: MilestoneRequest | MilestoneRewardChoice) => void saveMilestone(choice)}
         />
       )}
     </View>
   )
 }
 
+/** "Any time" milestones have no date; show them as such once done. */
+function startAtLabel(date: string, time: string) {
+  return time ? `${date} · ${time}` : "No deadline"
+}
+
 const $milestoneList: ViewStyle = { gap: 12 }
+const $flexShrink: ViewStyle = { flexShrink: 1 }
+const $listHeader: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+}
+const $empty: ViewStyle = {
+  gap: 10,
+  padding: 18,
+  borderRadius: worldShape.radius,
+  borderWidth: 1,
+  borderStyle: "dashed",
+  borderColor: world.line,
+}
+const $badge: ViewStyle = {
+  paddingHorizontal: 8,
+  paddingVertical: 2,
+  borderRadius: worldShape.smallRadius,
+  backgroundColor: world.meadow,
+}
+const $badgeOpen: ViewStyle = { backgroundColor: world.forest }
+const $badgeText: TextStyle = { color: world.text, fontSize: 12, lineHeight: 18 }
+const $badgeTextOpen: TextStyle = { color: world.onForest }
+const $memberArt: ViewStyle = {
+  width: 52,
+  height: 52,
+  borderRadius: 26,
+  overflow: "hidden",
+  alignItems: "center",
+  backgroundColor: world.meadow,
+  borderWidth: 2,
+  borderColor: world.meadowBorder,
+}
+const $memberSprite: ViewStyle = { marginTop: 4 }
+const $memberCheck: ViewStyle = {
+  position: "absolute",
+  top: 34,
+  right: 2,
+  width: 20,
+  height: 20,
+  borderRadius: 10,
+  backgroundColor: world.leaf,
+  borderWidth: 2,
+  borderColor: world.paper,
+  alignItems: "center",
+  justifyContent: "center",
+}
+const $memberCheckText: TextStyle = { color: world.onForest, fontSize: 10, lineHeight: 12 }
+const $memberArtDone: ViewStyle = { borderColor: world.leaf }
+const $memberName: TextStyle = { color: world.muted, fontSize: 12, lineHeight: 16 }
 const $noteButtons: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 8 }
 const $reachedRow: ViewStyle = {
   flexDirection: "row",
@@ -937,22 +1010,9 @@ const $addReward: ViewStyle = {
   borderColor: world.line,
   borderRadius: worldShape.radius,
 }
-const $plot: ViewStyle = {
-  backgroundColor: world.sea,
-  borderRadius: worldShape.radius,
-  overflow: "hidden",
-}
-const $plotLabel: ViewStyle = {
-  position: "absolute",
-  left: 10,
-  top: 10,
-  backgroundColor: world.panel,
-  borderRadius: worldShape.smallRadius,
-  paddingHorizontal: 10,
-  paddingVertical: 5,
-}
-const $plotLabelText = { color: world.text, fontSize: 11, lineHeight: 16 }
 const $section: ViewStyle = { borderTopWidth: 1, borderColor: world.line, paddingTop: 16, gap: 8 }
+const UPCOMING_PREVIEW = 3
+const $moreLink: TextStyle = { color: world.forest, paddingVertical: 6 }
 const $active: ViewStyle = {
   backgroundColor: world.panel,
   borderWidth: 1,
@@ -965,6 +1025,5 @@ const $occurrenceHeading: ViewStyle = {
   flexWrap: "wrap",
   gap: 8,
 }
-const $membersSection: ViewStyle = { gap: 12 }
-const $members: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 16 }
-const $member: ViewStyle = { width: 64, alignItems: "center", gap: 6 }
+const $members: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 12 }
+const $member: ViewStyle = { width: 64, alignItems: "center", gap: 4 }

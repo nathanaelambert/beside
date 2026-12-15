@@ -1,39 +1,51 @@
 import { useEffect, useRef, useState } from "react"
-import { ActivityIndicator, View } from "react-native"
+import { ActivityIndicator, Pressable, TextStyle, View, ViewStyle } from "react-native"
 import type { ApiState } from "@beside/api-client"
 
 import {
   ActivityWorldHeader,
   activityWorldStyles,
   WorldButton as Button,
-  WorldSchedulePanel,
   WorldTextField as TextField,
 } from "@/components/ActivityWorld"
-import { FormChoice, MilestoneScheduleFields } from "@/components/MilestoneScheduleFields"
-import { RewardPicker } from "@/components/RewardPicker"
+import { MilestoneDraftFields } from "@/components/MilestoneDraftFields"
+import { NumberField } from "@/components/MilestoneScheduleFields"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
+import {
+  ChoiceChips,
+  Disclosure,
+  FormSection,
+  formStyles,
+  StepDots,
+  StickyFooter,
+} from "@/components/WorldForm"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
-import { world, worldEyebrow } from "@/theme/world"
-import {
-  initialScheduleForm,
-  scheduleFormToInput,
-  scheduleSummary,
-} from "@/utils/milestoneSchedule"
-import { cadenceFromForm, firstName, meadowCounts } from "@/utils/rewardChoice"
+import { world } from "@/theme/world"
+import { draftToRequest, initialMilestoneDraft } from "@/utils/milestoneDraft"
+import { firstName, meadowCounts } from "@/utils/rewardChoice"
+
+/** The template that stands for "no template": a flexible project in steps. */
+const SCRATCH = "custom-project"
+/** Ideas shown before "More ideas". */
+const IDEAS_SHOWN = 5
 
 export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<"ActivityCreate">) {
   const [data, setData] = useState<ApiState>()
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
   const [error, setError] = useState("")
+  const [nameError, setNameError] = useState("")
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
-  const [templateId, setTemplateId] = useState("")
-  const [target, setTarget] = useState("1")
-  const [step, setStep] = useState<"activity" | "milestone" | "reward">("activity")
-  const [form, setForm] = useState(initialScheduleForm)
-  const [itemId, setItemId] = useState<string | null>(null)
+  const [descriptionOpen, setDescriptionOpen] = useState(false)
+  const [templateId, setTemplateId] = useState(SCRATCH)
+  const [allIdeas, setAllIdeas] = useState(false)
+  const [goalOpen, setGoalOpen] = useState(false)
+  const [target, setTarget] = useState("")
+  const [step, setStep] = useState<"activity" | "milestone">("activity")
+  const [draft, setDraft] = useState(() => initialMilestoneDraft())
   const [saving, setSaving] = useState(false)
   const [createdActivityId, setCreatedActivityId] = useState<string>()
   const savingRef = useRef(false)
@@ -51,22 +63,20 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
   useEffect(() => {
     let active = true
     setLoading(true)
-    setError("")
+    setLoadError("")
     besideApi
       .state()
       .then((state) => {
         if (!active) return
         setData(state)
-        setTemplateId(
-          (current) =>
-            current ||
-            state.activityTemplates.find((t) => t.id === "custom-project")?.id ||
-            state.activityTemplates[0]?.id ||
-            "",
+        setTemplateId((current) =>
+          state.activityTemplates.some((t) => t.id === current)
+            ? current
+            : (state.activityTemplates[0]?.id ?? ""),
         )
       })
       .catch((e: unknown) => {
-        if (active) setError(e instanceof Error ? e.message : "Could not load activity types.")
+        if (active) setLoadError(e instanceof Error ? e.message : "Could not load activity ideas.")
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -76,61 +86,67 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
     }
   }, [loadAttempt])
 
+  function chooseTemplate(id: string) {
+    setTemplateId(id)
+    setTarget("")
+  }
+
+  /** The personal goal: what someone typed, else the template's own suggestion. */
+  function goal() {
+    return goalOpen && target.trim() ? Number(target) : (template?.target ?? 1)
+  }
+
   function next() {
     if (!name.trim()) {
-      setError("Give your activity a name.")
+      setNameError("Give your activity a name.")
       return
     }
     if (!template || !homebase) {
-      setError("Choose an activity type and a home base you belong to.")
+      setError("We couldn't find this home base. Go back and try again.")
       return
     }
-    if (!Number.isFinite(Number(target)) || Number(target) <= 0) {
-      setError("Enter a personal target greater than zero.")
+    const value = goal()
+    if (!Number.isFinite(value) || value <= 0) {
+      setError("Enter a goal above zero, or remove it.")
       return
     }
     setError("")
+    setNameError("")
     setStep("milestone")
   }
 
-  function chooseReward() {
-    try {
-      scheduleFormToInput(form)
-    } catch (e) {
-      setError((e as Error).message)
-      return
-    }
-    setError("")
-    setStep("reward")
+  async function ensureActivity() {
+    if (createdActivityId) return createdActivityId
+    const result = await besideApi.createActivity({
+      templateId,
+      name: name.trim(),
+      description: descriptionOpen ? description.trim() : "",
+      connectionId: route.params.connectionId,
+      subjectIds: [],
+      target: goal(),
+    })
+    setCreatedActivityId(result.entityId)
+    return result.entityId
   }
 
-  async function save() {
+  async function save(withMilestone: boolean) {
     if (savingRef.current) return
     setError("")
-    let input
-    try {
-      input = { ...scheduleFormToInput(form), itemId }
-    } catch (e) {
-      setError((e as Error).message)
-      return
+    let request
+    if (withMilestone) {
+      try {
+        request = draftToRequest(draft, name)
+      } catch (e) {
+        setError((e as Error).message)
+        return
+      }
     }
     savingRef.current = true
     setSaving(true)
     try {
-      let activityId = createdActivityId
-      if (!activityId) {
-        const result = await besideApi.createActivity({
-          templateId,
-          name: name.trim(),
-          description: description.trim(),
-          connectionId: route.params.connectionId,
-          subjectIds: [],
-          target: Number(target),
-        })
-        activityId = result.entityId
-        setCreatedActivityId(activityId)
-      }
-      await besideApi.createSchedule(activityId, input)
+      const activityId = await ensureActivity()
+      if (request?.kind === "schedule") await besideApi.createSchedule(activityId, request.input)
+      else if (request) await besideApi.createMilestone({ ...request.input, activityId })
       navigation.replace("ActivityDetail", { activityId })
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save. Please try again.")
@@ -140,25 +156,21 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
     }
   }
 
-  let summary = "Choose the dates and times for your milestone."
-  try {
-    summary = scheduleSummary(scheduleFormToInput(form))
-  } catch {
-    /* Validation appears on save. */
-  }
+  const ideas = (data?.activityTemplates ?? []).filter((t) => t.id !== SCRATCH)
+  const selectedIdeaIndex = ideas.findIndex((t) => t.id === templateId)
+  const shownIdeas = allIdeas ? ideas : ideas.slice(0, Math.max(IDEAS_SHOWN, selectedIdeaIndex + 1))
+  const unit = template?.unit ?? "steps"
 
   return (
     <View style={activityWorldStyles.root}>
       <ActivityWorldHeader
-        text={step === "reward" || (step === "milestone" && !createdActivityId) ? "Back" : "Close"}
+        chevron={step === "milestone" && !createdActivityId}
+        text={step === "milestone" && !createdActivityId ? "Back" : "Cancel"}
         onPress={
           saving
             ? undefined
             : () => {
-                if (step === "reward") {
-                  setStep("milestone")
-                  setError("")
-                } else if (createdActivityId)
+                if (createdActivityId)
                   navigation.replace("ActivityDetail", { activityId: createdActivityId })
                 else if (step === "milestone") {
                   setStep("activity")
@@ -166,160 +178,214 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
                 } else navigation.goBack()
               }
         }
+        right={
+          step === "milestone"
+            ? {
+                text: "Skip",
+                testID: "milestone-skip",
+                onPress: saving ? undefined : () => void save(false),
+              }
+            : undefined
+        }
       />
       <Screen
         key={step}
         preset="scroll"
-        safeAreaEdges={["bottom"]}
+        safeAreaEdges={[]}
         backgroundColor={world.paper}
-        contentContainerStyle={activityWorldStyles.content}
+        contentContainerStyle={[activityWorldStyles.content, $content]}
       >
         {loading ? (
-          <ActivityIndicator color={world.forest} accessibilityLabel="Loading activity types" />
+          <ActivityIndicator color={world.forest} accessibilityLabel="Loading activity ideas" />
         ) : !data ? (
           <>
-            <Text text={error} accessibilityRole="alert" style={activityWorldStyles.error} />
+            <Text text={loadError} accessibilityRole="alert" style={activityWorldStyles.error} />
             <Button text="Try again" onPress={() => setLoadAttempt((n) => n + 1)} />
           </>
         ) : step === "activity" ? (
           <>
-            <Text
-              text={`${homebase?.name ?? "Home base"} · ACTIVITY`.toUpperCase()}
-              style={worldEyebrow}
-            />
-            <Text text="New activity" weight="semiBold" style={activityWorldStyles.title} />
-            <TextField
-              label="Activity name"
-              testID="activity-name"
-              value={name}
-              maxLength={200}
-              autoCorrect={false}
-              spellCheck={false}
-              onChangeText={setName}
-              placeholder="What will you do together?"
-            />
-            <FormChoice
-              label="Activity type"
-              testID="activity-template"
-              value={templateId}
-              options={data.activityTemplates.map((t) => ({ value: t.id, label: t.name }))}
-              onChange={setTemplateId}
-            />
-            <TextField
-              label={`My target (${template?.unit ?? "units"})`}
-              testID="activity-target"
-              keyboardType="decimal-pad"
-              value={target}
-              onChangeText={setTarget}
-              helper="Your personal goal for this activity."
-            />
-            <TextField
-              label="Description (optional)"
-              testID="activity-description"
-              value={description}
-              maxLength={2000}
-              multiline
-              onChangeText={setDescription}
-            />
+            <View style={$heading}>
+              <StepDots step={1} total={2} />
+              <Text text="New activity" weight="semiBold" style={activityWorldStyles.title} />
+              <Text
+                text={`Something to do together with ${homebase?.name ?? "your home base"}.`}
+                style={activityWorldStyles.body}
+              />
+            </View>
+            <View style={$field}>
+              <TextField
+                label="Name"
+                testID="activity-name"
+                value={name}
+                maxLength={200}
+                autoCorrect={false}
+                spellCheck={false}
+                onChangeText={(v) => {
+                  setName(v)
+                  if (nameError) setNameError("")
+                }}
+                placeholder="e.g. Board game night"
+                status={nameError ? "error" : undefined}
+                inputWrapperStyle={nameError ? $inputError : undefined}
+                returnKeyType="next"
+                onSubmitEditing={next}
+              />
+              {!!nameError && (
+                <Text
+                  text={nameError}
+                  testID="activity-name-error"
+                  accessibilityRole="alert"
+                  style={formStyles.error}
+                />
+              )}
+            </View>
+
+            <FormSection
+              title="Start from"
+              hint="Start from scratch, or borrow an idea to get sensible units and goals."
+            >
+              <ChoiceChips
+                testID="activity-template"
+                value={templateId}
+                onChange={chooseTemplate}
+                options={[
+                  { value: SCRATCH, label: "From scratch", lead: "✦" },
+                  ...shownIdeas.map((t) => ({ value: t.id, label: t.name })),
+                ]}
+              />
+              {!allIdeas && ideas.length > shownIdeas.length && (
+                <Pressable
+                  testID="activity-template-more"
+                  accessibilityRole="button"
+                  onPress={() => setAllIdeas(true)}
+                  style={$more}
+                >
+                  <Text
+                    text={`More ideas (${ideas.length - shownIdeas.length})`}
+                    style={formStyles.link}
+                  />
+                </Pressable>
+              )}
+              {template && template.id !== SCRATCH && (
+                <Text
+                  text={`${template.description} Progress counts in ${template.unit}.`}
+                  style={formStyles.hint}
+                  testID="activity-template-hint"
+                />
+              )}
+            </FormSection>
+
+            <View style={$extras}>
+              <Disclosure
+                testID="activity-description"
+                title="Add a description"
+                summary="A line on what you're doing and why."
+                open={descriptionOpen}
+                onToggle={() => setDescriptionOpen(!descriptionOpen)}
+                removeLabel="Remove"
+              >
+                <TextField
+                  testID="activity-description-input"
+                  accessibilityLabel="Description"
+                  value={description}
+                  maxLength={2000}
+                  multiline
+                  autoFocus
+                  placeholder="e.g. One chapter a week, then we talk it over."
+                  onChangeText={setDescription}
+                />
+              </Disclosure>
+              <Disclosure
+                testID="activity-goal"
+                title="Set a personal goal"
+                summary={`Your own target, in ${unit}. You can change it later.`}
+                open={goalOpen}
+                onToggle={() => setGoalOpen(!goalOpen)}
+                removeLabel="Remove"
+              >
+                <NumberField
+                  label="My goal"
+                  testID="activity-target"
+                  value={target}
+                  unit={unit}
+                  onChangeText={setTarget}
+                  hint={`Leave blank to use ${template?.target ?? 1} ${unit}.`}
+                />
+              </Disclosure>
+            </View>
             {!!error && (
               <Text text={error} accessibilityRole="alert" style={activityWorldStyles.error} />
             )}
-            <Button
-              text="Next: plan milestone"
-              testID="activity-next"
-              preset="reversed"
-              onPress={next}
-            />
-          </>
-        ) : step === "milestone" ? (
-          <>
-            <Text
-              text={`${homebase?.name ?? "Home base"} · MILESTONE`.toUpperCase()}
-              style={worldEyebrow}
-            />
-            <Text text="Plan a milestone" weight="semiBold" style={activityWorldStyles.title} />
-            <Text text={name.trim()} style={activityWorldStyles.body} />
-            {createdActivityId && (
-              <Text
-                text="Your activity is saved. Finish saving its milestone below, or close to view the activity."
-                style={activityWorldStyles.muted}
-              />
-            )}
-            <View pointerEvents={saving ? "none" : "auto"} accessibilityElementsHidden={saving}>
-              <MilestoneScheduleFields value={form} onChange={setForm} />
-            </View>
-            <WorldSchedulePanel
-              name={form.name}
-              summary={summary}
-              timeZone={form.timeZone}
-              testID="schedule-summary"
-            />
-            {!!error && (
-              <Text
-                text={error}
-                testID="activity-save-error"
-                accessibilityRole="alert"
-                style={activityWorldStyles.error}
-              />
-            )}
-            <Button
-              text="Next: choose a reward"
-              testID="milestone-next"
-              preset="reversed"
-              onPress={chooseReward}
-            />
           </>
         ) : (
           <>
-            <Text
-              text={`${homebase?.name ?? "Home base"} · REWARD`.toUpperCase()}
-              style={worldEyebrow}
-            />
-            <Text text="Choose a reward" weight="semiBold" style={activityWorldStyles.title} />
-            <Text
-              text={`${form.name.trim()} · ${summary}`}
-              style={activityWorldStyles.body}
-              testID="reward-step-milestone"
-            />
-            <View pointerEvents={saving ? "none" : "auto"} accessibilityElementsHidden={saving}>
-              <RewardPicker
-                items={data.rewardItems}
-                value={itemId}
-                onChange={setItemId}
-                cadence={cadenceFromForm(form)}
-                counts={meadowCounts(data, route.params.connectionId)}
-                rosterNames={rosterNames}
-                proposerNote={
-                  rosterNames.length > 1
-                    ? "You’re proposing it. Until the first check-in, anyone can agree or suggest another."
-                    : undefined
-                }
+            <View style={$heading}>
+              <StepDots step={2} total={2} />
+              <Text text="First milestone" weight="semiBold" style={activityWorldStyles.title} />
+              <Text
+                text="A moment you'll mark together. Add more later, or skip this for now."
+                style={activityWorldStyles.body}
               />
+              {createdActivityId && (
+                <Text
+                  text={`“${name.trim()}” is saved. Finish its milestone below, or skip.`}
+                  style={activityWorldStyles.muted}
+                />
+              )}
             </View>
+            <MilestoneDraftFields
+              value={draft}
+              onChange={setDraft}
+              unit={unit}
+              fallbackName={name.trim()}
+              items={data.rewardItems}
+              counts={meadowCounts(data, route.params.connectionId)}
+              rosterNames={rosterNames}
+              proposerNote={
+                rosterNames.length > 1
+                  ? "You’re proposing it. Until the first check-in, anyone can agree or suggest another."
+                  : undefined
+              }
+              disabled={saving}
+            />
             {!!error && (
               <Text
                 text={error}
                 testID="activity-save-error"
                 accessibilityRole="alert"
                 style={activityWorldStyles.error}
-              />
-            )}
-            <Button
-              text={saving ? "Saving…" : createdActivityId ? "Save milestone" : "Create activity"}
-              testID="activity-save"
-              preset="reversed"
-              disabled={saving}
-              onPress={save}
-            />
-            {saving && (
-              <ActivityIndicator
-                color={world.forest}
-                accessibilityLabel="Saving activity and milestone"
               />
             )}
           </>
         )}
       </Screen>
+      {!!data && (
+        <StickyFooter>
+          {step === "activity" ? (
+            <Button
+              text="Next: first milestone"
+              testID="activity-next"
+              preset="reversed"
+              onPress={next}
+            />
+          ) : (
+            <Button
+              text={saving ? "Saving…" : createdActivityId ? "Save milestone" : "Create activity"}
+              testID="activity-save"
+              preset="reversed"
+              disabled={saving}
+              onPress={() => void save(true)}
+            />
+          )}
+        </StickyFooter>
+      )}
     </View>
   )
 }
+
+const $content: ViewStyle = { gap: 28, paddingTop: 4, paddingBottom: 40 }
+const $heading: ViewStyle = { gap: 8 }
+const $field: ViewStyle = { gap: 6 }
+const $extras: ViewStyle = { gap: 10 }
+const $more: ViewStyle = { alignSelf: "flex-start", paddingVertical: 4 }
+const $inputError: ViewStyle & TextStyle = { borderColor: world.error }
