@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { StyleSheet, View } from "react-native"
 
-import { world } from "@/theme/world"
+import { world, worldShape } from "@/theme/world"
 
 import { activityWorldStyles, WorldButton, WorldTextField } from "./ActivityWorld"
 import { Text } from "./Text"
@@ -84,6 +84,7 @@ export function LinkedNoteEditorModal({
       <WorldButton
         text={busy ? "Saving…" : "Save"}
         preset="filled"
+        style={styles.primary}
         testID="linked-note-save"
         disabled={!canSave}
         onPress={() => onSave(trimmed)}
@@ -110,6 +111,7 @@ export function LinkedNoteEditorModal({
         maxLength={LINKED_NOTE_MAX_LENGTH}
         editable={!busy}
         autoFocus
+        inputWrapperStyle={styles.input}
         helper={`${draft.length} / ${LINKED_NOTE_MAX_LENGTH}`}
       />
       {error ? (
@@ -127,6 +129,20 @@ export function LinkedNoteEditorModal({
 }
 
 const styles = StyleSheet.create({
-  danger: { backgroundColor: world.error, borderColor: world.error },
+  danger: {
+    backgroundColor: world.error,
+    borderColor: world.error,
+    borderRadius: worldShape.rowRadius,
+  },
+  input: {
+    borderBottomColor: world.paperEdge,
+    borderBottomWidth: 3,
+    borderRadius: worldShape.rowRadius,
+  },
+  primary: {
+    borderBottomColor: world.forestLip,
+    borderBottomWidth: 3,
+    borderRadius: worldShape.rowRadius,
+  },
   spacer: { flex: 1 },
 })

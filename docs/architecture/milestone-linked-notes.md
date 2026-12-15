@@ -483,8 +483,11 @@ private window. Use two accounts in one home base:
   filesystem scanning on serverless deployments.
 - **Milestone zero on DELETE (step 3).** `DELETE /milestones/:milestoneId/notes/me`
   also returns `400` on milestone zero (`kind = 'join'`) to match `PUT`.
-- **Modal scrim token (step 7).** Because `main` already defines `world.scrim`
-  for bottom sheets, `WorldModal` uses a dedicated `world.modalScrim` token.
+- **Storybook immersion alignment (step 7).** `WorldModal`, `LinkedNotesModal`,
+  and `LinkedNoteEditorModal` reuse the post-PR #45 immersion craft tokens
+  (`world.scrim`, `world.outline`, `world.highlight`, `world.pixelShadow`,
+  `world.paperEdge`, `world.forestLip`, and `worldShape.popupRadius`/`rowRadius`)
+  with no additions to `apps/mobile/app/theme/world.ts`.
 - **Delete confirmation (step 7).** The note editor asks for confirmation inline
   in its footer, not in a separate system alert. This adds one test ID,
   `linked-note-delete-confirm`.

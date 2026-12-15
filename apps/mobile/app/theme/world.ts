@@ -43,8 +43,6 @@ export const world = {
   clay: "#c8573a",
   /** Warm scrim behind bottom sheets. */
   scrim: "rgba(23, 38, 28, 0.28)",
-  /** Dimmed backdrop behind centred modals: world.ink at 55%. */
-  modalScrim: "rgba(52, 75, 61, 0.55)",
   /** Hard pixel drop shadow tint for world-attached cards. */
   pixelShadow: "rgba(59, 42, 46, 0.26)",
   /** Errors stay warm, not alarm red. */

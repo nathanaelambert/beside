@@ -67,6 +67,7 @@ export function WorldModal({
           aria-label={title}
           style={[styles.card, { maxHeight: Math.round(height * 0.8) }]}
         >
+          <View pointerEvents="none" style={styles.highlight} />
           <Text
             text={title}
             accessibilityRole="header"
@@ -88,12 +89,13 @@ export function WorldModal({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: world.modalScrim },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: world.scrim },
   card: {
     backgroundColor: world.paper,
-    borderColor: world.line,
-    borderRadius: worldShape.radius,
-    borderWidth: worldShape.border,
+    borderColor: world.outline,
+    borderRadius: worldShape.popupRadius,
+    borderWidth: 2,
+    boxShadow: `0 3px 0 ${world.pixelShadow}`,
     maxWidth: 420,
     overflow: "hidden",
     width: "100%",
@@ -106,6 +108,14 @@ const styles = StyleSheet.create({
     gap: 10,
     justifyContent: "flex-end",
     padding: 16,
+  },
+  highlight: {
+    backgroundColor: world.highlight,
+    height: 1,
+    left: 10,
+    position: "absolute",
+    right: 10,
+    top: 0,
   },
   root: { alignItems: "center", flex: 1, justifyContent: "center", padding: 20 },
   scroll: { flexGrow: 0, flexShrink: 1 },

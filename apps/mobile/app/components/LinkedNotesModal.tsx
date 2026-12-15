@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native"
 
-import { world } from "@/theme/world"
+import { world, worldShape } from "@/theme/world"
 
 import { activityWorldStyles, WorldButton } from "./ActivityWorld"
 import { PixelArtSprite } from "./BesideMark"
@@ -35,38 +35,48 @@ export function LinkedNotesModal({
       onRequestClose={onClose}
       dismissOnBackdropPress
       footer={
-        <WorldButton text="Close" preset="filled" testID="linked-notes-close" onPress={onClose} />
+        <WorldButton
+          text="Close"
+          preset="filled"
+          style={styles.primary}
+          testID="linked-notes-close"
+          onPress={onClose}
+        />
       }
       testID="linked-notes"
     >
       <View testID="linked-notes-list" style={styles.list}>
         {loading ? (
-          <Text
-            text="Loading linked notes…"
-            testID="linked-notes-loading"
-            style={activityWorldStyles.muted}
-          />
+          <View style={styles.statusCard}>
+            <Text
+              text="Loading linked notes…"
+              testID="linked-notes-loading"
+              style={activityWorldStyles.muted}
+            />
+          </View>
         ) : notes.length === 0 ? (
-          <Text
-            text="No one else has left a note yet."
-            testID="linked-notes-empty"
-            style={activityWorldStyles.muted}
-          />
+          <View style={styles.statusCard}>
+            <Text
+              text="No one else has left a note yet."
+              testID="linked-notes-empty"
+              style={activityWorldStyles.muted}
+            />
+          </View>
         ) : (
           notes.map((note, index) => (
             <View
               key={`${note.author.name}-${note.updatedAt}-${index}`}
-              style={[styles.row, index > 0 && styles.divided]}
+              style={styles.row}
               testID="linked-note-row"
             >
-              <View style={styles.avatar}>
-                {note.author.avatar ? (
+              {note.author.avatar ? (
+                <View style={styles.avatar}>
                   <PixelArtSprite
                     art={note.author.avatar.frames.idle}
                     scale={avatarThumbnailScale(note.author.avatar, 2)}
                   />
-                ) : null}
-              </View>
+                </View>
+              ) : null}
               <View style={styles.text}>
                 <Text
                   text={note.author.name}
@@ -84,9 +94,44 @@ export function LinkedNotesModal({
 }
 
 const styles = StyleSheet.create({
-  avatar: { alignItems: "center", minWidth: 36 },
-  divided: { borderColor: world.line, borderTopWidth: 1, paddingTop: 12 },
-  list: { gap: 12 },
-  row: { flexDirection: "row", gap: 12 },
+  avatar: {
+    alignItems: "center",
+    backgroundColor: world.meadow,
+    borderColor: world.line,
+    borderRadius: worldShape.tileRadius,
+    borderWidth: worldShape.border,
+    height: 40,
+    justifyContent: "center",
+    width: 40,
+  },
+  list: { gap: 10 },
+  primary: {
+    borderBottomColor: world.forestLip,
+    borderBottomWidth: 3,
+    borderRadius: worldShape.rowRadius,
+  },
+  row: {
+    alignItems: "flex-start",
+    backgroundColor: world.panel,
+    borderBottomColor: world.paperEdge,
+    borderBottomWidth: 3,
+    borderColor: world.line,
+    borderRadius: worldShape.rowRadius,
+    borderWidth: worldShape.border,
+    flexDirection: "row",
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  statusCard: {
+    backgroundColor: world.panel,
+    borderBottomColor: world.paperEdge,
+    borderBottomWidth: 3,
+    borderColor: world.line,
+    borderRadius: worldShape.rowRadius,
+    borderWidth: worldShape.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
   text: { flex: 1, gap: 2 },
 })
