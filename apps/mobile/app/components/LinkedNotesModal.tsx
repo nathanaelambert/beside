@@ -100,9 +100,11 @@ const styles = StyleSheet.create({
     borderColor: world.line,
     borderRadius: worldShape.tileRadius,
     borderWidth: worldShape.border,
-    height: 40,
     justifyContent: "center",
-    width: 40,
+    minHeight: 52,
+    minWidth: 46,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
   },
   list: { gap: 10 },
   primary: {
