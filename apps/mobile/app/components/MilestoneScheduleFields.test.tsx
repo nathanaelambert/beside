@@ -34,9 +34,7 @@ it("only mentions skipped monthly dates for monthly rules", () => {
     </ThemeProvider>,
   )
   expect(
-    screen.getByText(
-      "Each Wednesday is its own milestone. Log within the window; missed ones fail automatically.",
-    ),
+    screen.getByText("Each Wednesday is its own check-in; if you miss one, catch the next."),
   ).toBeDefined()
   expect(screen.queryByText(/Monthly dates/)).toBeNull()
   screen.rerender(
@@ -74,14 +72,14 @@ it("selects the inclusive end date from the calendar", () => {
   expect(screen.queryByTestId("until-2026-12-31")).toBeNull()
 })
 
-it("shows a read-only timezone and an inferred overnight hint", () => {
+it("shows a read-only timezone and the check-in window in words", () => {
   const value = initialScheduleForm(new Date("2026-11-04T15:00:00Z"))
   const screen = render(
     <ThemeProvider>
       <MilestoneScheduleFields value={value} onChange={jest.fn()} />
     </ThemeProvider>,
   )
-  expect(screen.getByText("Times in Eastern Time (America/Toronto)")).toBeDefined()
-  expect(screen.getByText("Ends at midnight, as Wednesday ends.")).toBeDefined()
+  expect(screen.getByText("Times are in Eastern Time (America/Toronto).")).toBeDefined()
+  expect(screen.getByText("Everyone can check in between 5:00 PM and midnight.")).toBeDefined()
   expect(screen.queryByTestId("schedule-end-day")).toBeNull()
 })

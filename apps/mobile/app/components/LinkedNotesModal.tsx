@@ -31,7 +31,7 @@ export function LinkedNotesModal({
   return (
     <WorldModal
       visible={visible}
-      title={`Linked notes · ${milestoneName}`}
+      title={`Notes · ${milestoneName}`}
       onRequestClose={onClose}
       dismissOnBackdropPress
       footer={
@@ -49,7 +49,7 @@ export function LinkedNotesModal({
         {loading ? (
           <View style={styles.statusCard}>
             <Text
-              text="Loading linked notes…"
+              text="Loading notes…"
               testID="linked-notes-loading"
               style={activityWorldStyles.muted}
             />

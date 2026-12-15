@@ -25,6 +25,11 @@ type ActivityRow = {
   summary: string
   item?: ApiState["rewardItems"][number]
   open: boolean
+  /** Of the first open milestone: who's done out of the active roster. */
+  done: number
+  total: number
+  /** A reward from this activity that everyone earned. */
+  earned?: ApiState["rewardItems"][number]
 }
 
 // Crisp miniature notice-board emblem: terracotta roof over sunlit cream board & bright notes.
@@ -150,11 +155,29 @@ export function BulletinBoardSheet({
       ]
         .map((m) => rewards.get(m.upgradeRewardId ?? m.rewardId ?? ""))
         .find((reward) => reward && items.has(reward.itemId))
+      const roster = new Set(
+        state.participations
+          .filter((row) => row.activityId === activity.id && row.status === "active")
+          .map((row) => row.userId),
+      )
+      const current = open[0]
+      const done = current
+        ? new Set(
+            state.logs
+              .filter((log) => log.milestoneId === current.id && log.isSuccess)
+              .map((log) => log.authorUserId)
+              .filter((id) => roster.has(id)),
+          ).size
+        : 0
+      const earnedReward = current ? rewards.get(current.rewardId ?? "") : undefined
       return {
         activity,
         item: preferred && items.get(preferred.itemId),
         open: open.length > 0,
         summary: "",
+        done,
+        total: roster.size,
+        earned: earnedReward?.obtainedAt ? items.get(earnedReward.itemId) : undefined,
       }
     })
     setRows(initial)
@@ -247,15 +270,24 @@ export function BulletinBoardSheet({
               </View>
             </View>
           ) : (
-            rows.map(({ activity, summary, item, open }, index) => {
+            rows.map(({ activity, summary, item, open: anyOpen, done, total, earned }, index) => {
               const hasSchedule = summary !== "" && summary !== "No schedule yet"
-              const unscheduledLine = item
-                ? open
-                  ? `Earns ${item.name} · Open now`
-                  : `Earns ${item.name}`
-                : open
-                  ? "Flexible · Open now"
-                  : summary
+              const everyone = anyOpen && total > 0 && done >= total
+              // "Open now" means there's something left to do; once everyone's in, say so.
+              const open = anyOpen && !everyone
+              const unscheduledLine = earned
+                ? `${earned.name} earned · ready to place`
+                : everyone
+                  ? "Everyone's done"
+                  : open
+                    ? total > 1
+                      ? `${done} of ${total} done`
+                      : "Not done yet"
+                    : item
+                      ? `Earns ${item.name}`
+                      : summary === "No schedule yet"
+                        ? "Nothing planned yet"
+                        : summary
               return (
                 <Pressable
                   key={activity.id}

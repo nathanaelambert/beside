@@ -95,7 +95,7 @@ export function LinkedNoteEditorModal({
   return (
     <WorldModal
       visible={visible}
-      title={`Linked note · ${milestoneName}`}
+      title={`Your note · ${milestoneName}`}
       onRequestClose={cancel}
       dismissOnBackdropPress={false}
       footer={footer}
@@ -103,7 +103,7 @@ export function LinkedNoteEditorModal({
     >
       <WorldTextField
         testID="linked-note-input"
-        accessibilityLabel="Linked note"
+        accessibilityLabel="Your note"
         placeholder="Leave a note for everyone who made it here"
         value={draft}
         onChangeText={setDraft}

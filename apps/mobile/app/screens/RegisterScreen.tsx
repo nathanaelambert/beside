@@ -6,6 +6,7 @@ import {
   AuthError,
   AuthField,
   AuthLayout,
+  AuthRevealLink,
   AuthSubmit,
   AuthSwitchLink,
 } from "@/components/AuthLayout"
@@ -22,6 +23,7 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [inviteCode, setInviteCode] = useState(route?.params?.inviteCode ?? "")
+  const [inviteOpen, setInviteOpen] = useState(!!route?.params?.inviteCode)
   const { busy, error, submit } = useAuthForm()
 
   function register() {
@@ -42,7 +44,7 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
   return (
     <AuthLayout
       title="Create your account"
-      description="Start a new home base, or join one with an invite code."
+      description="You'll get your own home base to share with friends."
     >
       <AuthField
         testID="register-name"
@@ -74,28 +76,38 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
         ref={passwordInput}
         testID="register-password"
         label="Password"
-        placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+        placeholder="Choose a password"
+        helper={`At least ${MIN_PASSWORD_LENGTH} characters.`}
         value={password}
         onChangeText={setPassword}
         editable={!busy}
         autoCapitalize="none"
         autoComplete="new-password"
         secureTextEntry
-        returnKeyType="next"
-        onSubmitEditing={() => inviteInput.current?.focus()}
+        returnKeyType={inviteOpen ? "next" : "go"}
+        onSubmitEditing={() => (inviteOpen ? inviteInput.current?.focus() : void register())}
       />
-      <AuthField
-        ref={inviteInput}
-        testID="register-invite"
-        label="Invite code (optional)"
-        placeholder="Leave empty to start a new home base"
-        value={inviteCode}
-        onChangeText={setInviteCode}
-        editable={!busy}
-        autoCapitalize="none"
-        returnKeyType="go"
-        onSubmitEditing={register}
-      />
+      {inviteOpen ? (
+        <AuthField
+          ref={inviteInput}
+          testID="register-invite"
+          label="Invite code"
+          placeholder="Paste the code a friend sent you"
+          helper="Joins their home base instead of starting a new one."
+          value={inviteCode}
+          onChangeText={setInviteCode}
+          editable={!busy}
+          autoCapitalize="none"
+          returnKeyType="go"
+          onSubmitEditing={register}
+        />
+      ) : (
+        <AuthRevealLink
+          testID="register-invite-reveal"
+          text="Have an invite code?"
+          onPress={() => setInviteOpen(true)}
+        />
+      )}
       <AuthError testID="register-error" message={error} />
       <AuthSubmit
         testID="register-button"

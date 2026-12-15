@@ -1,12 +1,9 @@
-import { forwardRef, ReactNode, Ref, useMemo, useState } from "react"
+import { forwardRef, ReactNode, Ref, useState } from "react"
 // eslint-disable-next-line no-restricted-imports
 import { ActivityIndicator, Pressable, TextInput, TextStyle, View, ViewStyle } from "react-native"
 
+import { BesideMark } from "@/components/BesideMark"
 import { Button } from "@/components/Button"
-import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
-import { buildGatheringScene } from "@/components/iso-world/scene"
-import { memberAvatarStyles } from "@/components/pixel-world/avatars"
-import { detailedAvatar } from "@/components/pixel-world/detailedAvatars"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { TextField, TextFieldProps } from "@/components/TextField"
@@ -22,11 +19,6 @@ interface AuthLayoutProps {
 
 export function AuthLayout({ title, description, children }: AuthLayoutProps) {
   const { themed } = useAppTheme()
-  const [heroWidth, setHeroWidth] = useState(0)
-  const island = useMemo(
-    () => buildGatheringScene(memberAvatarStyles.map(detailedAvatar), true),
-    [],
-  )
   return (
     <Screen
       preset="auto"
@@ -34,40 +26,23 @@ export function AuthLayout({ title, description, children }: AuthLayoutProps) {
       contentContainerStyle={themed($page)}
       backgroundColor={world.paper}
     >
-      <View
-        style={themed($hero)}
-        testID="login-island"
-        onLayout={(event) => setHeroWidth(event.nativeEvent.layout.width)}
-      >
-        {heroWidth > 0 && (
-          <IsoWorldCanvas
-            width={heroWidth}
-            height={HERO_HEIGHT}
-            map={island.map}
-            frame={island.frame}
-            drawables={island.drawables}
-            zoom={heroWidth >= island.frame.width * 2 ? 2 : 1}
-            focus={{ u: 2.2, v: 2.1 }}
-            interactive={false}
-            accessibilityLabel="Four friends gathered outside a cottage on a little floating island."
-          />
-        )}
-      </View>
-      <View style={themed($intro)}>
+      <View style={themed($intro)} testID="login-brand">
+        <BesideMark scale={3} />
         <Text text="beside" weight="bold" style={themed($wordmark)} />
-        <Text text="A little closer, at your own pace." style={themed($tagline)} />
       </View>
-      <View style={themed($card)}>
-        <Text text={title} testID="login-heading" preset="subheading" style={$heading} />
-        <Text text={description} style={themed([$muted, $description])} />
-        {children}
+      <View style={$headingBlock}>
+        <Text text={title} testID="login-heading" preset="heading" style={$heading} />
+        <Text text={description} style={themed($muted)} />
       </View>
+      <View style={$form}>{children}</View>
     </Screen>
   )
 }
 
 export const AuthField = forwardRef(function AuthField(props: TextFieldProps, ref: Ref<TextInput>) {
   const { themed } = useAppTheme()
+  const [revealed, setRevealed] = useState(false)
+  const secret = !!props.secureTextEntry
   return (
     <TextField
       ref={ref}
@@ -76,11 +51,45 @@ export const AuthField = forwardRef(function AuthField(props: TextFieldProps, re
       inputWrapperStyle={themed($input)}
       style={$inputText}
       LabelTextProps={{ style: $label }}
+      HelperTextProps={{ style: themed($muted) }}
       placeholderTextColor={world.muted}
       {...props}
+      secureTextEntry={secret && !revealed}
+      RightAccessory={
+        secret
+          ? () => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={revealed ? "Hide password" : "Show password"}
+                testID={props.testID ? `${props.testID}-reveal` : undefined}
+                onPress={() => setRevealed(!revealed)}
+                style={$reveal}
+              >
+                <Text text={revealed ? "Hide" : "Show"} weight="medium" style={$link} />
+              </Pressable>
+            )
+          : props.RightAccessory
+      }
     />
   )
 })
+
+/** A quiet "Have an invite code?" link that reveals its field when tapped. */
+export function AuthRevealLink({
+  testID,
+  text,
+  onPress,
+}: {
+  testID: string
+  text: string
+  onPress: () => void
+}) {
+  return (
+    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={$revealLink}>
+      <Text text={text} weight="medium" style={$link} />
+    </Pressable>
+  )
+}
 
 export function AuthError({ message, testID }: { message: string; testID: string }) {
   const { themed } = useAppTheme()
@@ -174,42 +183,24 @@ const $page: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingBottom: spacing.xl,
   flexGrow: 1,
 })
-const HERO_HEIGHT = 230
-const $hero: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  height: HERO_HEIGHT,
-  borderRadius: spacing.lg,
-  backgroundColor: world.sea,
-  overflow: "hidden",
-})
 const $intro: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
   alignItems: "center",
-  marginTop: spacing.lg,
-  marginBottom: spacing.lg,
-  gap: spacing.xxs,
+  gap: spacing.sm,
+  marginTop: spacing.md,
+  marginBottom: spacing.xxl,
 })
 const $wordmark: ThemedStyle<TextStyle> = () => ({
   color: world.forest,
-  fontSize: 44,
-  lineHeight: 52,
-  letterSpacing: -1.5,
+  fontSize: 30,
+  lineHeight: 36,
+  letterSpacing: -1,
 })
-const $tagline: ThemedStyle<TextStyle> = () => ({
-  color: world.muted,
-  fontSize: 17,
-  lineHeight: 24,
-})
-const $card: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  backgroundColor: world.panel,
-  borderRadius: spacing.lg,
-  padding: spacing.lg,
-  borderWidth: 1,
-  borderColor: world.line,
-})
+const $headingBlock: ViewStyle = { gap: 6, marginBottom: 28 }
+const $form: ViewStyle = {}
+const $reveal: ViewStyle = { justifyContent: "center", paddingHorizontal: 14, alignSelf: "stretch" }
+const $revealLink: ViewStyle = { alignSelf: "flex-start", paddingVertical: 8, marginBottom: 8 }
 const $muted: ThemedStyle<TextStyle> = () => ({ color: world.muted })
-const $description: ThemedStyle<TextStyle> = ({ spacing }) => ({
-  marginTop: spacing.xxxs,
-  marginBottom: spacing.lg,
-})
 const $field: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginBottom: spacing.md })
 const $input: ThemedStyle<ViewStyle> = () => ({
   borderRadius: worldShape.radius,

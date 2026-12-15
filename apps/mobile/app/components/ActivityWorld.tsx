@@ -68,12 +68,18 @@ export function WorldTextField({
 export function ActivityWorldHeader({
   text = "Back",
   onPress,
+  chevron = true,
+  right,
 }: {
   text?: string
   onPress?: () => void
+  /** False for modal flows, which cancel rather than go back. */
+  chevron?: boolean
+  /** An optional quiet action on the right, such as "Skip". */
+  right?: { text: string; onPress?: () => void; testID?: string }
 }) {
   return (
-    <SafeAreaView edges={["top"]} style={activityWorldStyles.page}>
+    <SafeAreaView edges={["top"]} style={[activityWorldStyles.page, $headerRow]}>
       <Pressable
         testID="activity-world-back"
         accessibilityRole="button"
@@ -82,8 +88,19 @@ export function ActivityWorldHeader({
         onPress={onPress}
         style={$back}
       >
-        <Text text={`‹  ${text}`} style={$buttonText} />
+        <Text text={chevron ? `‹  ${text}` : text} style={$buttonText} />
       </Pressable>
+      {right && (
+        <Pressable
+          testID={right.testID}
+          accessibilityRole="button"
+          disabled={!right.onPress}
+          onPress={right.onPress}
+          style={$back}
+        >
+          <Text text={right.text} weight="medium" style={[$buttonText, { color: world.forest }]} />
+        </Pressable>
+      )}
     </SafeAreaView>
   )
 }
@@ -171,6 +188,11 @@ const $input: ViewStyle = {
 }
 const $inputText: TextStyle = { color: world.text }
 const $label: TextStyle = { color: world.muted, fontSize: 12, lineHeight: 18 }
+const $headerRow: ViewStyle = {
+  flexDirection: "row",
+  justifyContent: "space-between",
+  alignItems: "center",
+}
 const $back: ViewStyle = {
   minHeight: worldShape.control,
   paddingHorizontal: 20,

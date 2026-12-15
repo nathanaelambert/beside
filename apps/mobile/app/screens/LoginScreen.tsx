@@ -28,7 +28,7 @@ export function LoginScreen({ navigation, route }: AppStackScreenProps<"Login">)
   }
 
   return (
-    <AuthLayout title="Welcome back" description="Log in to your home base.">
+    <AuthLayout title="Welcome back" description="Log in to see your island and friends.">
       <AuthField
         testID="login-email"
         label="Email"

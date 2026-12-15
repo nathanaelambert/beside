@@ -177,15 +177,15 @@ it("offers 30-minute time lists with the overnight end in chronological order", 
 
 it("keeps help concise and specific to the selected rule", () => {
   expect(milestoneHelp(demo())).toBe(
-    "Each Wednesday is its own milestone. Log within the window; missed ones fail automatically.",
+    "Each Wednesday is its own check-in; if you miss one, catch the next.",
   )
   expect(milestoneHelp({ ...demo(), startDate: "2026-11-05" })).toContain("Each Thursday")
   expect(milestoneHelp({ ...demo(), repeat: "daily" })).toBe(
-    "Each occurrence is its own milestone. Log within the window; missed ones fail automatically.",
+    "Each date is its own check-in; if you miss one, catch the next.",
   )
   for (const repeat of ["monthly", "monthly-weekday"] as const) {
     expect(milestoneHelp({ ...demo(), repeat })).toBe(
-      "Each occurrence is its own milestone. Log within the window; missed ones fail automatically. Monthly dates that don't exist are skipped.",
+      "Each date is its own check-in; if you miss one, catch the next. Monthly dates that don't exist are skipped.",
     )
   }
 })

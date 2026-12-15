@@ -4,16 +4,25 @@ import type { RewardItem } from "@beside/rewards"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import { world, worldEyebrow, worldShape } from "@/theme/world"
+import {
+  draftCadence,
+  draftToRequest,
+  initialMilestoneDraft,
+  type MilestoneRequest,
+} from "@/utils/milestoneDraft"
 import { namesLabel, type Cadence } from "@/utils/rewardChoice"
 
-import { activityWorldStyles, WorldButton, WorldTextField } from "./ActivityWorld"
-import { FormChoice } from "./MilestoneScheduleFields"
+import { activityWorldStyles, WorldButton } from "./ActivityWorld"
+import { MilestoneDraftFields } from "./MilestoneDraftFields"
 import { RewardChip } from "./RewardChip"
 import { RewardPicker } from "./RewardPicker"
 import { Text } from "./Text"
+import { formStyles, SegmentedControl } from "./WorldForm"
 
 export type MilestoneRewardChoice = { itemId: string | null; upgradeRewardId: string | null }
-export type MilestoneDraft = MilestoneRewardChoice & { name: string; quantity: number }
+export type { MilestoneRequest }
+
+type Upgrade = { id: string; item: RewardItem; detail: string }
 
 type Props = {
   visible: boolean
@@ -21,7 +30,7 @@ type Props = {
   items: RewardItem[]
   initial: string | null
   initialUpgradeId: string | null
-  upgrades: { id: string; item: RewardItem; detail: string }[]
+  upgrades: Upgrade[]
   upgradeRosterNames: string[]
   initialUpgradeRosterNames: string[]
   cadence: Cadence
@@ -31,11 +40,45 @@ type Props = {
   error?: string
   onCancel: () => void
 } & (
-  | { plan: true; onSave: (draft: MilestoneDraft) => void }
+  | { plan: true; unit?: string; onSave: (request: MilestoneRequest) => void }
   | { plan?: false; onSave: (choice: MilestoneRewardChoice) => void }
 )
 
-/** Choose a reward when planning a milestone or editing a milestone before its first check-in. */
+function UpgradeChoices({
+  upgrades,
+  value,
+  onChange,
+  rosterNote,
+}: {
+  upgrades: Upgrade[]
+  value: string | null
+  onChange: (id: string) => void
+  rosterNote: string
+}) {
+  return (
+    <>
+      <Text text={rosterNote} style={activityWorldStyles.body} />
+      {upgrades.map(({ id, item, detail }) => (
+        <Pressable
+          key={id}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: id === value }}
+          accessibilityLabel={`${item.name}, ${detail}`}
+          onPress={() => onChange(id)}
+          style={[$choice, id === value && $selected]}
+          testID={`reward-upgrade-option-${id}`}
+        >
+          <RewardChip item={item} detail={detail} />
+        </Pressable>
+      ))}
+    </>
+  )
+}
+
+/**
+ * Plan a new milestone (`plan`), or change the reward of a milestone before its first
+ * check-in. Planning leads with the milestone itself; its reward stays folded away.
+ */
 export function RewardChangeSheet(props: Props) {
   const {
     visible,
@@ -53,8 +96,8 @@ export function RewardChangeSheet(props: Props) {
     error,
     onCancel,
   } = props
-  const [name, setName] = useState("")
-  const [quantity, setQuantity] = useState("1")
+  const [draft, setDraft] = useState(() => initialMilestoneDraft())
+  const [draftError, setDraftError] = useState("")
   const [value, setValue] = useState(initial)
   const [upgradeId, setUpgradeId] = useState(initialUpgradeId)
   const [mode, setMode] = useState<"item" | "upgrade">(initialUpgradeId ? "upgrade" : "item")
@@ -63,6 +106,8 @@ export function RewardChangeSheet(props: Props) {
     setValue(initial)
     setUpgradeId(initialUpgradeId)
     setMode(initialUpgradeId ? "upgrade" : "item")
+    setDraft(initialMilestoneDraft())
+    setDraftError("")
   }, [visible, initial, initialUpgradeId])
   const itemId = mode === "item" ? value : null
   const upgradeRewardId = mode === "upgrade" ? upgradeId : null
@@ -70,15 +115,61 @@ export function RewardChangeSheet(props: Props) {
   const selectedUpgrade = upgrades.find((upgrade) => upgrade.id === upgradeRewardId)
   const upgradeRoster =
     upgradeId && upgradeId === initialUpgradeId ? initialUpgradeRosterNames : upgradeRosterNames
-  const amount = Number(quantity)
-  const invalidDraft = props.plan && (!name.trim() || !Number.isFinite(amount) || amount <= 0)
+  const rosterNote =
+    upgradeRewardId && !selectedUpgrade
+      ? "This activity needs its co-earners active to plan this upgrade."
+      : upgradeRoster.length
+        ? `${namesLabel(upgradeRoster)} must all check in to add one level.`
+        : "Everyone on the milestone roster must check in to add one level."
+  // Upgrades attach to a single milestone, so they're offered for any-time milestones only.
+  const canUpgrade =
+    (upgrades.length > 0 || !!initialUpgradeId) && (!props.plan || draft.timing === "anytime")
+  const upgrading = canUpgrade && mode === "upgrade"
+  const proposerNote =
+    rosterNames.length > 1
+      ? "Everyone can agree or suggest another item before the first check-in."
+      : undefined
 
   function save() {
+    if (props.plan) {
+      let request: MilestoneRequest
+      try {
+        request = draftToRequest(draft, "")
+      } catch (e) {
+        setDraftError((e as Error).message)
+        return
+      }
+      if (upgrading && request.kind === "open") {
+        if (!upgradeId) {
+          setDraftError("Choose a reward to upgrade, or remove the reward.")
+          return
+        }
+        request = {
+          ...request,
+          input: { ...request.input, itemId: null, upgradeRewardId: upgradeId },
+        }
+      }
+      setDraftError("")
+      props.onSave(request)
+      return
+    }
     const choice = { itemId, upgradeRewardId }
-    if (props.plan) props.onSave({ ...choice, name: name.trim(), quantity: amount })
-    else if (unchanged) onCancel()
+    if (unchanged) onCancel()
     else props.onSave(choice)
   }
+
+  const modeSwitch = canUpgrade && (
+    <SegmentedControl
+      testID="reward-choice-mode"
+      accessibilityLabel="Reward type"
+      value={mode}
+      options={[
+        { value: "item", label: "New keepsake" },
+        { value: "upgrade", label: "Upgrade one" },
+      ]}
+      onChange={setMode}
+    />
+  )
 
   return (
     <Modal
@@ -93,7 +184,7 @@ export function RewardChangeSheet(props: Props) {
             <Text text="Cancel" style={activityWorldStyles.body} />
           </Pressable>
           <Text
-            text={props.plan ? "Plan milestone" : "Suggest a reward"}
+            text={props.plan ? "New milestone" : "Milestone reward"}
             weight="semiBold"
             style={$barTitle}
           />
@@ -101,88 +192,91 @@ export function RewardChangeSheet(props: Props) {
         </View>
         <ScrollView contentContainerStyle={$content} keyboardShouldPersistTaps="handled">
           {props.plan ? (
-            <>
-              <WorldTextField
-                label="Milestone name"
-                accessibilityLabel="Milestone name"
-                testID="plan-milestone-name"
-                value={name}
-                onChangeText={setName}
-                maxLength={200}
-                editable={!saving}
-              />
-              <WorldTextField
-                label="Quantity"
-                accessibilityLabel="Quantity"
-                testID="plan-milestone-quantity"
-                value={quantity}
-                onChangeText={setQuantity}
-                keyboardType="decimal-pad"
-                editable={!saving}
-              />
-              <Text
-                text="Members can check in any time after you save."
-                style={activityWorldStyles.muted}
-              />
-            </>
-          ) : (
-            <Text text={milestoneName?.toUpperCase()} style={worldEyebrow} />
-          )}
-          {(upgrades.length > 0 || !!initialUpgradeId) && (
-            <FormChoice
-              label="Milestone reward"
-              value={mode}
-              options={[
-                { value: "item", label: "Choose a new item" },
-                { value: "upgrade", label: "Upgrade an earned reward" },
-              ]}
-              onChange={setMode}
-              testID="reward-choice-mode"
-            />
-          )}
-          {mode === "item" ? (
-            <RewardPicker
+            <MilestoneDraftFields
+              testIDPrefix="plan-milestone"
+              value={draft}
+              onChange={(next) => {
+                setDraft(next)
+                if (draftError) setDraftError("")
+                if (!next.rewardOpen) setMode("item")
+              }}
+              unit={props.unit}
               items={items}
-              value={value}
-              onChange={setValue}
-              cadence={cadence}
               counts={counts}
               rosterNames={rosterNames}
-              proposerNote={
-                rosterNames.length > 1
-                  ? "Everyone can agree or suggest another item before the first check-in."
+              proposerNote={proposerNote}
+              disabled={saving}
+              rewardTitle={
+                upgrading
+                  ? selectedUpgrade
+                    ? `Upgrade: ${selectedUpgrade.item.name}`
+                    : "Upgrade a reward"
                   : undefined
+              }
+              rewardContent={
+                canUpgrade ? (
+                  <>
+                    {modeSwitch}
+                    {mode === "item" ? (
+                      <RewardPicker
+                        items={items}
+                        value={draft.itemId}
+                        onChange={(id) => setDraft({ ...draft, itemId: id })}
+                        cadence={draftCadence(draft)}
+                        counts={counts}
+                        rosterNames={rosterNames}
+                        proposerNote={proposerNote}
+                        showNone={false}
+                      />
+                    ) : (
+                      <UpgradeChoices
+                        upgrades={upgrades}
+                        value={upgradeId}
+                        onChange={setUpgradeId}
+                        rosterNote={rosterNote}
+                      />
+                    )}
+                  </>
+                ) : undefined
               }
             />
           ) : (
             <>
-              <Text
-                text={
-                  upgradeRewardId && !selectedUpgrade
-                    ? "This activity needs its co-earners active to plan this upgrade."
-                    : upgradeRoster.length
-                      ? `${namesLabel(upgradeRoster)} must all check in to add one level.`
-                      : "Everyone on the milestone roster must check in to add one level."
-                }
-                style={activityWorldStyles.body}
-              />
-              {upgrades.map(({ id, item, detail }) => (
-                <Pressable
-                  key={id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: id === upgradeId }}
-                  accessibilityLabel={`${item.name}, ${detail}`}
-                  onPress={() => setUpgradeId(id)}
-                  style={[$choice, id === upgradeId && $selected]}
-                  testID={`reward-upgrade-option-${id}`}
-                >
-                  <RewardChip item={item} detail={detail} />
-                </Pressable>
-              ))}
+              <View style={$heading}>
+                <Text text={milestoneName?.toUpperCase()} style={worldEyebrow} />
+                <Text
+                  text="Pick a keepsake that fits, or none. It lands when everyone checks in."
+                  style={formStyles.hint}
+                />
+              </View>
+              {modeSwitch}
+              {mode === "item" ? (
+                <RewardPicker
+                  items={items}
+                  value={value}
+                  onChange={setValue}
+                  cadence={cadence}
+                  counts={counts}
+                  rosterNames={rosterNames}
+                  proposerNote={proposerNote}
+                />
+              ) : (
+                <UpgradeChoices
+                  upgrades={upgrades}
+                  value={upgradeId}
+                  onChange={setUpgradeId}
+                  rosterNote={rosterNote}
+                />
+              )}
             </>
           )}
-          {!!error && (
-            <Text text={error} accessibilityRole="alert" style={activityWorldStyles.error} />
+          {!!(draftError || error) && (
+            <Text
+              text={draftError || error}
+              accessibilityRole="alert"
+              testID="reward-change-error"
+              style={activityWorldStyles.error}
+            />
           )}
         </ScrollView>
         <View style={$footer}>
@@ -191,14 +285,14 @@ export function RewardChangeSheet(props: Props) {
               saving
                 ? "Saving…"
                 : props.plan
-                  ? "Save milestone"
+                  ? "Add milestone"
                   : unchanged
                     ? "Keep this reward"
-                    : "Save reward choice"
+                    : "Save reward"
             }
             testID={props.plan ? "plan-milestone-save" : "reward-change-save"}
             preset="filled"
-            disabled={saving || invalidDraft || (mode === "upgrade" && !selectedUpgrade)}
+            disabled={saving || (!props.plan && mode === "upgrade" && !selectedUpgrade)}
             onPress={save}
           />
         </View>
@@ -224,7 +318,8 @@ const $barButton: ViewStyle = {
   paddingHorizontal: 8,
 }
 const $barTitle: TextStyle = { color: world.ink, fontSize: 16, lineHeight: 22 }
-const $content: ViewStyle = { padding: 20, gap: 14, paddingBottom: 32 }
+const $content: ViewStyle = { padding: 20, gap: 16, paddingBottom: 32 }
+const $heading: ViewStyle = { gap: 4 }
 const $choice: ViewStyle = {
   padding: 2,
   borderRadius: worldShape.smallRadius,

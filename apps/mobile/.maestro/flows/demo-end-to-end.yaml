@@ -72,7 +72,9 @@ name: Beside end-to-end attendance demo
       - assertTrue: ${maestro.copiedText === 'Hacknight attendance'}
       - hideKeyboard
       - evalScript: ${ (function() { var until = Date.now() + 1500; while (Date.now() < until) {} })() }
-      - assertVisible: "Nov 4, 2026"
+      - tapOn:
+          id: milestone-timing-scheduled
+      - assertVisible: "Today · Nov 4, 2026"
       - tapOn:
           id: schedule-repeat
           waitToSettleTimeoutMs: 500
@@ -141,7 +143,7 @@ name: Beside end-to-end attendance demo
             id: activity-save
           direction: DOWN
           speed: 50
-      - assertVisible: "Every Wednesday · 5:00 PM – midnight · until Dec 31, 2026"
+      - assertVisible: "Everyone can check in between 5:00 PM and midnight."
       - takeScreenshot: demo-e2e-summary
       - evalScript: ${ (function() { var until = Date.now() + 2000; while (Date.now() < until) {} })() }
       - tapOn:
@@ -154,8 +156,9 @@ name: Beside end-to-end attendance demo
       - assertVisible:
           id: activity-schedule-summary
       - assertNotVisible: "1 step"
-      - assertVisible: "WHO'S IN"
-      - assertVisible: "Open now"
+      - assertVisible:
+          id: activity-members-section
+      - assertVisible: "Open until midnight"
       - takeScreenshot: demo-e2e-detail-top
       - evalScript: ${ (function() { var until = Date.now() + 2000; while (Date.now() < until) {} })() }
       - scrollUntilVisible:
@@ -173,7 +176,8 @@ name: Beside end-to-end attendance demo
           timeout: 20000
       - assertNotVisible:
           id: milestone-log-success
-      - assertVisible: "WHO'S IN"
+      - assertVisible:
+          id: activity-members-section
       - assertVisible: "Mosaab"
       - assertVisible:
           id: member-done-.*

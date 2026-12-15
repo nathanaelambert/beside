@@ -12,6 +12,7 @@ import { PixelArtSprite, useIdleFrame } from "@/components/BesideMark"
 import { customAvatarFrames } from "@/components/pixel-world/avatarCreatorArt"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
+import { StickyFooter } from "@/components/WorldForm"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
@@ -122,15 +123,18 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
 
   return (
     <View testID="avatar-editor" style={activityWorldStyles.root}>
-      <ActivityWorldHeader text="Back to island" onPress={busy ? undefined : navigation.goBack} />
+      <ActivityWorldHeader
+        text="Cancel"
+        chevron={false}
+        onPress={busy ? undefined : navigation.goBack}
+      />
       <Screen
         preset="scroll"
-        safeAreaEdges={["bottom"]}
+        safeAreaEdges={[]}
         backgroundColor={world.paper}
         contentContainerStyle={styles.page}
       >
         <View style={styles.heading}>
-          <Text text="HOME BASE · AVATAR WORKSHOP" style={worldEyebrow} />
           <Text
             text={appearance ? "Edit your avatar" : "Create your avatar"}
             weight="semiBold"
@@ -192,16 +196,18 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
             {error ? (
               <Text text={error} accessibilityRole="alert" style={activityWorldStyles.error} />
             ) : null}
-            <WorldButton
-              testID="avatar-save"
-              text={busy ? "Saving…" : "Save avatar"}
-              preset="reversed"
-              disabled={busy}
-              onPress={save}
-            />
           </View>
         </View>
       </Screen>
+      <StickyFooter>
+        <WorldButton
+          testID="avatar-save"
+          text={busy ? "Saving…" : "Save avatar"}
+          preset="reversed"
+          disabled={busy}
+          onPress={save}
+        />
+      </StickyFooter>
     </View>
   )
 }

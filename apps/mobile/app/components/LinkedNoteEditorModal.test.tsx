@@ -31,7 +31,7 @@ function renderEditor(props: Partial<Props> = {}) {
 
 it("enables Save only for non-empty, changed text and saves the trimmed body", () => {
   const { screen, onSave } = renderEditor()
-  expect(screen.getByText("Linked note · First hike")).toBeTruthy()
+  expect(screen.getByText("Your note · First hike")).toBeTruthy()
   expect(screen.getByTestId("linked-note-save")).toBeDisabled()
   fireEvent.changeText(screen.getByTestId("linked-note-input"), "   ")
   expect(screen.getByTestId("linked-note-save")).toBeDisabled()

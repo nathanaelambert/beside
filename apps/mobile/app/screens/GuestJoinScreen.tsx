@@ -50,10 +50,10 @@ function GuestJoinForm({ navigation, route }: Props) {
   return (
     <AuthLayout
       title="Visit an island"
-      description="Drop in with an invitation and make yourself at home."
+      description="Drop in on a friend's island. No account needed yet."
     >
       <AuthField
-        label="Display name"
+        label="Name"
         testID="guest-join-name"
         placeholder="What should we call you?"
         value={name}
@@ -68,6 +68,7 @@ function GuestJoinForm({ navigation, route }: Props) {
         <AuthField
           label="Invite code"
           testID="guest-join-code"
+          placeholder="Paste the code a friend sent you"
           value={enteredCode}
           onChangeText={setEnteredCode}
           autoCapitalize="none"
@@ -94,8 +95,8 @@ function GuestJoinForm({ navigation, route }: Props) {
       />
       <AuthSwitchLink
         testID="guest-go-to-register"
-        prompt="Want your own account?"
-        action="Create account"
+        prompt="New here?"
+        action="Create an account"
         disabled={busy}
         onPress={() => openAuthScreen("Register")}
       />

@@ -1,68 +1,72 @@
 import { useRef, useState } from "react"
-import { Pressable, ScrollView, View, ViewStyle } from "react-native"
+// eslint-disable-next-line no-restricted-imports
+import { Pressable, ScrollView, TextInput, TextStyle, View, ViewStyle } from "react-native"
 
-import { world, worldEyebrow, worldShape } from "@/theme/world"
+import { world, worldShape } from "@/theme/world"
 import {
   dateInZone,
   milestoneHelp,
-  overnightHint,
   repeatOptions,
   shortDate,
   timeLabel,
   timeOptions,
   validDate,
+  windowHint,
+  type RepeatOption,
   type ScheduleForm,
 } from "@/utils/milestoneSchedule"
 
-import {
-  activityWorldStyles,
-  WorldButton as Button,
-  WorldTextField as TextField,
-} from "./ActivityWorld"
+import { Icon } from "./Icon"
 import { Text } from "./Text"
+import { formStyles, OptionList, RowGroup, SelectRow, FieldLabel } from "./WorldForm"
 
+/**
+ * A compact select: a settings-style row that opens its options in place.
+ * Pass `bare` to render just the row and list, for use inside an existing RowGroup.
+ */
 export function FormChoice<T extends string>({
   label,
   value,
   options,
   onChange,
   testID,
+  bare,
+  first = true,
 }: {
   label: string
   value: T
-  options: { value: T; label: string }[]
+  options: readonly { value: T; label: string; detail?: string }[]
   onChange: (value: T) => void
   testID: string
+  bare?: boolean
+  first?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  return (
-    <View style={$group}>
-      <Text text={label} style={$label} />
-      <Button
+  const content = (
+    <>
+      <SelectRow
+        first={first}
+        label={label}
+        value={options.find((o) => o.value === value)?.label ?? "Choose"}
         testID={testID}
-        text={`${options.find((o) => o.value === value)?.label ?? "Choose"}  ${open ? "⌃" : "⌄"}`}
+        expanded={open}
         onPress={() => setOpen(!open)}
-        accessibilityState={{ expanded: open }}
       />
       {open && (
-        <View style={$group}>
-          {options.map((option) => (
-            <Button
-              key={option.value}
-              testID={`${testID}-${option.value}`}
-              text={option.label}
-              preset={value === option.value ? "filled" : "default"}
-              accessibilityState={{ selected: value === option.value }}
-              onPress={() => {
-                onChange(option.value)
-                setOpen(false)
-              }}
-            />
-          ))}
-        </View>
+        <OptionList
+          inset
+          value={value}
+          options={options}
+          testID={testID}
+          onChange={(next) => {
+            onChange(next)
+            setOpen(false)
+          }}
+        />
       )}
-    </View>
+    </>
   )
+  return bare ? content : <RowGroup>{content}</RowGroup>
 }
 
 export function ScheduleDateField({
@@ -71,12 +75,14 @@ export function ScheduleDateField({
   onChange,
   testID,
   timeZone = "America/Toronto",
+  first = true,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
   testID: string
   timeZone?: string
+  first?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(value.slice(0, 7))
@@ -91,13 +97,14 @@ export function ScheduleDateField({
     )
   }
   return (
-    <View style={$group}>
-      <Text text={label} style={$label} />
-      <Button
+    <>
+      <SelectRow
+        first={first}
+        label={label}
+        value={value === today ? `Today · ${shortDate(value)}` : shortDate(value)}
         testID={testID}
-        text={shortDate(value)}
         accessibilityLabel={`${label}, ${shortDate(value)}`}
-        accessibilityState={{ expanded: open }}
+        expanded={open}
         onPress={() => {
           setOpen(!open)
           if (validDate(value)) setMonth(value.slice(0, 7))
@@ -105,33 +112,41 @@ export function ScheduleDateField({
       />
       {open && (
         <View style={$calendar}>
-          <View style={$row}>
-            <Button
+          <View style={$monthRow}>
+            <Pressable
               testID={`${testID}-previous`}
-              text="‹"
+              accessibilityRole="button"
               accessibilityLabel="Previous month"
               onPress={() => moveMonth(-1)}
-            />
+              style={$monthButton}
+            >
+              <View style={$flip}>
+                <Icon icon="caretRight" size={16} color={world.ink} />
+              </View>
+            </Pressable>
             <Text
-              style={[$flex, activityWorldStyles.sectionTitle]}
-              weight="medium"
+              style={$monthTitle}
+              weight="semiBold"
               text={new Intl.DateTimeFormat("en-US", {
                 month: "long",
                 year: "numeric",
                 timeZone: "UTC",
               }).format(date)}
             />
-            <Button
+            <Pressable
               testID={`${testID}-next`}
-              text="›"
+              accessibilityRole="button"
               accessibilityLabel="Next month"
               onPress={() => moveMonth(1)}
-            />
+              style={$monthButton}
+            >
+              <Icon icon="caretRight" size={16} color={world.ink} />
+            </Pressable>
           </View>
           <View style={$grid}>
-            {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((day) => (
-              <View style={$day} key={day}>
-                <Text size="xs" text={day} style={activityWorldStyles.muted} />
+            {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
+              <View style={$weekday} key={`${day}-${index}`}>
+                <Text size="xs" text={day} style={formStyles.hint} />
               </View>
             ))}
             {Array.from({ length: date.getUTCDay() }, (_, index) => (
@@ -139,39 +154,38 @@ export function ScheduleDateField({
             ))}
             {Array.from({ length: days }, (_, index) => {
               const day = `${month}-${String(index + 1).padStart(2, "0")}`
+              const selected = value === day
+              const past = day < today
               return (
                 <Pressable
                   key={day}
                   testID={`${testID}-${day}`}
                   accessibilityRole="button"
                   accessibilityLabel={`${shortDate(day)}${day === today ? ", today" : ""}`}
-                  accessibilityState={{ selected: value === day }}
-                  style={[
-                    $day,
-                    {
-                      backgroundColor: value === day ? world.forest : world.panel,
-                    },
-                  ]}
+                  accessibilityState={{ selected, disabled: past }}
+                  disabled={past}
+                  style={$day}
                   onPress={() => {
                     onChange(day)
                     setOpen(false)
                   }}
                 >
-                  {day === today && <View style={$todayDot} />}
-                  <Text
-                    text={String(index + 1)}
-                    style={{
-                      color:
-                        value === day ? world.onForest : day === today ? world.text : world.text,
-                    }}
-                  />
+                  <View style={[$dayInner, day === today && $today, selected && $daySelected]}>
+                    <Text
+                      text={String(index + 1)}
+                      weight={selected || day === today ? "semiBold" : "normal"}
+                      style={{
+                        color: selected ? world.onForest : past ? world.line : world.text,
+                      }}
+                    />
+                  </View>
                 </Pressable>
               )
             })}
           </View>
         </View>
       )}
-    </View>
+    </>
   )
 }
 
@@ -193,12 +207,12 @@ function ScheduleTimeField({
   const options = timeOptions(after)
   const selectedIndex = options.findIndex((option) => option.value === value)
   return (
-    <View style={$group}>
-      <Text text={label} style={$label} />
-      <Button
-        text={after && value === "00:00" ? "Midnight" : timeLabel(value)}
+    <>
+      <SelectRow
+        label={label}
+        value={after && value === "00:00" ? "Midnight" : timeLabel(value)}
         testID={testID}
-        accessibilityState={{ expanded: open }}
+        expanded={open}
         onPress={() => setOpen(!open)}
       />
       {open && (
@@ -211,37 +225,39 @@ function ScheduleTimeField({
             scroll.current?.scrollTo({ y: Math.max(0, selectedIndex * 44 - 88), animated: false })
           }
         >
-          {options.map((option) => (
-            <Pressable
-              key={option.value}
-              testID={`${testID}-${option.value.replace(":", "")}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: option.value === value }}
-              onPress={() => {
-                onChange(option.value)
-                setOpen(false)
-              }}
-              style={[
-                $timeOption,
-                {
-                  backgroundColor: option.value === value ? world.forest : world.panel,
-                },
-              ]}
-            >
-              <Text
-                text={option.label}
-                weight={option.value === value ? "semiBold" : "normal"}
-                style={{ color: option.value === value ? world.onForest : world.text }}
-              />
-              {option.value === value && <Text text="✓" style={{ color: world.onForest }} />}
-            </Pressable>
-          ))}
+          {options.map((option) => {
+            const selected = option.value === value
+            return (
+              <Pressable
+                key={option.value}
+                testID={`${testID}-${option.value.replace(":", "")}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  onChange(option.value)
+                  setOpen(false)
+                }}
+                style={[$timeOption, selected && { backgroundColor: world.meadow }]}
+              >
+                <Text
+                  text={option.label}
+                  weight={selected ? "semiBold" : "normal"}
+                  style={{ color: world.ink }}
+                />
+                {selected && <Icon icon="check" size={16} color={world.forest} />}
+              </Pressable>
+            )
+          })}
         </ScrollView>
       )}
-    </View>
+    </>
   )
 }
 
+/**
+ * When a scheduled milestone happens: once or on repeat, on which day, and the window
+ * in which members can check in. The milestone's name and amount live with the caller.
+ */
 export function MilestoneScheduleFields({
   value,
   onChange,
@@ -251,139 +267,223 @@ export function MilestoneScheduleFields({
 }) {
   const update = <K extends keyof ScheduleForm>(key: K, next: ScheduleForm[K]) =>
     onChange({ ...value, [key]: next })
-  const hint = overnightHint(value)
+  const repeats = value.repeat !== "none"
+  const repeatChoices = repeatOptions(value.startDate).map((o) =>
+    o.value === "none" ? { ...o, label: "Doesn't repeat" } : o,
+  )
   return (
     <View style={$fields}>
-      <TextField
-        label="Milestone name"
-        testID="milestone-name"
-        maxLength={200}
-        autoCorrect={false}
-        spellCheck={false}
-        value={value.name}
-        onChangeText={(v) => update("name", v)}
-      />
-      <TextField
-        label="Quantity per occurrence"
-        testID="milestone-quantity"
-        value={value.quantity}
-        keyboardType="decimal-pad"
-        onChangeText={(v) => update("quantity", v)}
-      />
-      <ScheduleDateField
-        label="Starts on"
-        testID="schedule-start-date"
-        value={value.startDate}
-        timeZone={value.timeZone}
-        onChange={(v) => update("startDate", v)}
-      />
-      <FormChoice
-        label="Repeats"
-        testID="schedule-repeat"
-        value={value.repeat}
-        options={repeatOptions(value.startDate)}
-        onChange={(v) => update("repeat", v)}
-      />
-      <Text text="LOGGING WINDOW" style={worldEyebrow} />
-      <ScheduleTimeField
-        label="From"
-        testID="schedule-start-time"
-        value={value.startTime}
-        onChange={(v) => update("startTime", v)}
-      />
-      <ScheduleTimeField
-        label="Until"
-        testID="schedule-end-time"
-        value={value.endTime}
-        after={value.startTime}
-        onChange={(v) => update("endTime", v)}
-      />
-      {!!hint && (
-        <Text style={activityWorldStyles.muted} text={hint} testID="schedule-overnight-hint" />
-      )}
-      <Text
-        style={activityWorldStyles.muted}
-        testID="schedule-timezone"
-        text={`Times in Eastern Time (${value.timeZone})`}
-      />
-      {value.repeat !== "none" && (
-        <>
-          <FormChoice
+      <RowGroup>
+        <ScheduleDateField
+          label={repeats ? "Starts" : "Date"}
+          testID="schedule-start-date"
+          value={value.startDate}
+          timeZone={value.timeZone}
+          onChange={(v) => update("startDate", v)}
+        />
+        <FormChoice<RepeatOption>
+          bare
+          first={false}
+          label="Repeats"
+          testID="schedule-repeat"
+          value={value.repeat}
+          options={repeatChoices}
+          onChange={(v) => update("repeat", v)}
+        />
+        <ScheduleTimeField
+          label="Check-in opens"
+          testID="schedule-start-time"
+          value={value.startTime}
+          onChange={(v) => update("startTime", v)}
+        />
+        <ScheduleTimeField
+          label="Check-in closes"
+          testID="schedule-end-time"
+          value={value.endTime}
+          after={value.startTime}
+          onChange={(v) => update("endTime", v)}
+        />
+        {repeats && (
+          <FormChoice<ScheduleForm["end"]>
+            bare
+            first={false}
             label="Ends"
             testID="schedule-end"
             value={value.end}
             options={[
               { value: "never", label: "Never" },
-              { value: "date", label: "On date" },
-              { value: "count", label: "After N occurrences" },
+              { value: "date", label: "On a date" },
+              { value: "count", label: "After a number of times" },
             ]}
             onChange={(v) => update("end", v)}
           />
-          {value.end === "date" && (
-            <ScheduleDateField
-              label="Last possible occurrence date"
-              testID="schedule-until"
-              value={value.until}
-              timeZone={value.timeZone}
-              onChange={(v) => update("until", v)}
-            />
-          )}
-          {value.end === "count" && (
-            <TextField
-              label="Number of occurrences"
+        )}
+        {repeats && value.end === "date" && (
+          <ScheduleDateField
+            first={false}
+            label="Last date"
+            testID="schedule-until"
+            value={value.until}
+            timeZone={value.timeZone}
+            onChange={(v) => update("until", v)}
+          />
+        )}
+        {repeats && value.end === "count" && (
+          <View style={$countRow}>
+            <Text text="Times" style={$rowLabel} />
+            <TextInput
               testID="schedule-count"
+              accessibilityLabel="Number of times"
               value={value.count}
               keyboardType="number-pad"
               onChangeText={(v) => update("count", v)}
+              style={$countInput}
+              selectionColor={world.forest}
             />
-          )}
-        </>
-      )}
-      <Text style={activityWorldStyles.muted} text={milestoneHelp(value)} />
+          </View>
+        )}
+      </RowGroup>
+      <View style={$hints}>
+        <Text style={formStyles.hint} text={windowHint(value)} testID="schedule-window-hint" />
+        {repeats && <Text style={formStyles.hint} text={milestoneHelp(value)} />}
+        <Text
+          style={formStyles.hint}
+          testID="schedule-timezone"
+          text={`Times are in Eastern Time (${value.timeZone}).`}
+        />
+      </View>
     </View>
   )
 }
 
-const $flex: ViewStyle = { flex: 1 }
-const $label = { color: world.muted, fontSize: 12, lineHeight: 18 }
-const $todayDot: ViewStyle = {
-  position: "absolute",
-  bottom: 4,
-  width: 4,
-  height: 4,
-  borderRadius: 2,
-  backgroundColor: world.leaf,
+/** A labelled single-line number input sitting on its own, for amounts and targets. */
+export function NumberField({
+  label,
+  value,
+  onChangeText,
+  testID,
+  unit,
+  optional,
+  hint,
+}: {
+  label: string
+  value: string
+  onChangeText: (value: string) => void
+  testID: string
+  unit?: string
+  optional?: boolean
+  hint?: string
+}) {
+  return (
+    <View style={$numberField}>
+      <FieldLabel label={label} optional={optional} />
+      <View style={$numberWrap}>
+        <TextInput
+          testID={testID}
+          accessibilityLabel={label}
+          value={value}
+          keyboardType="decimal-pad"
+          onChangeText={onChangeText}
+          style={$numberInput}
+          selectionColor={world.forest}
+        />
+        {!!unit && <Text text={unit} style={$unit} />}
+      </View>
+      {!!hint && <Text text={hint} style={formStyles.hint} />}
+    </View>
+  )
 }
-const $grid: ViewStyle = { flexDirection: "row", flexWrap: "wrap" }
-const $day: ViewStyle = {
-  width: "14.2857%",
-  minHeight: 44,
+
+const $fields: ViewStyle = { gap: 12 }
+const $hints: ViewStyle = { gap: 4 }
+const $rowLabel: TextStyle = { color: world.text, fontSize: 15, lineHeight: 21 }
+const $flip: ViewStyle = { transform: [{ rotate: "180deg" }] }
+const $monthRow: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 8 }
+const $monthTitle: TextStyle = {
+  flex: 1,
+  textAlign: "center",
+  color: world.ink,
+  fontSize: 15,
+  lineHeight: 22,
+}
+const $monthButton: ViewStyle = {
+  width: 40,
+  height: 40,
   alignItems: "center",
   justifyContent: "center",
   borderRadius: worldShape.radius,
 }
-const $group: ViewStyle = { gap: 8 }
-const $fields: ViewStyle = { gap: 20 }
-const $row: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 12 }
+const $grid: ViewStyle = { flexDirection: "row", flexWrap: "wrap" }
+const $weekday: ViewStyle = { width: "14.2857%", alignItems: "center", paddingBottom: 4 }
+const $day: ViewStyle = {
+  width: "14.2857%",
+  height: 42,
+  alignItems: "center",
+  justifyContent: "center",
+}
+const $dayInner: ViewStyle = {
+  width: 36,
+  height: 36,
+  borderRadius: 18,
+  alignItems: "center",
+  justifyContent: "center",
+}
+const $today: ViewStyle = { borderWidth: 1, borderColor: world.leaf }
+const $daySelected: ViewStyle = { backgroundColor: world.forest, borderColor: world.forest }
 const $calendar: ViewStyle = {
-  backgroundColor: world.panel,
-  gap: 12,
-  borderWidth: worldShape.border,
+  backgroundColor: world.paper,
+  gap: 8,
+  borderTopWidth: worldShape.border,
   borderColor: world.line,
-  borderRadius: worldShape.radius,
-  padding: 12,
+  padding: 10,
 }
 const $timeOption: ViewStyle = {
   height: 44,
-  paddingHorizontal: 12,
+  paddingHorizontal: 14,
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "space-between",
 }
 const $timeList: ViewStyle = {
-  backgroundColor: world.panel,
+  backgroundColor: world.paper,
   maxHeight: 220,
-  borderWidth: worldShape.border,
+  borderTopWidth: worldShape.border,
   borderColor: world.line,
-  borderRadius: worldShape.radius,
 }
+const $countRow: ViewStyle = {
+  minHeight: 50,
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+  paddingHorizontal: 14,
+  borderTopWidth: worldShape.border,
+  borderColor: world.line,
+}
+const $countInput: TextStyle = {
+  minWidth: 64,
+  textAlign: "right",
+  color: world.ink,
+  fontSize: 15,
+  fontFamily: "spaceGroteskMedium",
+  paddingVertical: 8,
+}
+const $numberField: ViewStyle = { gap: 8 }
+const $numberWrap: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  backgroundColor: world.highlight,
+  borderColor: world.line,
+  borderWidth: worldShape.border,
+  borderRadius: worldShape.radius,
+  minHeight: worldShape.control,
+  paddingHorizontal: 14,
+  gap: 8,
+}
+const $numberInput: TextStyle = {
+  flex: 1,
+  color: world.ink,
+  fontSize: 16,
+  fontFamily: "spaceGroteskMedium",
+  paddingVertical: 10,
+}
+const $unit: TextStyle = { color: world.muted, fontSize: 15, lineHeight: 21 }
