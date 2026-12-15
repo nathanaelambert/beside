@@ -12,6 +12,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack"
 
 import { BesideMark } from "@/components/BesideMark"
 import { Button } from "@/components/Button"
+import { ACTIVITY_PAGE_MAX_WIDTH, AVATAR_EDITOR_MAX_WIDTH, PageFrame } from "@/components/PageFrame"
 import { Text } from "@/components/Text"
 import Config from "@/config"
 import { useAuth } from "@/context/AuthContext"
@@ -28,6 +29,7 @@ import { RegisterScreen } from "@/screens/RegisterScreen"
 import { RewardItemsScreen } from "@/screens/RewardItemsScreen"
 import { WelcomeScreen } from "@/screens/WelcomeScreen"
 import { useAppTheme } from "@/theme/context"
+import { useWideLayout } from "@/utils/useWideLayout"
 
 import { DemoNavigator } from "./DemoNavigator"
 import type { AppStackParamList, NavigationProps } from "./navigationTypes"
@@ -44,10 +46,20 @@ const Stack = createNativeStackNavigator<AppStackParamList>()
 
 const AppStack = () => {
   const { isAuthenticated } = useAuth()
+  const { wide } = useWideLayout()
 
   const {
     theme: { colors },
   } = useAppTheme()
+
+  // In a wide browser window, page screens float as framed cards (see PageFrame), so keep the
+  // island visible underneath them instead of swapping it out.
+  const framedPage = wide
+    ? {
+        presentation: "transparentModal" as const,
+        contentStyle: { backgroundColor: "transparent" },
+      }
+    : undefined
 
   return (
     <Stack.Navigator
@@ -63,10 +75,29 @@ const AppStack = () => {
       {isAuthenticated ? (
         <Stack.Group navigationKey="signed-in">
           <Stack.Screen name="HomeBase" component={HomeBaseScreen} />
-          <Stack.Screen name="AvatarEditor" component={AvatarEditorScreen} />
+          <Stack.Screen
+            name="AvatarEditor"
+            component={AvatarEditorScreen}
+            options={framedPage}
+            layout={({ children }) => (
+              <PageFrame maxWidth={AVATAR_EDITOR_MAX_WIDTH}>{children}</PageFrame>
+            )}
+          />
           <Stack.Screen name="Activities" component={ActivitiesScreen} />
-          <Stack.Screen name="ActivityCreate" component={ActivityCreateScreen} />
-          <Stack.Screen name="ActivityDetail" component={ActivityDetailScreen} />
+          <Stack.Screen
+            name="ActivityCreate"
+            component={ActivityCreateScreen}
+            options={framedPage}
+            layout={({ children }) => <PageFrame>{children}</PageFrame>}
+          />
+          <Stack.Screen
+            name="ActivityDetail"
+            component={ActivityDetailScreen}
+            options={framedPage}
+            layout={({ children }) => (
+              <PageFrame maxWidth={ACTIVITY_PAGE_MAX_WIDTH}>{children}</PageFrame>
+            )}
+          />
           <Stack.Screen name="Welcome" component={WelcomeScreen} />
 
           <Stack.Screen name="Demo" component={DemoNavigator} />

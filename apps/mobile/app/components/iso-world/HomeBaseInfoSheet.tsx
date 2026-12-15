@@ -17,11 +17,13 @@ import { avatarThumbnailScale } from "@/components/pixel-world/detailedAvatars"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
+import { useWideLayout } from "@/utils/useWideLayout"
 
 import { memberCountLabel } from "./IslandArrival"
 import { IslandMapCard } from "./IslandMapCard"
 import { IslandSwitcher } from "./IslandSwitcher"
 import { SheetScrim } from "./SheetScrim"
+import { wideSheet } from "./wideSheet"
 
 // Miniature coastal lighthouse emblem for the header crest (10×14 at 2.2×).
 const lighthouseCrestArt: PixelArt = {
@@ -112,6 +114,7 @@ export function HomeBaseInfoSheet({
   onClose: () => void
 }) {
   const insets = useSafeAreaInsets()
+  const { wide } = useWideLayout()
   const reduceMotion = useReducedMotion()
   const reveal = useSharedValue(reduceMotion ? 1 : 0)
 
@@ -134,10 +137,15 @@ export function HomeBaseInfoSheet({
     <View style={styles.overlay} pointerEvents="box-none" testID="homebase-info-sheet">
       <SheetScrim onClose={onClose} />
       <Animated.View
-        style={[styles.sheet, { paddingBottom: Math.max(12, insets.bottom + 2) }, revealStyle]}
+        style={[
+          styles.sheet,
+          { paddingBottom: Math.max(12, insets.bottom + 2) },
+          wide && wideSheet,
+          revealStyle,
+        ]}
       >
         <View style={styles.topHighlight} pointerEvents="none" />
-        <View style={styles.grabber} />
+        {!wide && <View style={styles.grabber} />}
         <ScrollView
           style={styles.body}
           contentContainerStyle={styles.bodyContent}

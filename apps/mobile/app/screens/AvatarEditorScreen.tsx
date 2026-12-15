@@ -9,6 +9,7 @@ import {
 
 import { ActivityWorldHeader, activityWorldStyles, WorldButton } from "@/components/ActivityWorld"
 import { PixelArtSprite, useIdleFrame } from "@/components/BesideMark"
+import { AVATAR_EDITOR_MAX_WIDTH, framedPageWidth } from "@/components/PageFrame"
 import { customAvatarFrames } from "@/components/pixel-world/avatarCreatorArt"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
@@ -16,6 +17,7 @@ import { StickyFooter } from "@/components/WorldForm"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
+import { useWideLayout } from "@/utils/useWideLayout"
 
 const labels = {
   "moss-jacket": "Moss jacket",
@@ -95,7 +97,9 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const inFlight = useRef(false)
-  const { width } = useWindowDimensions()
+  const { width: windowWidth } = useWindowDimensions()
+  const { wide } = useWideLayout()
+  const width = framedPageWidth(windowWidth, AVATAR_EDITOR_MAX_WIDTH, wide)
 
   function change<K extends Part>(part: K, value: AvatarAppearance[K]) {
     setDraft((current) => ({ ...current, [part]: value }))
