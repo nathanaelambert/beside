@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { avatarAppearanceSchema } from "./avatar.ts";
 import { meadowGridSize, starterOakItemId } from "./garden.ts";
 import {
   EXPANSION_ZONE_IDS,
@@ -53,7 +54,9 @@ export const plantStarterOakSchema = z.strictObject({
     .max(ISLAND_MAX_Y - 1)
     .multipleOf(meadowGridSize),
 });
-export const placeRewardSchema = plantStarterOakSchema;
+export const placeRewardSchema = plantStarterOakSchema.extend({
+  onlyIfUnplaced: z.boolean().optional(),
+});
 export const rewardPlacementSchema = plantStarterOakSchema.extend({
   rewardId: id,
   itemId: id,
@@ -89,6 +92,33 @@ export const islandExpansionSchema = z.strictObject({
   unlockedAt: z.iso.datetime().nullable(),
   unlockedByUserId: id.nullable(),
 });
+// PostgreSQL bigint counters travel as decimal strings rather than JS numbers.
+const liveCursorSchema = z.string().regex(/^(0|[1-9]\d{0,18})$/);
+const membersVersionSchema = z.string().regex(/^[0-9a-f]{32}$/);
+export const homebaseLiveQuerySchema = z.strictObject({
+  membersVersion: membersVersionSchema.optional(),
+  after: liveCursorSchema.optional(),
+});
+export const homebaseLiveSchema = z.strictObject({
+  membersVersion: membersVersionSchema,
+  joinCursor: liveCursorSchema,
+  gardenRevision: liveCursorSchema,
+  members: z
+    .array(
+      z.strictObject({
+        id,
+        name,
+        avatarAppearance: avatarAppearanceSchema.optional(),
+      }),
+    )
+    .optional()
+    .describe("Public island roster; omitted when membersVersion matches."),
+  joinedUserIds: z
+    .array(id)
+    .describe(
+      "Active admissions after the supplied cursor, never on a snapshot.",
+    ),
+});
 export const homebaseGardenSchema = z.strictObject({
   layoutId: z.literal(MEADOW_LAYOUT_ID),
   expansions: z.array(islandExpansionSchema),
@@ -98,6 +128,19 @@ export const homebaseGardenSchema = z.strictObject({
   rewards: z
     .array(rewardPlacementSchema)
     .describe("Earned rewards standing in the meadow, oldest first."),
+  revision: liveCursorSchema
+    .optional()
+    .describe("Committed garden revision for this snapshot."),
+  unplacedRewards: z
+    .array(
+      z.strictObject({
+        id,
+        itemId: id,
+        obtainedAt: z.iso.datetime(),
+      }),
+    )
+    .optional()
+    .describe("Earned rewards waiting in this island's crate, oldest first."),
   serverTime: z.iso
     .datetime()
     .optional()
@@ -251,6 +294,8 @@ export type AuthUser = z.infer<typeof authUserSchema>;
 export type MutationResult = z.infer<typeof mutationSchema>;
 export type ApiHomebase = z.infer<typeof homebaseSchema>;
 export type InviteStatus = z.infer<typeof inviteStatusSchema>;
+export type HomebaseLiveQuery = z.infer<typeof homebaseLiveQuerySchema>;
+export type HomebaseLive = z.infer<typeof homebaseLiveSchema>;
 export type HomebaseGarden = z.infer<typeof homebaseGardenSchema>;
 export type {
   ExpansionRequirement,

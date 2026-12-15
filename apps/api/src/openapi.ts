@@ -24,6 +24,7 @@ export const schemas = {
   InviteStatus: api.inviteStatusSchema,
   Homebase: api.homebaseSchema,
   HomebaseGarden: api.homebaseGardenSchema,
+  HomebaseLive: api.homebaseLiveSchema,
   ExpansionZoneId: api.expansionZoneIdSchema,
   ExpansionRequirement: api.expansionRequirementSchema,
   IslandExpansionStatus: api.islandExpansionStatusSchema,

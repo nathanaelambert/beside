@@ -78,6 +78,8 @@ jest.mock("@/services/api/beside", () => ({
     homebases: jest.fn(),
     state: jest.fn(),
     homebaseGarden: jest.fn(),
+    homebaseLive: jest.fn(),
+    watchHomebase: jest.fn(),
     plantStarterOak: jest.fn(),
     placeReward: jest.fn(),
     unlockHomebaseExpansion: jest.fn(),
@@ -148,6 +150,11 @@ beforeEach(() => {
   } as unknown as AuthContextType)
   jest.mocked(useReducedMotion).mockReturnValue(true)
   jest.mocked(besideApi.homebases).mockResolvedValue([base])
+  jest
+    .mocked(besideApi.watchHomebase)
+    .mockReset()
+    .mockRejectedValue(new ApiError(404, "Not available"))
+  jest.mocked(besideApi.homebaseLive).mockReset()
   jest.mocked(besideApi.state).mockResolvedValue(state)
   jest
     .mocked(besideApi.homebaseGarden)
@@ -1145,7 +1152,10 @@ it("keeps earned rewards waiting at the dock crate, previews on valid island law
   expect(besideApi.placeReward).not.toHaveBeenCalled()
   fireEvent.press(screen.getByTestId("suggest-reward-spot"))
   await act(async () => fireEvent.press(screen.getByTestId("confirm-reward-placement")))
-  expect(besideApi.placeReward).toHaveBeenCalledWith(base.id, "earned", firstPoint)
+  expect(besideApi.placeReward).toHaveBeenCalledWith(base.id, "earned", {
+    ...firstPoint,
+    onlyIfUnplaced: true,
+  })
   expect(screen.getByTestId("homebase-reward-memory")).toBeTruthy()
   expect(screen.getByText("Earned for “Finish Dune” · Book club")).toBeTruthy()
   expect(screen.getByText("Level 5 · 4 upgrades")).toBeTruthy()
@@ -1357,11 +1367,10 @@ it("drops an unfinished placement before sailing and places only the destination
   expect(checkMeadowPlacement(tileCentre(tile.col, tile.row))).toBeNull()
   expect(canvasProps().guideTiles).toContainEqual(departurePreview)
   await act(async () => fireEvent.press(screen.getByTestId("confirm-reward-placement")))
-  expect(besideApi.placeReward).toHaveBeenCalledWith(
-    secondBase.id,
-    "other-earned",
-    tileCentre(tile.col, tile.row),
-  )
+  expect(besideApi.placeReward).toHaveBeenCalledWith(secondBase.id, "other-earned", {
+    ...tileCentre(tile.col, tile.row),
+    onlyIfUnplaced: true,
+  })
 })
 
 it("sails from the lighthouse sheet and uses each island's saved oak and rewards when moving", async () => {
@@ -1416,11 +1425,10 @@ it.each([false, true])(
     runFixtureAction("crate", "homebase-place-reward")
     const tile = canvasProps().previewTile!
     fireEvent.press(screen.getByTestId("confirm-reward-placement"))
-    expect(besideApi.placeReward).toHaveBeenCalledWith(
-      base.id,
-      "earned",
-      tileCentre(tile.col, tile.row),
-    )
+    expect(besideApi.placeReward).toHaveBeenCalledWith(base.id, "earned", {
+      ...tileCentre(tile.col, tile.row),
+      onlyIfUnplaced: true,
+    })
     screen.switchRoute(secondBase.id)
     expect(screen.queryByTestId("place-reward-panel")).toBeNull()
     await act(async () => {

@@ -103,7 +103,11 @@ export class GardenService {
           "This reward lands once everyone completes its milestone.",
         );
       const current = garden.rewards.find((row) => row.rewardId === rewardId);
-      if (current?.x === x && current.y === y) return garden;
+      if (
+        current &&
+        (position.onlyIfUnplaced || (current.x === x && current.y === y))
+      )
+        return garden;
       const others: MeadowPoint[] = [
         ...(garden.oak ? [garden.oak] : []),
         ...garden.rewards.filter((row) => row.rewardId !== rewardId),
@@ -160,19 +164,17 @@ export class GardenService {
     const { rows } = await client.query<{
       x: number | null;
       y: number | null;
-      earnedRewards: number;
+      revision: string;
     }>(
-      `SELECT oak.x, oak.y, (
-         SELECT count(DISTINCT r.id)::int FROM reward AS r
-         WHERE r.homebase_id = member.connection_id AND r.obtained_at IS NOT NULL
-       ) AS "earnedRewards"
+      `SELECT oak.x, oak.y, h.garden_revision::text AS revision
        FROM homebase_member AS member
+       JOIN homebase AS h ON h.id = member.connection_id
        LEFT JOIN homebase_starter_oak AS oak ON oak.homebase_id = member.connection_id
        WHERE member.connection_id = $1 AND member.user_id = $2`,
       [homebaseId, userId],
     );
     if (!rows.length) throw new NotFoundException("Home base not found.");
-    const { x, y, earnedRewards } = rows[0]!;
+    const { x, y, revision } = rows[0]!;
     const oak: HomebaseGarden["oak"] =
       x === null || y === null ? null : { x, y, itemId: starterOakItemId };
     const placed = await client.query<{
@@ -193,6 +195,18 @@ export class GardenService {
        ORDER BY p.placed_at, p.reward_id`,
       [homebaseId],
     );
+    const waiting = await client.query<{
+      id: string;
+      itemId: string;
+      obtainedAt: Date;
+    }>(
+      `SELECT r.id, r.item_id AS "itemId", r.obtained_at AS "obtainedAt"
+       FROM reward r
+       WHERE r.homebase_id = $1 AND r.obtained_at IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM reward_placement p WHERE p.reward_id = r.id)
+       ORDER BY r.obtained_at, r.row_order`,
+      [homebaseId],
+    );
     const expansions = await client.query<{
       zoneId: ExpansionZoneId;
       unlockedAt: Date;
@@ -205,6 +219,11 @@ export class GardenService {
     );
     return {
       layoutId: MEADOW_LAYOUT_ID,
+      revision,
+      unplacedRewards: waiting.rows.map((reward) => ({
+        ...reward,
+        obtainedAt: reward.obtainedAt.toISOString(),
+      })),
       expansions: islandExpansionProgress(
         expansions.rows.map((row) => ({
           ...row,
@@ -212,7 +231,7 @@ export class GardenService {
         })),
         {
           starterOak: oak ? 1 : 0,
-          earnedRewards,
+          earnedRewards: waiting.rows.length + placed.rows.length,
           placedRewards: placed.rows.length,
         },
       ),

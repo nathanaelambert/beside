@@ -62,6 +62,23 @@ it("renders every hairstyle and outfit as distinct art with all three poses", ()
   }
 })
 
+it("raises each custom avatar's own hand and smiles without changing its anchor", () => {
+  for (const skin of avatarOptions.skin) {
+    for (const hair of avatarOptions.hair) {
+      const { idle, wave } = customAvatarFrames({ ...sample, skin, hair })
+      expect(wave).toBeDefined()
+      expect(wave?.palette).toBe(idle.palette)
+      expect(wave?.pixels).toHaveLength(60)
+      expect(wave?.pixels.every((row) => row.length === 48)).toBe(true)
+      expect(wave?.pixels.slice(50)).toEqual(idle.pixels.slice(50))
+      expect(wave?.pixels.slice(18, 24).some((row) => /[sSL]/.test(row.slice(42)))).toBe(true)
+      expect(wave?.pixels.slice(23, 29).map((row) => row.slice(20, 30))).not.toEqual(
+        idle.pixels.slice(23, 29).map((row) => row.slice(20, 30)),
+      )
+    }
+  }
+})
+
 it("limits starter hair and clothing to the neutral subset", () => {
   const random = jest.spyOn(Math, "random")
   try {

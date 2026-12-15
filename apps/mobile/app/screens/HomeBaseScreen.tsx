@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   AppState,
+  Platform,
   PixelRatio,
   Pressable,
   StatusBar,
@@ -37,6 +39,7 @@ import {
   plantingTap,
   rewardKey,
 } from "@/components/iso-world/homeWorld"
+import { arrivalAnnouncement, IslandRosterBadge } from "@/components/iso-world/IslandArrival"
 import { IslandDetailCard } from "@/components/iso-world/IslandDetailCard"
 import type { FixtureKind } from "@/components/iso-world/islandFixturesArt"
 import {
@@ -79,12 +82,14 @@ import { oakAt } from "@/components/pixel-world/starterOak"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
 import { useAuth } from "@/context/AuthContext"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { world, worldShape } from "@/theme/world"
-import { firstName, namesLabel, rewardMemory, rewardsToPlace } from "@/utils/rewardChoice"
+import { firstName, namesLabel, rewardMemory } from "@/utils/rewardChoice"
 
-type PlacementTarget = { kind: "oak" } | { kind: "reward"; rewardId: string; itemId: string }
+type PlacementTarget =
+  { kind: "oak" } | { kind: "reward"; rewardId: string; itemId: string; moving: boolean }
 type ActiveSheet = "bulletin" | "lighthouse"
 type PopupFixture = "mailbox" | "crate"
 
@@ -253,6 +258,7 @@ function HomeIslandScreen({
     data: shared,
     focused,
     islands,
+    arrival,
     focusIsland,
     beginGardenUpdate,
     busy,
@@ -304,6 +310,11 @@ function HomeIslandScreen({
 
   const members = focused?.members ?? []
   const avatars = focused?.avatars
+  const arrivalAvatar = avatars?.find((avatar) => avatar.key === arrival?.id)
+  useEffect(() => {
+    if (arrival && Platform.OS === "ios")
+      AccessibilityInfo.announceForAccessibility(arrivalAnnouncement(arrival))
+  }, [arrival])
   const expansions = useMemo(() => focused?.garden?.expansions ?? [], [focused?.garden])
   const unlockedZones = useMemo(
     () => expansions.filter(({ status }) => status === "unlocked").map(({ zoneId }) => zoneId),
@@ -322,10 +333,8 @@ function HomeIslandScreen({
   )
   const worldItems = useMemo(() => focused?.items ?? [], [focused?.items])
   const scene = focused?.scene
-  const myMembership = shared?.state.memberships.find(
-    (member) => member.connectionId === homebase?.id && member.userId === userId,
-  )
-  const myAvatar = myMembership && avatars?.find((avatar) => avatar.key === myMembership.userId)
+  const myMember = members.find((member) => member.id === userId)
+  const myAvatar = myMember && avatars?.find((avatar) => avatar.key === myMember.id)
   const lawn = useMemo(() => {
     if (!scene || !myAvatar || !avatars) return undefined
     return lawnAccess(
@@ -391,25 +400,24 @@ function HomeIslandScreen({
   }
 
   const selected = avatars?.find((avatar) => avatar.key === selectedKey)
-  const selectedOwnAvatar = !!selected && selected.key === myMembership?.userId
+  const selectedOwnAvatar = !!selected && selected.key === myMember?.id
   const selectedFriend = selectedOwnAvatar ? undefined : selected
 
   function editAvatar() {
-    if (!homebase || !myMembership) return
+    if (!homebase || !myMember) return
     setSelectedKey(undefined)
     setWalkTap(undefined)
     setOpenFixture(undefined)
     navigation.navigate("AvatarEditor", {
       connectionId: homebase.id,
       homebaseName: homebase.name,
-      appearance: myMembership.avatarAppearance,
+      appearance: myMember.avatarAppearance,
     })
   }
 
   const oak = data?.garden?.oak
   const placements = useMemo(() => placedRewards(data?.garden), [data?.garden])
-  const placedIds = useMemo(() => new Set(placements.map((p) => p.rewardId)), [placements])
-  const waiting = data && homebase ? rewardsToPlace(data.state, homebase.id, placedIds) : []
+  const waiting = focused?.waitingRewards ?? []
   const canPlant = !!data?.garden && !oak && !busy && !voyage
   const hasCrate = canPlant || waiting.length > 0
 
@@ -427,6 +435,16 @@ function HomeIslandScreen({
     data?.state.rewards.find((r) => r.id === placingId)?.upgradeCount ??
     0
   const position = editing ? planting?.position : undefined
+  // A teammate can finish planting while this preview is open. Close the
+  // obsolete controls without reframing the camera or leaving a stale tap lock.
+  const remoteOak = target?.kind === "oak" && !!oak && !savingOak
+  const cameraPosition = remoteOak ? planting?.position : position
+  useEffect(() => {
+    if (!remoteOak) return
+    setFocus(planting?.position)
+    setPlanting(undefined)
+    setGardenError(translate("islandLive:oakAlreadyPlanted"))
+  }, [planting?.position, remoteOak])
   const occupied = useMemo(
     () => [
       ...(oak ? [oak] : []),
@@ -557,6 +575,7 @@ function HomeIslandScreen({
     rewardId: string,
     itemId: string,
     garden: HomebaseGarden,
+    moving = false,
   ) {
     if (walking || plantingLock.current || voyage || busy || homebaseId !== homebase?.id) return
     const others = [
@@ -573,7 +592,7 @@ function HomeIslandScreen({
     setCameraReset((value) => value + 1)
     setPlanting({
       homebaseId,
-      target: { kind: "reward", rewardId, itemId },
+      target: { kind: "reward", rewardId, itemId, moving },
       position: nextSuggestion(
         plantableTiles(others, unlockedZones, itemId).map(({ col, row }) => ({
           x: col * 16 + 8,
@@ -759,12 +778,16 @@ function HomeIslandScreen({
     setSavingOak(true)
     setGardenError("")
     try {
-      const garden = await besideApi.placeReward(homebase.id, target.rewardId, position)
+      const garden = await besideApi.placeReward(
+        homebase.id,
+        target.rewardId,
+        target.moving ? position : { ...position, onlyIfUnplaced: true },
+      )
       if (!update(garden) || viewSession.current !== session) return
       const key = rewardKey(target.rewardId)
       setPlanting(undefined)
       setSelectedKey(key)
-      setFocus(position)
+      setFocus(garden.rewards.find((r) => r.rewardId === target.rewardId))
       setCameraReset((value) => value + 1)
     } catch (e) {
       if (viewSession.current !== session) return
@@ -1042,6 +1065,7 @@ function HomeIslandScreen({
               zones={layers[0]!.zones}
               palette={layers[0]!.palette}
               showConstruction={showConstruction}
+              memberArrival={arrival}
               zoom={currentZoom}
               glide={glide}
               reveal={reveal}
@@ -1049,8 +1073,8 @@ function HomeIslandScreen({
               focus={
                 passage
                   ? HARBOR_FOCUS
-                  : position
-                    ? meadowToIso(position.x, position.y)
+                  : cameraPosition
+                    ? meadowToIso(cameraPosition.x, cameraPosition.y)
                     : focus && !editing
                       ? meadowToIso(focus.x, focus.y)
                       : homeFocus
@@ -1067,15 +1091,15 @@ function HomeIslandScreen({
               resetCamera={cameraReset}
               selectedKey={canvasSelectedKey}
               editAvatarAction={
-                myMembership && canInteractWorld
+                myMember && canInteractWorld
                   ? {
-                      memberId: myMembership.userId,
+                      memberId: myMember.id,
                       extraActions: avatarExtraActions,
                       onToggle: () => {
                         setWalkTap(undefined)
                         setOpenFixture(undefined)
                         setSelectedKey((key) =>
-                          key === myMembership.userId ? undefined : myMembership.userId,
+                          key === myMember.id ? undefined : myMember.id,
                         )
                       },
                       onPress: editAvatar,
@@ -1097,6 +1121,15 @@ function HomeIslandScreen({
               detailedSea
               accessibilityLabel={`${homebase.name}, an island garden. ${members.length} members: ${members.map((member) => member.name).join(", ")}. ${islands.length > 1 ? "Tap the lighthouse to sail to another island. " : ""}${expansions.some(({ status }) => status !== "unlocked") ? "Tap a misty trail to see what it takes to clear it. " : ""}${editing ? `Tap a marked lawn tile to preview the ${placingItem?.name ?? "oak"}, or use Suggest spot.` : "Drag to explore, pinch to zoom. Tap the bulletin board for activities, lighthouse for home base details, mailbox to invite, dock crate to plant or place keepsakes, free lawn to move, your avatar for profile and account, or a friend or reward to learn about it."}`}
             />
+            {!editing && !voyage && !showInvite && !activeSheet && !zoneSheet && !accountAction && (
+              <IslandRosterBadge
+                count={members.length}
+                arrival={arrival}
+                top={Math.max(16, insets.top + 8)}
+                disabled={!canInteractWorld}
+                onPress={() => activateFixture("lighthouse")}
+              />
+            )}
             {(editing || voyage) && (
               <View
                 pointerEvents="none"
@@ -1205,6 +1238,7 @@ function HomeIslandScreen({
                       selectedPlacement.rewardId,
                       selectedPlacement.itemId,
                       data.garden!,
+                      true,
                     ),
                   )
                 }
@@ -1347,6 +1381,9 @@ function HomeIslandScreen({
         <InviteQrSheet
           homebaseName={homebase.name}
           inviteCode={homebase.inviteCode}
+          memberCount={members.length}
+          arrival={arrival}
+          arrivalAvatar={arrivalAvatar}
           onClose={() => setShowInvite(false)}
         />
       )}
@@ -1367,7 +1404,7 @@ function HomeIslandScreen({
         <PlaceRewardPanel
           item={placingItem}
           story={rewardStory(data.state, target.rewardId)}
-          moving={placedIds.has(target.rewardId)}
+          moving={target.moving}
           hasPreview={!!position}
           saving={savingOak}
           error={gardenError}
