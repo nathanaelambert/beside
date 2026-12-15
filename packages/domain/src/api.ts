@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { authLimits } from "./auth-limits.ts";
 import { avatarAppearanceSchema } from "./avatar.ts";
 import { meadowGridSize, starterOakItemId } from "./garden.ts";
 import {
@@ -18,21 +19,28 @@ import {
 } from "./validation.ts";
 
 const id = z.string().min(1).max(200);
-const name = z.string().trim().min(1).max(200);
+const name = z.string().trim().min(1).max(authLimits.nameMax);
 const email = z
   .string()
   .trim()
   .toLowerCase()
-  .max(254)
+  .max(authLimits.emailMax)
   .pipe(z.email())
-  .meta({ format: "email", maxLength: 254 });
-const password = z.string().min(12).max(128);
-const inviteCode = z.string().trim().min(20).max(100);
+  .meta({ format: "email", maxLength: authLimits.emailMax });
+const password = z
+  .string()
+  .min(authLimits.passwordMin)
+  .max(authLimits.passwordMax);
+const inviteCode = z
+  .string()
+  .trim()
+  .min(authLimits.inviteMin)
+  .max(authLimits.inviteMax);
 export const registerSchema = z.strictObject({
   name,
   email,
   password,
-  inviteCode: z.string().trim().max(100).optional(),
+  inviteCode: z.string().trim().max(authLimits.inviteMax).optional(),
 });
 export const loginSchema = z.strictObject({ email, password });
 export const joinAsGuestSchema = z.strictObject({ name, inviteCode });
@@ -133,7 +141,9 @@ export const homebaseGardenSchema = z.strictObject({
   introWalkCompleted: z
     .boolean()
     .optional()
-    .describe("Whether the viewing player has already completed the optional walk lesson."),
+    .describe(
+      "Whether the viewing player has already completed the optional walk lesson.",
+    ),
   firstTour: z
     .object({
       eligible: z.number().int().nonnegative(),

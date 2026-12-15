@@ -12,6 +12,7 @@ import Animated, {
 import { PixelArtSprite } from "@/components/BesideMark"
 import { Text } from "@/components/Text"
 import { translate } from "@/i18n/translate"
+import { spacing } from "@/theme/spacing"
 import { world, worldShape } from "@/theme/world"
 
 import { greetingHopMs, greetingLift, greetingProgress } from "./islandArrivalArt"
@@ -67,7 +68,7 @@ export function IslandRosterBadge({
   )
 }
 
-/** Reserved strip below the QR and its controls; arriving friends never nudge the code. */
+/** The total follows the roster, independently of the queued greetings. */
 export function InviteRosterStatus({
   count,
   arrival,
@@ -79,29 +80,39 @@ export function InviteRosterStatus({
 }) {
   return (
     <View style={styles.inviteStatus}>
-      {arrival && avatar && (
-        <InviteWave key={arrival.id} avatar={avatar} startedAt={arrival.startedAt} />
-      )}
-      <View style={styles.inviteCopy}>
-        {arrival ? (
-          <>
-            <Text tx="islandLive:hello" weight="semiBold" style={styles.count} />
-            <Text
-              text={arrivalAnnouncement(arrival)}
-              testID="invite-live-arrival"
-              accessibilityLiveRegion="polite"
-              role="status"
-              numberOfLines={1}
-              style={styles.statusText}
-            />
-          </>
-        ) : (
+      <Text
+        text={memberCountLabel(count)}
+        accessibilityLiveRegion="polite"
+        role="status"
+        weight="medium"
+        style={styles.count}
+      />
+      <View style={styles.inviteGreeting}>
+        {arrival && avatar && (
+          <InviteWave key={arrival.id} avatar={avatar} startedAt={arrival.startedAt} />
+        )}
+        {/* Keep both text lines reserved at the current font scale without announcing blanks. */}
+        <View
+          style={styles.inviteCopy}
+          aria-hidden={!arrival}
+          accessibilityElementsHidden={!arrival}
+        >
           <Text
-            text={memberCountLabel(count)}
+            tx={arrival ? "islandLive:hello" : undefined}
+            text=" "
+            numberOfLines={1}
+            weight="semiBold"
+            style={styles.count}
+          />
+          <Text
+            text={arrival ? arrivalAnnouncement(arrival) : " "}
+            testID={arrival ? "invite-live-arrival" : undefined}
             accessibilityLiveRegion="polite"
+            role="status"
+            numberOfLines={1}
             style={styles.statusText}
           />
-        )}
+        </View>
       </View>
     </View>
   )
@@ -173,14 +184,17 @@ const styles = StyleSheet.create({
   count: { color: world.ink, fontSize: 14, lineHeight: 20 },
   dot: { backgroundColor: world.leaf, height: 6, width: 6 },
   inviteCopy: { flex: 1, minWidth: 0 },
-  inviteStatus: {
+  inviteGreeting: {
     alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    minHeight: worldShape.control,
+  },
+  inviteStatus: {
     borderTopColor: world.line,
     borderTopWidth: worldShape.border,
-    flexDirection: "row",
-    gap: 9,
-    minHeight: 56,
-    paddingHorizontal: 6,
+    paddingHorizontal: spacing.xs,
+    paddingTop: spacing.xxs,
   },
   pressed: { backgroundColor: world.meadow },
   statusText: { color: world.muted, fontSize: 13, lineHeight: 18 },

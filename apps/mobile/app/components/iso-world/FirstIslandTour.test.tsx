@@ -72,7 +72,9 @@ test("only offers building after the committed cottage award and marks finish cl
     {
       ...g,
       oak,
-      rewards: [{ rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 }] as HomebaseGarden["rewards"],
+      rewards: [
+        { rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 },
+      ] as HomebaseGarden["rewards"],
       firstTour: { ...tour, awarded: true, visits: 2 },
     },
     false,
@@ -97,7 +99,9 @@ test("retires completely on Done and never leaks a walk card onto established is
     ...g,
     oak,
     introWalkCompleted: true,
-    rewards: [{ rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 }] as HomebaseGarden["rewards"],
+    rewards: [
+      { rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 },
+    ] as HomebaseGarden["rewards"],
     firstTour: tour,
   }
   const { result } = renderHook(() =>
@@ -112,7 +116,9 @@ test("retires completely on Done and never leaks a walk card onto established is
     ...g,
     oak,
     introWalkCompleted: true,
-    rewards: [{ rewardId: "other-reward", itemId: "sunflower", x: 104, y: 104 }] as HomebaseGarden["rewards"],
+    rewards: [
+      { rewardId: "other-reward", itemId: "sunflower", x: 104, y: 104 },
+    ] as HomebaseGarden["rewards"],
   }
   const { result: est } = renderHook(() =>
     useFirstTourGuide("other:user", established, false, async () => undefined),
@@ -143,9 +149,7 @@ test("opens invite directly and offers at most one secondary action at a time", 
 })
 
 test("renders compact caption without duplicate buttons when spotlight is active", () => {
-  const { result } = renderHook(() =>
-    useFirstTourGuide("spot:u1", g, false, async () => undefined),
-  )
+  const { result } = renderHook(() => useFirstTourGuide("spot:u1", g, false, async () => undefined))
   const screen = render(
     <ThemeProvider>
       <FirstIslandTour guide={result.current} buildStatus="ready" hasSpotlight bottom={16} />
@@ -169,7 +173,9 @@ test("renders Done button on finish card and permanently retires on press", () =
   const finishedGarden: HomebaseGarden = {
     ...g,
     oak,
-    rewards: [{ rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 }] as HomebaseGarden["rewards"],
+    rewards: [
+      { rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 },
+    ] as HomebaseGarden["rewards"],
     firstTour: tour,
   }
   const Harness = () => {

@@ -144,6 +144,16 @@ or `beside://join/<code>`. The HTTPS link opens the join form in the browser
 when the native app is unavailable. Signed-in members join or focus the island.
 A guest who opens a different invitation can save their account before joining.
 
+The guest sign-up request validates the invitation and creates the membership.
+The app opens that new guest's island directly. Opening a link in an existing
+session still checks the invitation, including after a reload. The QR panel
+keeps the member count visible while it greets arrivals.
+
+While authentication is pending, the submit control stays disabled and
+shows a longer-wait message after `authFeedbackDelayMs` (mobile base config).
+This is feedback only, not an API timeout or an automatic retry. A connection
+failure leaves the form filled so the visitor can reconnect and try again.
+
 For HTTPS links to open the installed native app, set `BESIDE_IOS_TEAM_ID` to
 the Apple Developer Team ID and `BESIDE_ANDROID_APP_LINK_FINGERPRINTS` to the
 comma-separated SHA-256 fingerprints of the Android app-signing certificates in
@@ -152,6 +162,9 @@ the web deployment environment. The web build publishes the matching files under
 domain. The host is configured in `invite-links.json`. See the Expo guides on
 [iOS Universal Links](https://docs.expo.dev/linking/ios-universal-links/) and
 [Android App Links](https://docs.expo.dev/linking/android-app-links/).
+
+Mobile JavaScript and TypeScript sources use LF line endings on every platform.
+ESLint and Prettier exclude the generated web export in `dist/`.
 
 Validation commands:
 

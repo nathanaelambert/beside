@@ -5,6 +5,8 @@ import type { Session } from "@beside/api-client"
 
 import { useAuth } from "@/context/AuthContext"
 
+import { authErrorMessage } from "./authErrorMessage"
+
 /**
  * Busy/error state shared by the signed-out forms. `submit` validates, calls the API,
  * and signs in with the returned session.
@@ -28,11 +30,7 @@ export function useAuthForm() {
     try {
       return await completeSignIn(await request(), attempt)
     } catch (cause) {
-      setError(
-        cause instanceof Error && cause.name !== "AbortError"
-          ? cause.message
-          : "We couldn’t connect. Check your connection and try again.",
-      )
+      setError(authErrorMessage(cause))
       return false
     } finally {
       inFlight.current = false

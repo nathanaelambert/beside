@@ -38,6 +38,7 @@ import type {
 import type { AvatarAppearance } from "@beside/domain/avatar";
 import { catalogArtHeader, catalogArtOmit, hydrateState } from "./catalog.ts";
 export type * from "@beside/domain/api";
+export { authLimits } from "@beside/domain/auth-limits";
 export {
   catalogArtHeader,
   hydrateRewardItems,

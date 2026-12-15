@@ -1,5 +1,5 @@
-import { fetch as streamFetch } from "expo/fetch"
 import { BesideClient } from "@beside/api-client"
+import { fetch as streamFetch } from "expo/fetch"
 
 import { retrySessionRevocations } from "@/services/session/sessionRevocations"
 

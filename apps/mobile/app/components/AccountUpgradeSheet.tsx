@@ -1,9 +1,12 @@
 import { useRef, useState } from "react"
 import { Keyboard, Modal, StyleSheet, View } from "react-native"
+import { authLimits } from "@beside/api-client"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import { useAuth } from "@/context/AuthContext"
-import { MIN_PASSWORD_LENGTH, registerValidation } from "@/services/auth/validation"
+import { translate } from "@/i18n/translate"
+import { authErrorMessage } from "@/services/auth/authErrorMessage"
+import { registerValidation } from "@/services/auth/validation"
 import { world, worldShape } from "@/theme/world"
 
 import { activityWorldStyles, WorldButton } from "./ActivityWorld"
@@ -38,11 +41,7 @@ export function AccountUpgradeSheet({
       await upgradeGuestAccount({ name: name.trim(), email: email.trim(), password })
       onSaved()
     } catch (cause) {
-      setError(
-        cause instanceof Error && cause.name !== "AbortError"
-          ? cause.message
-          : "We couldn’t save your account. Check your connection and try again.",
-      )
+      setError(authErrorMessage(cause))
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -59,27 +58,24 @@ export function AccountUpgradeSheet({
         <Screen preset="scroll" backgroundColor={world.paper} contentContainerStyle={styles.page}>
           <View style={styles.card}>
             <Text
-              text="Save your account"
+              text={translate("auth:saveTitle")}
               accessibilityRole="header"
               weight="semiBold"
               style={activityWorldStyles.title}
             />
-            <Text
-              text="Keep your avatar and island, and join in with your friends."
-              style={activityWorldStyles.body}
-            />
+            <Text text={translate("auth:saveHint")} style={activityWorldStyles.body} />
             <View style={styles.fields}>
               <AuthField
-                label="Display name"
+                label={translate("auth:displayName")}
                 testID="upgrade-name"
                 value={name}
                 onChangeText={setName}
                 autoComplete="name"
                 editable={!busy}
-                maxLength={200}
+                maxLength={authLimits.nameMax}
               />
               <AuthField
-                label="Email"
+                label={translate("auth:email")}
                 testID="upgrade-email"
                 value={email}
                 onChangeText={setEmail}
@@ -87,19 +83,19 @@ export function AccountUpgradeSheet({
                 autoCapitalize="none"
                 autoComplete="email"
                 editable={!busy}
-                maxLength={254}
+                maxLength={authLimits.emailMax}
               />
               <AuthField
-                label="Password"
+                label={translate("auth:password")}
                 testID="upgrade-password"
-                placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+                placeholder={translate("auth:passwordHint", { min: authLimits.passwordMin })}
                 value={password}
                 onChangeText={setPassword}
                 autoCapitalize="none"
                 autoComplete="new-password"
                 secureTextEntry
                 editable={!busy}
-                maxLength={128}
+                maxLength={authLimits.passwordMax}
                 returnKeyType="go"
                 onSubmitEditing={save}
               />
@@ -107,13 +103,13 @@ export function AccountUpgradeSheet({
             <AuthError testID="upgrade-error" message={error} />
             <AuthSubmit
               testID="upgrade-submit"
-              text="Save account"
-              busyText="Saving account…"
+              text={translate("auth:save")}
+              busyText={translate("auth:saving")}
               busy={busy}
               onPress={save}
             />
             <WorldButton
-              text="Maybe later"
+              text={translate("auth:later")}
               testID="upgrade-cancel"
               disabled={busy}
               onPress={cancel}

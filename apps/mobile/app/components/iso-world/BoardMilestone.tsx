@@ -22,7 +22,9 @@ export function BoardMilestoneNote({
       <View style={s.badgeRow}>
         <View style={[s.badge, milestone.completed && s.badgeDone]}>
           <Text
-            tx={milestone.completed ? "islandTour:milestoneComplete" : "islandTour:milestonePending"}
+            tx={
+              milestone.completed ? "islandTour:milestoneComplete" : "islandTour:milestonePending"
+            }
             accessibilityLiveRegion="polite"
             weight="semiBold"
             style={[s.badgeText, milestone.completed && s.badgeTextDone]}

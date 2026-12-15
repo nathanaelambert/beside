@@ -6,6 +6,7 @@ import "intl-pluralrules"
 
 // if English isn't your default language, move Translations to the appropriate language file.
 import ar from "./ar"
+import { authEn, authEs } from "./auth"
 import en, { Translations } from "./en"
 import es from "./es"
 import fr from "./fr"
@@ -21,9 +22,9 @@ const systemLocales = Localization.getLocales()
 
 const resources = {
   ar,
-  en: { ...en, islandLive: islandLiveEn, islandTour: islandTourEn },
+  en: { ...en, auth: authEn, islandLive: islandLiveEn, islandTour: islandTourEn },
   ko,
-  es: { ...es, islandLive: islandLiveEs, islandTour: islandTourEs },
+  es: { ...es, auth: authEs, islandLive: islandLiveEs, islandTour: islandTourEs },
   fr,
   ja,
   hi,
@@ -73,7 +74,11 @@ export const initI18n = async () => {
  */
 
 export type TxKeyPath = RecursiveKeyOf<
-  Translations & { islandLive: typeof islandLiveEn; islandTour: typeof islandTourEn }
+  Translations & {
+    auth: typeof authEn
+    islandLive: typeof islandLiveEn
+    islandTour: typeof islandTourEn
+  }
 >
 
 // via: https://stackoverflow.com/a/65333050

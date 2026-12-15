@@ -1,13 +1,16 @@
 import i18n from "i18next"
 import type { TOptions } from "i18next"
 
+import { authEn } from "./auth"
 import en from "./en"
-import { TxKeyPath } from "."
 import { islandLiveEn } from "./islandLive"
 import { islandTourEn } from "./islandTour"
 
+import type { TxKeyPath } from "."
+
 const fallbackResources: Record<string, unknown> = {
   ...en,
+  auth: authEn,
   islandLive: islandLiveEn,
   islandTour: islandTourEn,
 }

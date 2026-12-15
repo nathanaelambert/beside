@@ -15,7 +15,14 @@ import { plantableTiles, tileCentre } from "@/components/iso-world/homeWorld"
 import type { FixtureKind } from "@/components/iso-world/islandFixturesArt"
 import { IsoWorldCanvas } from "@/components/iso-world/IsoWorldCanvas"
 import { isoToScreen, type ScreenPoint } from "@/components/iso-world/projection"
-import { fixtureKey, hitTest, prewarmHomeIsland } from "@/components/iso-world/scene"
+import {
+  fixtureKey,
+  hitTest,
+  homeFrame,
+  homeIslandMap,
+  lockedZones,
+  prewarmHomeIsland,
+} from "@/components/iso-world/scene"
 import * as homeArchipelago from "@/components/iso-world/useHomeArchipelago"
 import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
 import { useAuth, type AuthContextType } from "@/context/AuthContext"
@@ -133,8 +140,19 @@ const plantedGarden = {
 }
 const roster = "Our garden, an island garden. 2 members: Alice Green, Bob Brown."
 
-// The shared island raster is built once per file, outside any render or waitFor.
-beforeAll(prewarmHomeIsland)
+const realCanvas = jest.requireActual<typeof import("@/components/iso-world/IsoWorldCanvas")>(
+  "@/components/iso-world/IsoWorldCanvas",
+)
+
+// Build the shared terrain, trail previews and placement footprints before timed interactions.
+beforeAll(() => {
+  prewarmHomeIsland()
+  realCanvas.prewarmIsland({ map: homeIslandMap(), frame: homeFrame, zones: lockedZones })
+  plantableTiles(
+    [],
+    lockedZones.map(({ zoneId }) => zoneId),
+  )
+})
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -277,9 +295,7 @@ function runAvatarExtraAction(testID: string) {
 }
 
 function useRealCanvasInTest() {
-  const { IsoWorldCanvas: Canvas } = jest.requireActual<
-    typeof import("@/components/iso-world/IsoWorldCanvas")
-  >("@/components/iso-world/IsoWorldCanvas")
+  const { IsoWorldCanvas: Canvas } = realCanvas
   jest.mocked(IsoWorldCanvas).mockImplementation((props) => <Canvas {...props} />)
 }
 
@@ -598,6 +614,12 @@ it("opens the island QR sheet from the mailbox for a member", async () => {
   expect(canvasProps().previewTile).toBeUndefined()
 })
 
+async function submitAccountUpgrade(screen: ReturnType<typeof openScreen>) {
+  fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
+  await act(async () => fireEvent.press(screen.getByTestId("upgrade-submit")))
+  expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
+}
+
 it("clears the move preview when saving a guest account from the avatar menu", async () => {
   const auth = jest.mocked(useAuth).getMockImplementation()!()
   const upgradeGuestAccount = jest.fn(async () => {
@@ -622,9 +644,7 @@ it("clears the move preview when saving a guest account from the avatar menu", a
   expect(canvasProps().walkAction).toBeDefined()
   runAvatarExtraAction("homebase-save-account")
   fireEvent.changeText(screen.getByTestId("upgrade-email"), "alice@example.test")
-  fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
-  fireEvent.press(screen.getByTestId("upgrade-submit"))
-  await waitFor(() => expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull())
+  await submitAccountUpgrade(screen)
   await waitFor(() => expect(canvasProps().editAvatarAction).toBeDefined())
   expect(upgradeGuestAccount).toHaveBeenCalledTimes(1)
   expect(
@@ -709,9 +729,7 @@ it("keeps account actions reachable on landmarks and continues the requested act
     "Use at least 12 characters for your password.",
   )
   expect(upgradeGuestAccount).not.toHaveBeenCalled()
-  fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
-  fireEvent.press(screen.getByTestId("upgrade-submit"))
-  await waitFor(() => expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull())
+  await submitAccountUpgrade(screen)
   expect(upgradeGuestAccount).toHaveBeenCalledWith({
     name: "Alice Grove",
     email: "alice@example.test",

@@ -99,9 +99,8 @@ async function expectHome(historyLength: number, connectionId?: string) {
   expect(window.history.length).toBe(historyLength)
 }
 
-it("continues as a guest from a cold browser invitation and replaces its history entry", async () => {
+it("opens the new guest's only island without spending a second invitation check", async () => {
   jest.mocked(besideApi.joinAsGuest).mockResolvedValue(session)
-  jest.mocked(besideApi.inviteStatus).mockResolvedValue({ status: "current", homebaseId: "family" })
   const historyLength = await coldOpen()
 
   const name = await screen.findByTestId("guest-join-name")
@@ -112,13 +111,14 @@ it("continues as a guest from a cold browser invitation and replaces its history
   fireEvent.changeText(name, "Sage")
   fireEvent.press(screen.getByTestId("guest-join-submit"))
 
-  await expectHome(historyLength, "family")
+  await expectHome(historyLength)
   expect(window.history.state).toEqual(inviteHistoryEntry)
   expect(besideApi.joinAsGuest).toHaveBeenCalledWith(
     { inviteCode, name: "Sage" },
     { activateSession: false },
   )
-  expect(besideApi.inviteStatus).toHaveBeenCalledWith(inviteCode)
+  expect(besideApi.inviteStatus).not.toHaveBeenCalled()
+  expect(besideApi.joinHomebase).not.toHaveBeenCalled()
 })
 
 it("joins the invited island after restoring a member session", async () => {
@@ -130,6 +130,8 @@ it("joins the invited island after restoring a member session", async () => {
 it("returns a restored guest to their current island", async () => {
   jest.mocked(besideApi.inviteStatus).mockResolvedValue({ status: "current", homebaseId: "family" })
   await expectHome(await coldOpen(guest), "family")
+  expect(besideApi.inviteStatus).toHaveBeenCalledTimes(1)
+  expect(besideApi.inviteStatus).toHaveBeenCalledWith(inviteCode)
   expect(besideApi.joinHomebase).not.toHaveBeenCalled()
 })
 
@@ -144,6 +146,18 @@ it("opens a different island after a restored guest upgrades their account", asy
   fireEvent.changeText(screen.getByTestId("upgrade-password"), "long-test-password")
   fireEvent.press(screen.getByTestId("upgrade-submit"))
   await expectHome(historyLength, "family")
+})
+
+it("does not retry a rate-limited invitation or create a second guest", async () => {
+  const message = "Too many invitation checks. Try again later."
+  jest.mocked(besideApi.inviteStatus).mockRejectedValueOnce(new ApiError(429, message))
+  const historyLength = await coldOpen(guest)
+  expect(await screen.findByTestId("invite-open-error")).toHaveTextContent(message)
+  fireEvent.press(screen.getByTestId("invite-go-home"))
+  await expectHome(historyLength)
+  expect(besideApi.inviteStatus).toHaveBeenCalledTimes(1)
+  expect(besideApi.joinAsGuest).not.toHaveBeenCalled()
+  expect(besideApi.joinHomebase).not.toHaveBeenCalled()
 })
 
 it("lets a restored guest return home after opening an invalid invitation", async () => {

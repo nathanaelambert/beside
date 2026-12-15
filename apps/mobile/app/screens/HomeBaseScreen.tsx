@@ -1258,9 +1258,7 @@ function HomeIslandScreen({
                       onToggle: () => {
                         setWalkTap(undefined)
                         setOpenFixture(undefined)
-                        setSelectedKey((key) =>
-                          key === myMember.id ? undefined : myMember.id,
-                        )
+                        setSelectedKey((key) => (key === myMember.id ? undefined : myMember.id))
                       },
                       onPress: editAvatar,
                     }

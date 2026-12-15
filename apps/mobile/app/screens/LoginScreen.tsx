@@ -9,6 +9,7 @@ import {
   AuthSubmit,
   AuthSwitchLink,
 } from "@/components/AuthLayout"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { useAuthForm } from "@/services/auth/useAuthForm"
@@ -28,11 +29,11 @@ export function LoginScreen({ navigation, route }: AppStackScreenProps<"Login">)
   }
 
   return (
-    <AuthLayout title="Welcome back" description="Log in to see your island and friends.">
+    <AuthLayout title={translate("auth:welcome")} description={translate("auth:loginHint")}>
       <AuthField
         testID="login-email"
-        label="Email"
-        placeholder="you@example.com"
+        label={translate("auth:email")}
+        placeholder={translate("auth:emailHint")}
         value={email}
         onChangeText={setEmail}
         editable={!busy}
@@ -45,8 +46,8 @@ export function LoginScreen({ navigation, route }: AppStackScreenProps<"Login">)
       <AuthField
         ref={passwordInput}
         testID="login-password"
-        label="Password"
-        placeholder="Your password"
+        label={translate("auth:password")}
+        placeholder={translate("auth:currentPassword")}
         value={password}
         onChangeText={setPassword}
         editable={!busy}
@@ -59,22 +60,22 @@ export function LoginScreen({ navigation, route }: AppStackScreenProps<"Login">)
       <AuthError testID="login-error" message={error} />
       <AuthSubmit
         testID="login-button"
-        text="Log in"
-        busyText="Logging in…"
+        text={translate("auth:login")}
+        busyText={translate("auth:loggingIn")}
         busy={busy}
         onPress={login}
       />
       <AuthSwitchLink
         testID="go-to-register"
-        prompt="New to Beside?"
-        action="Create an account"
+        prompt={translate("auth:newToBeside")}
+        action={translate("auth:register")}
         disabled={busy}
         onPress={() => navigation.navigate("Register", route?.params)}
       />
       <AuthSwitchLink
         testID="go-to-guest-join"
-        prompt="Have an invitation?"
-        action="Join as a guest"
+        prompt={translate("auth:invited")}
+        action={translate("auth:join")}
         disabled={busy}
         onPress={() => navigation.navigate("GuestJoin", route?.params)}
       />

@@ -3,7 +3,9 @@ import { ApiError, type AuthUser, type Session } from "@beside/api-client"
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 
+import Config from "@/config"
 import { useAuth, type AuthContextType } from "@/context/AuthContext"
+import { authEn } from "@/i18n/auth"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { ThemeProvider } from "@/theme/context"
@@ -34,11 +36,7 @@ function signInAs(user: AuthUser | null) {
 
 function open(code?: string) {
   const navigation = { push: jest.fn(), popTo: jest.fn(), setParams: jest.fn() }
-  const props = {
-    navigation,
-    route: { key: "join", name: "GuestJoin", params: code ? { inviteCode: code } : undefined },
-  } as unknown as AppStackScreenProps<"GuestJoin">
-  const view = () => (
+  const view = (currentCode = code) => (
     <SafeAreaProvider
       initialMetrics={{
         frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -46,12 +44,19 @@ function open(code?: string) {
       }}
     >
       <ThemeProvider>
-        <GuestJoinScreen {...props} />
+        <GuestJoinScreen
+          navigation={navigation as unknown as AppStackScreenProps<"GuestJoin">["navigation"]}
+          route={{
+            key: "join",
+            name: "GuestJoin",
+            params: currentCode ? { inviteCode: currentCode } : undefined,
+          }}
+        />
       </ThemeProvider>
     </SafeAreaProvider>
   )
   const screen = render(view())
-  return { ...screen, navigation, refresh: () => screen.rerender(view()) }
+  return { ...screen, navigation, refresh: (nextCode?: string) => screen.rerender(view(nextCode)) }
 }
 
 beforeEach(() => {
@@ -93,6 +98,36 @@ it("asks for an invitation code in the guest form opened from login", async () =
     { inviteCode, name: "Sage" },
     { activateSession: false },
   )
+})
+
+it.each([
+  ["guest", { ...guest, id: "another-guest" }, inviteCode],
+  ["invitation", guest, "another-island-invitation-code"],
+] as const)("does not reuse a completed join for another %s", async (_, user, code) => {
+  const screen = open(inviteCode)
+  fireEvent.changeText(screen.getByTestId("guest-join-name"), guest.name)
+  fireEvent.press(screen.getByTestId("guest-join-submit"))
+  await waitFor(() => expect(completeSignIn).toHaveBeenCalledWith(session, 1))
+
+  signInAs(user)
+  jest.mocked(besideApi.inviteStatus).mockResolvedValue({ status: "other" })
+  screen.refresh(code)
+  expect(await screen.findByTestId("account-upgrade-sheet")).toBeTruthy()
+  expect(besideApi.inviteStatus).toHaveBeenCalledWith(code)
+  expect(screen.navigation.popTo).not.toHaveBeenCalled()
+})
+
+it("retains the name and allows one explicit retry after a dropped connection", async () => {
+  jest.mocked(besideApi.joinAsGuest).mockRejectedValueOnce(new TypeError("Failed to fetch"))
+  const screen = open(inviteCode)
+  fireEvent.changeText(screen.getByTestId("guest-join-name"), guest.name)
+  fireEvent.press(screen.getByTestId("guest-join-submit"))
+  expect(await screen.findByTestId("guest-join-error")).toHaveTextContent(authEn.connectionError)
+  expect(screen.getByTestId("guest-join-name")).toHaveDisplayValue(guest.name)
+  expect(besideApi.joinAsGuest).toHaveBeenCalledTimes(1)
+  fireEvent.press(screen.getByTestId("guest-join-submit"))
+  await waitFor(() => expect(completeSignIn).toHaveBeenCalledTimes(1))
+  expect(besideApi.joinAsGuest).toHaveBeenCalledTimes(2)
 })
 
 it("joins and focuses the island for a signed-in member, including an existing membership", async () => {
@@ -154,21 +189,34 @@ it("shows an unknown invitation error without prompting a guest to save", async 
   expect(screen.navigation.popTo).not.toHaveBeenCalled()
 })
 
-it("locks both auth switches while guest sign-in is pending", async () => {
-  let finish!: (session: Session) => void
-  jest.mocked(besideApi.joinAsGuest).mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve
-    }),
-  )
-  const screen = open(inviteCode)
-  fireEvent.changeText(screen.getByTestId("guest-join-name"), "Sage")
-  fireEvent.press(screen.getByTestId("guest-join-submit"))
-  for (const id of ["guest-go-to-login", "guest-go-to-register"]) {
-    expect(screen.getByTestId(id)).toBeDisabled()
-    fireEvent.press(screen.getByTestId(id))
+it("keeps the form locked during a slow join without automatically resubmitting", async () => {
+  jest.useFakeTimers()
+  try {
+    let finish!: (session: Session) => void
+    jest.mocked(besideApi.joinAsGuest).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const screen = open(inviteCode)
+    fireEvent.changeText(screen.getByTestId("guest-join-name"), "Sage")
+    fireEvent.press(screen.getByTestId("guest-join-submit"))
+    for (const id of ["guest-go-to-login", "guest-go-to-register"]) {
+      expect(screen.getByTestId(id)).toBeDisabled()
+      fireEvent.press(screen.getByTestId(id))
+    }
+    expect(screen.navigation.push).not.toHaveBeenCalled()
+    const submit = screen.getByTestId("guest-join-submit")
+    expect(submit).toHaveTextContent(authEn.joining)
+    act(() => jest.advanceTimersByTime(Config.authFeedbackDelayMs))
+    expect(submit).toHaveTextContent(authEn.stillWaiting)
+    expect(submit).toBeDisabled()
+    fireEvent.press(submit)
+    expect(besideApi.joinAsGuest).toHaveBeenCalledTimes(1)
+    await act(async () => finish(session))
+    await waitFor(() => expect(screen.getByTestId("guest-go-to-login")).not.toBeDisabled())
+    expect(submit).toHaveTextContent(authEn.asGuest)
+  } finally {
+    jest.useRealTimers()
   }
-  expect(screen.navigation.push).not.toHaveBeenCalled()
-  await act(async () => finish(session))
-  await waitFor(() => expect(screen.getByTestId("guest-go-to-login")).not.toBeDisabled())
 })
