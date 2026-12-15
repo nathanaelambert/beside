@@ -43,6 +43,8 @@ export const world = {
   clay: "#c8573a",
   /** Warm scrim behind bottom sheets. */
   scrim: "rgba(23, 38, 28, 0.28)",
+  /** Deeper scrim behind framed pages and sign-in cards in wide browser windows. */
+  pageScrim: "rgba(23, 38, 28, 0.42)",
   /** Hard pixel drop shadow tint for world-attached cards. */
   pixelShadow: "rgba(59, 42, 46, 0.26)",
   /** Errors stay warm, not alarm red. */

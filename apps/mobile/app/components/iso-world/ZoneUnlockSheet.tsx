@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { PixelArtSprite } from "@/components/BesideMark"
 import { Text } from "@/components/Text"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
+import { useWideLayout } from "@/utils/useWideLayout"
 
 import type { Bitmap } from "./bitmap"
 import { paintIsland } from "./coastPaint"
@@ -25,6 +26,7 @@ import { isoToScreen } from "./projection"
 import { homeFrame, homeIslandMap, islandLiftAt } from "./scene"
 import { SheetScrim } from "./SheetScrim"
 import { bitmapImage, sampling } from "./skia"
+import { wideSheet } from "./wideSheet"
 import { landmarkSilhouette, landmarkSprite } from "./wildsArt"
 
 export const zoneLandmarkName: Record<ExpansionZoneId, string> = {
@@ -197,6 +199,7 @@ export function ZoneUnlockSheet({
   onClose: () => void
 }) {
   const insets = useSafeAreaInsets()
+  const { wide } = useWideLayout()
   const reduceMotion = useReducedMotion()
   const reveal = useSharedValue(reduceMotion ? 1 : 0)
   useEffect(() => {
@@ -220,10 +223,15 @@ export function ZoneUnlockSheet({
     <View style={styles.overlay} pointerEvents="box-none" testID="zone-unlock-sheet">
       <SheetScrim onClose={onClose} />
       <Animated.View
-        style={[styles.sheet, { paddingBottom: Math.max(12, insets.bottom + 2) }, revealStyle]}
+        style={[
+          styles.sheet,
+          { paddingBottom: Math.max(12, insets.bottom + 2) },
+          wide && wideSheet,
+          revealStyle,
+        ]}
       >
         <View style={styles.topHighlight} pointerEvents="none" />
-        <View style={styles.grabber} />
+        {!wide && <View style={styles.grabber} />}
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
             <View style={[styles.crest, eligible && styles.crestReady]}>

@@ -17,9 +17,11 @@ import { activityScheduleSummary } from "@/services/api/activitySummary"
 import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
+import { useWideLayout } from "@/utils/useWideLayout"
 
 import { BoardMilestoneDraft, BoardMilestoneNote, type BoardDraft } from "./BoardMilestone"
 import { SheetScrim } from "./SheetScrim"
+import { wideSheet } from "./wideSheet"
 
 type ActivityRow = {
   activity: ApiState["activities"][number]
@@ -132,6 +134,7 @@ export function BulletinBoardSheet({
   onClose: () => void
 }) {
   const insets = useSafeAreaInsets()
+  const { wide } = useWideLayout()
   const reduceMotion = useReducedMotion()
   const reveal = useSharedValue(reduceMotion ? 1 : 0)
   const milestoneActivityId =
@@ -229,10 +232,15 @@ export function BulletinBoardSheet({
     <View style={styles.overlay} pointerEvents="box-none" testID="bulletin-board-sheet">
       <SheetScrim onClose={onClose} />
       <Animated.View
-        style={[styles.sheet, { paddingBottom: Math.max(14, insets.bottom + 2) }, revealStyle]}
+        style={[
+          styles.sheet,
+          { paddingBottom: Math.max(14, insets.bottom + 2) },
+          wide && wideSheet,
+          revealStyle,
+        ]}
       >
         <View style={styles.topHighlight} pointerEvents="none" />
-        <View style={styles.grabber} />
+        {!wide && <View style={styles.grabber} />}
         <View style={styles.header}>
           <View style={styles.crest}>
             <View style={styles.crestShadow} />
@@ -278,88 +286,103 @@ export function BulletinBoardSheet({
                   }
                 />
               )}
-              {!rows?.length ? (
-                !milestone && (
-                  <View style={styles.empty}>
-                    <View style={styles.tack} pointerEvents="none">
-                      <PixelArtSprite art={pushpinArt} scale={2} />
-                    </View>
-                    <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
-                    <View style={styles.emptyCopy}>
-                      <Text text="Nothing pinned yet" weight="semiBold" style={styles.emptyTitle} />
-                      <Text
-                        text="Pin your first shared activity to start earning keepsakes together."
-                        style={styles.body}
-                      />
-                    </View>
-                  </View>
-                )
-              ) : (
-                rows.map(({ activity, summary, item, open: anyOpen, done, total, earned }, index) => {
-                  const hasSchedule = summary !== "" && summary !== "No schedule yet"
-                  const everyone = anyOpen && total > 0 && done >= total
-                  // "Open now" means there's something left to do; once everyone's in, say so.
-                  const open = anyOpen && !everyone
-                  const unscheduledLine = earned
-                    ? `${earned.name} earned · ready to place`
-                    : everyone
-                      ? "Everyone's done"
-                      : open
-                        ? total > 1
-                          ? `${done} of ${total} done`
-                          : "Not done yet"
-                        : item
-                          ? `Earns ${item.name}`
-                          : summary === "No schedule yet"
-                            ? "Nothing planned yet"
-                            : summary
-                  return (
-                    <Pressable
-                      key={activity.id}
-                      testID={`bulletin-activity-${activity.id}`}
-                      accessibilityRole="button"
-                      onPress={() => onSelectActivity(activity.id)}
-                      style={({ pressed }) => [styles.noteCard, pressed && styles.notePressed]}
-                    >
-                      <View
-                        style={[styles.tack, index % 2 === 0 ? styles.tackLeft : styles.tackRight]}
-                        pointerEvents="none"
-                      >
+              {!rows?.length
+                ? !milestone && (
+                    <View style={styles.empty}>
+                      <View style={styles.tack} pointerEvents="none">
                         <PixelArtSprite art={pushpinArt} scale={2} />
                       </View>
-                      <View style={styles.thumbnail}>
-                        {item ? (
-                          <RewardSprite item={item} scale={1.3} />
-                        ) : (
-                          <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
-                        )}
+                      <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
+                      <View style={styles.emptyCopy}>
+                        <Text
+                          text="Nothing pinned yet"
+                          weight="semiBold"
+                          style={styles.emptyTitle}
+                        />
+                        <Text
+                          text="Pin your first shared activity to start earning keepsakes together."
+                          style={styles.body}
+                        />
                       </View>
-                      <View style={styles.rowContent}>
-                        <Text text={activity.name} weight="semiBold" style={styles.rowTitle} />
-                        {hasSchedule ? (
-                          <>
-                            <Text text={summary} style={styles.summary} numberOfLines={1} />
-                            {open && (
-                              <View style={styles.openPill}>
-                                <View style={styles.openDot} />
-                                <Text text="Open now" weight="medium" style={styles.openText} />
-                              </View>
-                            )}
-                          </>
-                        ) : unscheduledLine ? (
-                          <View style={styles.statusLine}>
-                            {open && <View style={styles.openDot} />}
-                            <Text text={unscheduledLine} style={styles.summary} numberOfLines={1} />
-                          </View>
-                        ) : loading ? (
-                          <ActivityIndicator size="small" color={world.muted} style={styles.spinner} />
-                        ) : null}
-                      </View>
-                      <PixelArtSprite art={chevronArt} scale={2} />
-                    </Pressable>
+                    </View>
                   )
-                })
-              )}
+                : rows.map(
+                    ({ activity, summary, item, open: anyOpen, done, total, earned }, index) => {
+                      const hasSchedule = summary !== "" && summary !== "No schedule yet"
+                      const everyone = anyOpen && total > 0 && done >= total
+                      // "Open now" means there's something left to do; once everyone's in, say so.
+                      const open = anyOpen && !everyone
+                      const unscheduledLine = earned
+                        ? `${earned.name} earned · ready to place`
+                        : everyone
+                          ? "Everyone's done"
+                          : open
+                            ? total > 1
+                              ? `${done} of ${total} done`
+                              : "Not done yet"
+                            : item
+                              ? `Earns ${item.name}`
+                              : summary === "No schedule yet"
+                                ? "Nothing planned yet"
+                                : summary
+                      return (
+                        <Pressable
+                          key={activity.id}
+                          testID={`bulletin-activity-${activity.id}`}
+                          accessibilityRole="button"
+                          onPress={() => onSelectActivity(activity.id)}
+                          style={({ pressed }) => [styles.noteCard, pressed && styles.notePressed]}
+                        >
+                          <View
+                            style={[
+                              styles.tack,
+                              index % 2 === 0 ? styles.tackLeft : styles.tackRight,
+                            ]}
+                            pointerEvents="none"
+                          >
+                            <PixelArtSprite art={pushpinArt} scale={2} />
+                          </View>
+                          <View style={styles.thumbnail}>
+                            {item ? (
+                              <RewardSprite item={item} scale={1.3} />
+                            ) : (
+                              <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
+                            )}
+                          </View>
+                          <View style={styles.rowContent}>
+                            <Text text={activity.name} weight="semiBold" style={styles.rowTitle} />
+                            {hasSchedule ? (
+                              <>
+                                <Text text={summary} style={styles.summary} numberOfLines={1} />
+                                {open && (
+                                  <View style={styles.openPill}>
+                                    <View style={styles.openDot} />
+                                    <Text text="Open now" weight="medium" style={styles.openText} />
+                                  </View>
+                                )}
+                              </>
+                            ) : unscheduledLine ? (
+                              <View style={styles.statusLine}>
+                                {open && <View style={styles.openDot} />}
+                                <Text
+                                  text={unscheduledLine}
+                                  style={styles.summary}
+                                  numberOfLines={1}
+                                />
+                              </View>
+                            ) : loading ? (
+                              <ActivityIndicator
+                                size="small"
+                                color={world.muted}
+                                style={styles.spinner}
+                              />
+                            ) : null}
+                          </View>
+                          <PixelArtSprite art={chevronArt} scale={2} />
+                        </Pressable>
+                      )
+                    },
+                  )}
             </>
           )}
         </ScrollView>
