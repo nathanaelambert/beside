@@ -46,6 +46,7 @@ import {
 import type { Bitmap } from "./bitmap"
 import { paintIsland } from "./coastPaint"
 import { FoliageSprite } from "./FoliageSprite"
+import { greetingHopMs, greetingLift, greetingProgress, islandHelloArt } from "./islandArrivalArt"
 import { fixtureAlertBadgeArt, fixtureAlertBadgeAsset, type FixtureKind } from "./islandFixturesArt"
 import { recolor } from "./islandPalettes"
 import { lawnCellAt, type LawnCell } from "./lawnWalk"
@@ -66,6 +67,7 @@ import { artImage, bitmapImage, sampling } from "./skia"
 import { paintSurfaceFinish } from "./surfaceFinish"
 import { tileAt, type TileMap } from "./tilemap"
 import type { TreeFamilyId } from "./treeFamilyArt"
+import type { IslandArrival } from "./useHomebaseLive"
 import { useRewardCountdown } from "./useRewardCountdown"
 import { voyagePoint, type VoyagePath } from "./voyage"
 import { Boat } from "./VoyageBoat"
@@ -235,6 +237,55 @@ function AvatarFrames({
   )
 }
 
+function AvatarGreeting({
+  drawable,
+  avatar,
+  startedAt,
+}: {
+  drawable: Drawable
+  avatar: Avatar
+  startedAt: number
+}) {
+  const reduced = useReducedMotion()
+  const progress = useSharedValue(1)
+  useEffect(() => {
+    if (reduced) {
+      progress.value = 1
+      return
+    }
+    const initial = greetingProgress(startedAt)
+    progress.value = initial
+    progress.value = withTiming(1, {
+      duration: greetingHopMs * (1 - initial),
+      easing: Easing.linear,
+    })
+    return () => cancelAnimation(progress)
+  }, [progress, reduced, startedAt])
+  const hop = useDerivedValue(() => [{ translateY: -Math.round(greetingLift(progress.value, 6)) }])
+  const balloonWidth = islandHelloArt.pixels[0]!.length
+  const balloonHeight = islandHelloArt.pixels.length
+  return (
+    <Group transform={hop}>
+      <Image
+        image={artImage(avatar.frames.wave ?? avatar.frames.idle)}
+        x={drawable.x}
+        y={drawable.y}
+        width={drawable.width}
+        height={drawable.height}
+        sampling={sampling}
+      />
+      <Image
+        image={artImage(islandHelloArt)}
+        x={Math.round(drawable.baseX - balloonWidth / 2)}
+        y={Math.round(drawable.y - balloonHeight - 2)}
+        width={balloonWidth}
+        height={balloonHeight}
+        sampling={sampling}
+      />
+    </Group>
+  )
+}
+
 type SpriteNodeProps = {
   drawable: Drawable
   image: SkImage | null
@@ -337,12 +388,14 @@ const DrawableNode = memo(function DrawableNode({
   animateFoliage = false,
   matureTrees,
   selected = false,
+  greetingStart,
 }: {
   drawable: Drawable
   tick: SharedValue<number>
   animateFoliage?: boolean
   matureTrees?: MatureTrees
   selected?: boolean
+  greetingStart?: number
 }) {
   const { source, treeArt } = drawable
   const artAsset =
@@ -389,7 +442,16 @@ const DrawableNode = memo(function DrawableNode({
         </Group>
       )}
       {source.type === "avatar" ? (
-        <AvatarFrames drawable={drawable} avatar={source.avatar} tick={tick} />
+        greetingStart === undefined ? (
+          <AvatarFrames drawable={drawable} avatar={source.avatar} tick={tick} />
+        ) : (
+          <AvatarGreeting
+            key={greetingStart}
+            drawable={drawable}
+            avatar={source.avatar}
+            startedAt={greetingStart}
+          />
+        )
       ) : artAsset !== undefined && drawable.altArtAsset !== undefined ? (
         <PulsingAssetSprite
           drawable={drawable}
@@ -567,6 +629,7 @@ export type IsoWorldCanvasProps = SceneProps & {
   interactive?: boolean
   accessibilityLabel?: string
   showConstruction?: boolean
+  memberArrival?: IslandArrival
   voyage?: CanvasVoyage
   onArrival?: () => void
   /** Clears a newly unlocked zone's scrub and mist in a stepped wave. */
@@ -683,6 +746,7 @@ const IslandNodes = memo(function IslandNodes({
   ratio,
   focused,
   constructionViewport,
+  memberArrival,
   animateFoliage,
   matureTrees,
   reveal,
@@ -701,6 +765,7 @@ const IslandNodes = memo(function IslandNodes({
   ratio: number
   focused: boolean
   constructionViewport?: Viewport
+  memberArrival?: IslandArrival
   animateFoliage: boolean
   matureTrees: MatureTrees
 }) {
@@ -805,6 +870,11 @@ const IslandNodes = memo(function IslandNodes({
             animateFoliage={animateFoliage && focused}
             matureTrees={matureTrees}
             selected={focused && drawable.key === selectedKey}
+            greetingStart={
+              focused && memberArrival && drawable.key === `avatar-${memberArrival.id}`
+                ? memberArrival.startedAt
+                : undefined
+            }
           />
         ),
       )}
@@ -873,6 +943,7 @@ export function IsoWorldCanvas({
   interactive = true,
   accessibilityLabel,
   showConstruction,
+  memberArrival,
   onTap,
   onPinch,
   voyage,
@@ -1262,6 +1333,7 @@ export function IsoWorldCanvas({
                   signZoom={signZoom}
                   ratio={ratio}
                   constructionViewport={showConstruction ? viewport : undefined}
+                  memberArrival={memberArrival}
                   reveal={reveal}
                   revealProgress={revealProgress}
                 />

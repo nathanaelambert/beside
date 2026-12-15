@@ -433,6 +433,43 @@ it(
       await client.query("ROLLBACK TO SAVEPOINT note_checks");
       await client.query("RELEASE SAVEPOINT note_checks");
 
+      await client.query(
+        await readFile(
+          new URL(
+            "../src/db/migrations/014_homebase_live.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      await client.query(
+        await readFile(
+          new URL(
+            "../src/db/migrations/015_homebase_events.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const revision = async (homebase: string) =>
+        (
+          await client.query<{ garden_revision: string }>(
+            "SELECT garden_revision FROM homebase WHERE id = $1",
+            [homebase],
+          )
+        ).rows[0]?.garden_revision;
+      assert.equal(await revision("mn"), "0");
+      assert.equal(await revision(placed.homebaseId), "0");
+      await client.query("SAVEPOINT live_revision_checks");
+      await client.query(
+        "INSERT INTO homebase (id, name) VALUES ('live-rev-test', 'Live rev test')",
+      );
+      for (const zone of ["driftwood-cove", "mossback-rise", "gull-point"])
+        await insertExpansion("live-rev-test", zone);
+      assert.equal(await revision("live-rev-test"), "3");
+      await client.query("ROLLBACK TO SAVEPOINT live_revision_checks");
+      await client.query("RELEASE SAVEPOINT live_revision_checks");
+
       // As in scripts/migrate.ts, catalog items added since ship with the code.
       await syncRewardCatalog(client);
       const snapshot = await loadDatabase(client);

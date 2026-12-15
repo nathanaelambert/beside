@@ -51,6 +51,7 @@ describe("public API contract without a database", () => {
     assert.match(body.openapi, /^3\./);
     assert.ok(body.paths["/api/v1/logs"].post);
     assert.ok(body.paths["/api/v1/homebases/{homebaseId}/garden"].get.security);
+    assert.ok(body.paths["/api/v1/homebases/{homebaseId}/live"].get.security);
     assert.ok(
       body.paths["/api/v1/homebases/{homebaseId}/garden/starter-oak"].post
         .security,
@@ -170,6 +171,9 @@ describe("public API contract without a database", () => {
   });
   it("requires a session and validates credentials before touching the database", async () => {
     await request(app.getHttpServer()).get("/api/v1/state").expect(401);
+    await request(app.getHttpServer())
+      .get("/api/v1/homebases/some-island/live")
+      .expect(401);
     const { body } = await request(app.getHttpServer())
       .post("/api/v1/auth/register")
       .send({ name: "Test", email: "invalid", password: "short" })
@@ -1171,7 +1175,28 @@ describe(
           .expect(200)
       ).body;
       const initial = placed.rewards[0]!;
+      const gardenRevision = async () =>
+        (
+          await request(server)
+            .get(`/api/v1/homebases/${base.id}/live`)
+            .set(auth(bob))
+            .expect(200)
+        ).body.gardenRevision;
+      assert.equal(await gardenRevision(), placed.revision);
+      let revisionBeforeUpgrade = placed.revision;
       assert.equal(initial.upgradeCount, 0);
+      // A concurrent initial-build retry with onlyIfUnplaced does not move an already placed reward.
+      const altSpot = meadowPlacements([spot])[0]!;
+      const retryBuild: HomebaseGarden = (
+        await request(server)
+          .put(`${gardenPath}/rewards/${rewardId}`)
+          .set(auth(alice))
+          .send({ ...altSpot, onlyIfUnplaced: true })
+          .expect(200)
+      ).body;
+      assert.equal(retryBuild.rewards[0]!.x, spot.x);
+      assert.equal(retryBuild.rewards[0]!.y, spot.y);
+      assert.equal(retryBuild.rewards[0]!.placedByUserId, bob.user.id);
       assert.ok(
         Date.parse(initial.buildReadyAt!) > Date.parse(initial.placedAt),
       );
@@ -1210,6 +1235,7 @@ describe(
         }
         milestones.push(planned.entityId);
         await log(alice, planned.entityId);
+        assert.equal(await gardenRevision(), revisionBeforeUpgrade);
         const partial = await state(alice);
         const plan = partial.milestones.find((m) => m.id === planned.entityId)!;
         assert.deepEqual(
@@ -1235,6 +1261,9 @@ describe(
           false,
           true,
         ]);
+        const upgraded = await gardenRevision();
+        assert.notEqual(upgraded, revisionBeforeUpgrade);
+        revisionBeforeUpgrade = upgraded;
         const completed = await state(bob);
         const credited = completed.milestones.find(
           (m) => m.id === planned.entityId,

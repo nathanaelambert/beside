@@ -37,6 +37,47 @@ configured, migrated database. `PORT` defaults to 3001.
 
 ## Use the API
 
+### Island updates
+
+`GET /api/v1/homebases/:homebaseId/live` needs a bearer session and membership
+in that home base. Invitation codes grant no read access. Guests may read their
+own island's signal and garden, but this does not change their write or
+activity permissions. The response is private and uncached; it contains only:
+
+- `membersVersion` and the ordered public `members` roster (IDs, display names,
+  and saved avatar appearances). Send the previous `membersVersion` to omit an
+  unchanged roster. Guests cease to appear when their last session expires or
+  is revoked.
+- `joinCursor` and `joinedUserIds`. Send the last `joinCursor` as `after` only
+  during an uninterrupted session viewing that island. Omit it for the first
+  snapshot or after reconnecting: existing members should appear without
+  greetings. Repeating a join or editing a name/avatar does not create a new
+  admission.
+- `gardenRevision`, a decimal string. Read only this island's `/garden` when
+  the revision differs from the cached snapshot. Garden reads and writes
+  return the saved `revision`, `unplacedRewards`, and `serverTime`.
+  Revisions change with committed oak planting, expansion clearing,
+  earned/unplaced inventory, reward placement and construction upgrades, not
+  when a build timer completes. Display completion from `buildReadyAt`
+  relative to the snapshot's `serverTime`.
+
+The client subscribes to `GET /api/v1/homebases/:homebaseId/events` with
+a bearer header, not a timer. This private SSE response sends an initial
+snapshot and then the changed roster or garden revision. Heartbeat comments
+keep the transport open but issue no SQL. Reconnection starts from current
+state, without replaying greetings. Session expiry/revocation is enforced.
+If the host cannot keep a direct `LISTEN` session open (503), the client falls
+back to a one-shot `/live` + `/garden` snapshot so builds stay unblocked.
+
+Apply migrations 014 and 015 before rolling out the API, then update clients.
+Committed PostgreSQL changes notify one direct LISTEN connection per API
+instance with active viewers; use `DATABASE_URL_UNPOOLED` when the normal
+URL uses transaction pooling. Messages contain only the island ID. Each
+interested stream rechecks membership and its own session before emitting;
+guest expiry schedules a check at its deadline. No viewer means no listener.
+Configure the proxy/host for streaming without buffering. Host-imposed
+connection time limits cause reconnections.
+
 ### Guest visits and saved accounts
 
 | Request | Input and result |
@@ -258,7 +299,12 @@ no events or deliveries. Deleting a milestone deletes its notes.
 A milestone can earn one catalog item after everyone on its saved
 `requiredUserIds` roster successfully checks in. Members can place the earned
 item using `PUT /api/v1/homebases/:homebaseId/garden/rewards/:rewardId`. The
-catalog's Buildings are five cottage styles: Cozy cottage (drawn as Terracotta),
+optional `onlyIfUnplaced: true` in the placement body distinguishes an initial
+build from a move. Concurrent builds return the first committed placement to
+both players; retries (even after a move) do not change its position, builder,
+or construction deadline. A normal placement without the flag still allows an
+intentional move. The catalog's Buildings are five cottage styles: Cozy cottage
+(drawn as Terracotta),
 Woodland cottage, Plum cottage, Moss cottage and Clubhouse. Activities
 themselves add no island objects.
 
