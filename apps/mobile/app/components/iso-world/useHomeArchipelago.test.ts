@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react-native"
 import { besideApi } from "@/services/api/beside"
 import { loadString, saveString } from "@/utils/storage"
 
+import { prewarmHomeIsland } from "./scene"
 import { useHomeArchipelago } from "./useHomeArchipelago"
 
 jest.mock("@react-navigation/native", () => ({
@@ -14,6 +15,12 @@ jest.mock("@/services/api/beside", () => ({
   besideApi: { homebases: jest.fn(), state: jest.fn(), homebaseGarden: jest.fn() },
 }))
 jest.mock("@/utils/storage", () => ({ loadString: jest.fn(), saveString: jest.fn() }))
+
+// The shared island raster is built once per test file, outside any render.
+beforeAll(prewarmHomeIsland)
+
+const gardenLayout = { layoutId: "meadow-v1" as const, expansions: [] }
+const emptyGarden = { ...gardenLayout, oak: null, rewards: [] }
 
 const bases: ApiHomebase[] = [
   { id: "family", name: "Family", memberIds: ["you", "sam"], inviteCode: "unused" },
@@ -45,6 +52,7 @@ beforeEach(() => {
   jest.mocked(besideApi.homebases).mockResolvedValue(bases)
   jest.mocked(besideApi.state).mockResolvedValue(state)
   jest.mocked(besideApi.homebaseGarden).mockImplementation(async (id) => ({
+    ...gardenLayout,
     oak: null,
     rewards:
       id === "family"
@@ -110,6 +118,7 @@ it("keeps the original single-island scene and refreshes only the planted garden
   expect(original.layer.drawables).toBe(original.scene.drawables)
   act(() =>
     result.current.beginGardenUpdate("family")({
+      ...gardenLayout,
       oak: { x: 72, y: 88, itemId: "oak-tree" },
       rewards: [],
     }),
@@ -120,7 +129,7 @@ it("keeps the original single-island scene and refreshes only the planted garden
 it("preserves other gardens when one request fails", async () => {
   jest.mocked(besideApi.homebaseGarden).mockImplementation(async (id) => {
     if (id === "family") throw new ApiError(500, "Unavailable")
-    return { oak: null, rewards: [] }
+    return emptyGarden
   })
   const { result } = renderHook(() => useHomeArchipelago("you", undefined, 0))
   await waitFor(() => expect(result.current.busy).toBe(false))
@@ -131,6 +140,7 @@ it("preserves other gardens when one request fails", async () => {
 
 it("renders no unplaced rewards or catalog decorations, and preserves every saved anchor", async () => {
   jest.mocked(besideApi.homebaseGarden).mockImplementation(async (id) => ({
+    ...gardenLayout,
     oak: null,
     rewards:
       id === "project"
@@ -161,13 +171,17 @@ it("keeps a late mutation on its own island and rejects older mutation responses
   await waitFor(() => expect(result.current.busy).toBe(false))
   const oldWrite = result.current.beginGardenUpdate("family")
   const latestWrite = result.current.beginGardenUpdate("family")
-  const saved = { oak: { x: 104, y: 104, itemId: "oak-tree" as const }, rewards: [] }
+  const saved = {
+    ...gardenLayout,
+    oak: { x: 104, y: 104, itemId: "oak-tree" as const },
+    rewards: [],
+  }
   act(() => result.current.focusIsland("project"))
   act(() => {
     expect(latestWrite(saved)).toBe(true)
   })
   act(() => {
-    expect(oldWrite({ oak: null, rewards: [] })).toBe(false)
+    expect(oldWrite(emptyGarden)).toBe(false)
   })
   expect(result.current.focused?.homebase.id).toBe("project")
   expect(result.current.focused?.garden?.oak).toBeNull()
@@ -183,27 +197,31 @@ it("does not overwrite a save with a garden refresh already in flight", async ()
   )
   await waitFor(() => expect(result.current.busy).toBe(false))
   const save = result.current.beginGardenUpdate("family")
-  let resolve!: (garden: { oak: null; rewards: [] }) => void
-  const refresh = new Promise<{ oak: null; rewards: [] }>((done) => {
+  let resolve!: (garden: typeof emptyGarden) => void
+  const refresh = new Promise<typeof emptyGarden>((done) => {
     resolve = done
   })
   jest
     .mocked(besideApi.homebaseGarden)
-    .mockImplementation(async (id) => (id === "family" ? refresh : { oak: null, rewards: [] }))
+    .mockImplementation(async (id) => (id === "family" ? refresh : emptyGarden))
   rerender({ attempt: 1 })
   await waitFor(() => expect(besideApi.homebaseGarden).toHaveBeenCalledTimes(6))
-  const saved = { oak: { x: 104, y: 104, itemId: "oak-tree" as const }, rewards: [] }
+  const saved = {
+    ...gardenLayout,
+    oak: { x: 104, y: 104, itemId: "oak-tree" as const },
+    rewards: [],
+  }
   act(() => {
     save(saved)
   })
-  await act(async () => resolve({ oak: null, rewards: [] }))
+  await act(async () => resolve(emptyGarden))
   await waitFor(() => expect(result.current.busy).toBe(false))
   expect(result.current.islands.find((i) => i.homebase.id === "family")?.garden).toEqual(saved)
 })
 
 it("honors a route changed while the first gardens are loading", async () => {
-  let resolve!: (garden: { oak: null; rewards: [] }) => void
-  const pending = new Promise<{ oak: null; rewards: [] }>((done) => {
+  let resolve!: (garden: typeof emptyGarden) => void
+  const pending = new Promise<typeof emptyGarden>((done) => {
     resolve = done
   })
   jest.mocked(besideApi.homebaseGarden).mockReturnValue(pending)
@@ -215,7 +233,7 @@ it("honors a route changed while the first gardens are loading", async () => {
   )
   await waitFor(() => expect(besideApi.homebaseGarden).toHaveBeenCalledTimes(3))
   rerender({ connectionId: "crew" })
-  await act(async () => resolve({ oak: null, rewards: [] }))
+  await act(async () => resolve(emptyGarden))
   await waitFor(() => expect(result.current.busy).toBe(false))
   expect(result.current.focused?.homebase.id).toBe("crew")
 })

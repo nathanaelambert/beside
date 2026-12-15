@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { StyleSheet, View } from "react-native"
 
 import { world } from "@/theme/world"
@@ -30,14 +30,16 @@ export function LinkedNoteEditorModal({
 }) {
   const [draft, setDraft] = useState(initialBody ?? "")
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const wasVisible = useRef(visible)
 
-  // Each opening starts from the saved note; a failed save keeps the draft because the
-  // modal stays visible.
+  // Start each opening from the saved note without clobbering an active draft if a
+  // background refresh updates initialBody while the modal is already open.
   useEffect(() => {
-    if (visible) {
+    if (visible && !wasVisible.current) {
       setDraft(initialBody ?? "")
       setConfirmingDelete(false)
     }
+    wasVisible.current = visible
   }, [visible, initialBody])
 
   const trimmed = draft.trim()

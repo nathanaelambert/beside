@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { meadowGridSize, starterOakItemId } from "./garden.ts";
-import { WORLD_HEIGHT, WORLD_WIDTH } from "./meadow-terrain.ts";
+import {
+  EXPANSION_ZONE_IDS,
+  ISLAND_MAX_X,
+  ISLAND_MAX_Y,
+  ISLAND_MIN_X,
+  ISLAND_MIN_Y,
+  MEADOW_LAYOUT_ID,
+} from "./island-layout.ts";
 import {
   checkMilestoneRewardChoice,
   databaseSchema,
@@ -37,13 +44,13 @@ export const createHomebaseSchema = z.strictObject({ name });
 export const plantStarterOakSchema = z.strictObject({
   x: z
     .int()
-    .min(0)
-    .max(WORLD_WIDTH - 1)
+    .min(ISLAND_MIN_X)
+    .max(ISLAND_MAX_X - 1)
     .multipleOf(meadowGridSize),
   y: z
     .int()
-    .min(0)
-    .max(WORLD_HEIGHT - 1)
+    .min(ISLAND_MIN_Y)
+    .max(ISLAND_MAX_Y - 1)
     .multipleOf(meadowGridSize),
 });
 export const placeRewardSchema = plantStarterOakSchema;
@@ -55,7 +62,36 @@ export const rewardPlacementSchema = plantStarterOakSchema.extend({
   upgradeCount: z.number().int().nonnegative().optional(),
   buildReadyAt: z.iso.datetime().nullable().optional(),
 });
+export const expansionZoneIdSchema = z.enum(EXPANSION_ZONE_IDS);
+const requirementCount = z.int().nonnegative();
+export const expansionRequirementSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.enum(["starterOak", "earnedRewards", "placedRewards"]),
+    required: z.int().positive(),
+    current: requirementCount,
+  }),
+  z.strictObject({
+    kind: z.literal("zoneUnlocked"),
+    zoneId: expansionZoneIdSchema,
+    required: z.literal(1),
+    current: z.union([z.literal(0), z.literal(1)]),
+  }),
+]);
+export const islandExpansionStatusSchema = z.enum([
+  "locked",
+  "eligible",
+  "unlocked",
+]);
+export const islandExpansionSchema = z.strictObject({
+  zoneId: expansionZoneIdSchema,
+  status: islandExpansionStatusSchema,
+  requirements: z.array(expansionRequirementSchema),
+  unlockedAt: z.iso.datetime().nullable(),
+  unlockedByUserId: id.nullable(),
+});
 export const homebaseGardenSchema = z.strictObject({
+  layoutId: z.literal(MEADOW_LAYOUT_ID),
+  expansions: z.array(islandExpansionSchema),
   oak: plantStarterOakSchema
     .extend({ itemId: z.literal(starterOakItemId) })
     .nullable(),
@@ -196,12 +232,36 @@ export const errorSchema = z.object({
     .optional(),
 });
 export type ApiState = z.infer<typeof stateSchema>;
+
+/**
+ * Capability header for `GET /state`. Clients that bundle the built-in catalog send
+ * `omit`, and built-in reward items then arrive as `{ id, name, category }` without
+ * their pixel grid; custom items keep theirs. Older clients receive full artifacts.
+ */
+export const catalogArtHeader = "x-beside-catalog-art";
+export const catalogArtOmit = "omit";
+/** A reward item as `GET /state` sends it: the artifact is omitted for built-ins on request. */
+export type WireRewardItem = Omit<ApiState["rewardItems"][number], "artifact"> &
+  Partial<Pick<ApiState["rewardItems"][number], "artifact">>;
+export type WireState = Omit<ApiState, "rewardItems"> & {
+  rewardItems: WireRewardItem[];
+};
 export type Session = z.infer<typeof sessionSchema>;
 export type AuthUser = z.infer<typeof authUserSchema>;
 export type MutationResult = z.infer<typeof mutationSchema>;
 export type ApiHomebase = z.infer<typeof homebaseSchema>;
 export type InviteStatus = z.infer<typeof inviteStatusSchema>;
 export type HomebaseGarden = z.infer<typeof homebaseGardenSchema>;
+export type {
+  ExpansionRequirement,
+  ExpansionZoneId,
+  IslandLayoutId,
+} from "./island-layout.ts";
+export type ExpansionRequirementProgress = z.infer<
+  typeof expansionRequirementSchema
+>;
+export type IslandExpansionStatus = z.infer<typeof islandExpansionStatusSchema>;
+export type IslandExpansion = z.infer<typeof islandExpansionSchema>;
 export type PlantStarterOakInput = z.input<typeof plantStarterOakSchema>;
 export type PlaceRewardInput = z.input<typeof placeRewardSchema>;
 export type RewardPlacement = z.infer<typeof rewardPlacementSchema>;

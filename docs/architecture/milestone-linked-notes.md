@@ -123,7 +123,8 @@ If a newer migration has landed, renumber step 1 to follow it.
 
 ### Step 1: Database migration
 
-Create `apps/api/src/db/migrations/012_milestone_notes.sql`:
+Create `apps/api/src/db/migrations/013_milestone_notes.sql` (following
+`012_island_expansions.sql` on `main`):
 
 ```sql
 -- One note per person per achievement milestone. Lives outside the domain
@@ -139,11 +140,11 @@ CREATE TABLE milestone_note (
 );
 ```
 
-No other file needs updating: `/health/ready` (`DatabaseService.ready` in
-`apps/api/src/db/database.service.ts`) takes the last migration file name in
-sort order as the latest, so it picks up `012` on its own. Read `apps/api/scripts/migrate.ts` to confirm
-how the migrator finds files. The numbers 006 and 007 are unused; do not fill
-them.
+Update `latestMigration` in `apps/api/src/db/migrations.ts` to
+`"013_milestone_notes.sql"` so `/health/ready` (`DatabaseService.ready` in
+`apps/api/src/db/database.service.ts`) waits for migration `013`. Read
+`apps/api/scripts/migrate.ts` to confirm how the migrator finds files. The
+numbers 006 and 007 are unused; do not fill them.
 
 Check: `pnpm --filter @beside/api db:migrate` runs cleanly against a local
 database, and a second run does nothing.
@@ -475,16 +476,22 @@ private window. Use two accounts in one home base:
 
 ## 6. Deviations from the plan
 
-- **Readiness check (step 1).** Step 1 assumed that `/health/ready` already
-  found the latest migration from the file names. It didn't: it compared against
-  a hard-coded `latestMigration` constant in `apps/api/src/db/migrations.ts`.
-  This branch deletes that constant. `DatabaseService.ready` now reads
-  `src/db/migrations/` once per process and takes the last `NNN_*.sql` file in
-  sort order. Because `tsc` emits only JavaScript, the API `build` script now
-  runs `scripts/copy-migrations.mjs`, which copies the SQL files into `dist/`.
+- **Migration numbering & readiness check (step 1).** After merging `main`
+  (which added `012_island_expansions.sql`), the migration was renumbered to
+  `013_milestone_notes.sql` and `apps/api/src/db/migrations.ts` was updated to
+  `"013_milestone_notes.sql"`, keeping `DatabaseService.ready()` free of runtime
+  filesystem scanning on serverless deployments.
+- **Milestone zero on DELETE (step 3).** `DELETE /milestones/:milestoneId/notes/me`
+  also returns `400` on milestone zero (`kind = 'join'`) to match `PUT`.
+- **Modal scrim token (step 7).** Because `main` already defines `world.scrim`
+  for bottom sheets, `WorldModal` uses a dedicated `world.modalScrim` token.
 - **Delete confirmation (step 7).** The note editor asks for confirmation inline
   in its footer, not in a separate system alert. This adds one test ID,
   `linked-note-delete-confirm`.
+- **Post-check-in loading state (steps 7–8).** Immediately after check-in while
+  the unlocked notes refetch is in flight, the card preserves the waiting note
+  count and `LinkedNotesModal` renders `"Loading linked notes…"` instead of an
+  empty state.
 - **Button size (step 8).** `WorldButton` in `ActivityWorld.tsx` takes a new
   optional `size="small"` prop. The note buttons use it, so they sit under
   "✓ Attendance recorded" as compact secondary actions.

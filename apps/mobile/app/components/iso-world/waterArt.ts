@@ -67,3 +67,24 @@ export function paintOpenWater(width: number, height: number) {
     }
   return bitmap
 }
+
+// --- Organic shallows and shoreline foam -----------------------------------------------------
+
+/** Shallow water per coast style, from the shore outward: sandy, ledge, crag and back coast. */
+export const shallowRamps = {
+  cove: ["#82c6b2", "#6cb6a6", "#56a199", "#448d8b", "#367a7d"],
+  harbor: ["#5e9f97", "#4d8f8c", "#40807f", "#356f74", "#2f646b"],
+  sandstone: ["#68a294", "#549189", "#45817f", "#387075", "#30646b"],
+  crag: ["#4c8a86", "#3e7b7a", "#336d70", "#2d6168", "#2a5a63"],
+  terrace: ["#56958e", "#468683", "#3a7778", "#326a70", "#2c5e67"],
+} as const
+export const shallowRipple = { cove: "#a3d6c2", other: "#6faaa0" } as const
+/** Two offing tones that carry every shallow ramp down into the open sea's own blue-green. */
+export const shallowOffing = ["#316c72", "#2d616a"] as const
+export const kelp = ["#2e594b", "#3b6a52", "#4a7a58"] as const
+export const foamTones = {
+  crest: "#eef4e6",
+  foam: "#dce8d0",
+  wash: "#b5d6c6",
+  breaker: "#8fc0b0",
+} as const

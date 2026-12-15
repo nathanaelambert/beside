@@ -3,12 +3,19 @@ import { JETTY, MOORING, SEA_LIFT } from "./archipelagoProps"
 import { createBitmap, rgb, type Bitmap } from "./bitmap"
 import { paintCoastFoam, picnicShoreContact, picnicShoreInfluence } from "./coastArt"
 import { paintBlock, paintGround, SLAB, waterGlints } from "./paint"
-import { isoToScreen } from "./projection"
-import { buildHomeScene } from "./scene"
-import { tileAt } from "./tilemap"
+import { isoToScreen, mapFrame } from "./projection"
+import { meadowTileMap, tileAt, type TileMap } from "./tilemap"
 import { voyagePath } from "./voyage"
 
-const { frame, map } = buildHomeScene({ avatars: [], items: [] })
+// The legacy 18 × 15 headland finish, still used by the rectangular meadow renderer.
+const map: TileMap = {
+  ...meadowTileMap(),
+  art: "detailed",
+  coast: "sandstone",
+  coastFinish: "picnic-headland",
+  surfaceFinish: "fine-grain",
+}
+const frame = mapFrame(map.cols, map.rows)
 const baseline = { ...map, coastFinish: undefined }
 const alpha = ({ rgba }: Bitmap) => rgba.filter((_, i) => i % 4 === 3)
 
@@ -83,7 +90,7 @@ it("keeps the two moorings, approach and every sample of the voyage unchanged", 
   const to = layer("second", map)
   const oldFrom = layer("first", baseline)
   const oldTo = layer("second", baseline)
-  expect(JETTY).toEqual({ u: 18, v: 8.5 })
+  expect(JETTY).toEqual({ u: 11.4, v: 15 })
   expect(map.tiles).toBe(baseline.tiles)
   const route = voyagePath(from, to, [from, to], MOORING)
   expect(route).toEqual(voyagePath(oldFrom, oldTo, [oldFrom, oldTo], MOORING))

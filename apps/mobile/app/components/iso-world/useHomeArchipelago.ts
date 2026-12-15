@@ -2,27 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AppState } from "react-native"
 import { ApiError, type ApiHomebase, type ApiState, type HomebaseGarden } from "@beside/api-client"
 import { initialMeadowItems } from "@beside/api-client/garden"
+import { traitsOf } from "@beside/rewards/traits"
 import { useFocusEffect } from "@react-navigation/native"
 
+import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
 import { selectHomebase } from "@/services/api/homebase"
+import { rewardsToPlace } from "@/utils/rewardChoice"
 import { loadString, saveString } from "@/utils/storage"
 
-import { archipelagoLayout, type IslandLayer } from "./archipelago"
-import { islandSign, islandVariantSeed, JETTY, jetty } from "./archipelagoProps"
-import { jettyTimberGrade } from "./harborArt"
+import type { IslandLayer } from "./archipelago"
+import { islandVariantSeed } from "./archipelagoProps"
 import { rewardKey } from "./homeWorld"
 import { assignIslandPalettes, recolorTerrain } from "./islandPalettes"
 import { plantGrowthMidpoint } from "./plantGrowth"
-import {
-  buildHomeScene,
-  catalogue,
-  sortDrawables,
-  spriteDrawable,
-  type HomeSceneInput,
-} from "./scene"
-import { worldArtAssets } from "./worldArtAssets"
-import { detailedSpriteBitmap } from "./worldDetailArt"
+import { buildHomeScene, sortDrawables, type HomeSceneInput } from "./scene"
 import { avatarsForMembers, memberAvatarAppearances } from "../pixel-world/avatars"
 import { detailedAvatar } from "../pixel-world/detailedAvatars"
 import { oakAt } from "../pixel-world/starterOak"
@@ -229,9 +223,28 @@ export function useHomeArchipelago(
       return true
     }
   }, [])
+  /**
+   * Loads a home base's garden ahead of sailing there, publishing it like any refresh.
+   * Rejects (leaving the current island untouched) when the garden can't be fetched.
+   */
+  const prepareIsland = useCallback(
+    async (id: string) => {
+      const homebase = data?.bases.find((base) => base.id === id)
+      if (!homebase) throw new Error("Unknown home base")
+      const revision = gardenRevisions.current.get(id)
+      const snapshot = await loadGardenSnapshot(id)
+      if (acceptGardenRefresh(gardenRevisions.current, id, revision))
+        setData((current) =>
+          current?.bases.some((base) => base.id === id)
+            ? { ...current, gardens: { ...current.gardens, [id]: snapshot } }
+            : current,
+        )
+      return { name: homebase.name }
+    },
+    [data?.bases],
+  )
   const islands = useMemo(() => {
     if (!data) return []
-    const offsets = archipelagoLayout(data.order)
     const multiple = data.bases.length > 1
     // Your oldest island keeps the original colours; the others get their own.
     const palettes = multiple ? assignIslandPalettes(data.bases.map((base) => base.id)) : {}
@@ -251,7 +264,8 @@ export function useHomeArchipelago(
       const serverTime = Date.parse(garden?.serverTime ?? "")
       const clientTime = (time: number) => snapshot!.receivedAt + time - serverTime
       const items: HomeSceneInput["items"] = [
-        ...initialMeadowItems.filter((item) => catalogue.get(item.itemId)?.category === "Trees"),
+        // The original scenery contributes its trees; its keepsakes are not on the island.
+        ...initialMeadowItems.filter((item) => traitsOf(item.itemId).sway === "tree"),
         ...(garden?.oak ? [oakAt(garden.oak)] : []),
         ...(garden?.rewards ?? []).map((p) => {
           const timed = !!snapshot && Number.isFinite(serverTime)
@@ -276,40 +290,45 @@ export function useHomeArchipelago(
           }
         }),
       ]
+      const baseActivities = data.state.activities.filter(
+        (activity) => activity.connectionId === id,
+      )
+      const stateNow = Date.parse(data.state.serverTime ?? "")
+      const now = Number.isFinite(stateNow) ? stateNow : Date.now()
+      const hasOpenActivity = baseActivities.some(
+        (activity) => attendanceMilestones(data.state.milestones, activity.id, now).open.length > 0,
+      )
+      const placedIds = new Set((garden?.rewards ?? []).map((p) => p.rewardId))
+      const waitingRewards = rewardsToPlace(data.state, id, placedIds)
+      const canPlantOak = !!garden && !garden.oak
+      const crate = waitingRewards.length
+        ? { kind: "reward" as const, count: waitingRewards.length + (canPlantOak ? 1 : 0) }
+        : canPlantOak
+          ? { kind: "oak" as const, count: 1 }
+          : undefined
       const scene = buildHomeScene({
         avatars,
         items,
         variantSeed: multiple ? islandVariantSeed(id) : 0,
+        fixtures: {
+          hasActivities: baseActivities.length > 0,
+          hasOpenActivity,
+          crate,
+        },
+        expansions: garden?.expansions?.map(({ zoneId, status }) => ({ zoneId, status })),
       })
       const palette = palettes[id] ?? 0
-      // Signs hang over each island's north corner, out in the channel above it.
-      const signAt = { u: 0, v: 0, lift: 8 }
-      const sign = (here: boolean) => {
-        const sprite = islandSign(homebase.name, here, true)
-        return { ...sprite, bitmap: detailedSpriteBitmap(sprite.bitmap, "sign") }
-      }
+      // One focused island per canvas: every island sits at the origin of its own sea.
       const layer: IslandLayer = {
         key: id,
         map: scene.map,
         frame: scene.frame,
-        offset: offsets[id]!,
+        offset: { x: 0, y: 0 },
         palette,
+        zones: scene.zones,
         drawables: multiple
-          ? sortDrawables([
-              ...recolorTerrain(scene.drawables, palette),
-              spriteDrawable(
-                scene.frame,
-                "jetty",
-                jetty(true),
-                { ...JETTY, lift: 0 },
-                { artAsset: worldArtAssets.jetty, artColorMatrix: jettyTimberGrade },
-              ),
-            ])
+          ? sortDrawables(recolorTerrain(scene.drawables, palette))
           : scene.drawables,
-        sign: multiple ? spriteDrawable(scene.frame, "sign", sign(false), signAt) : undefined,
-        signHere: multiple
-          ? spriteDrawable(scene.frame, "sign-here", sign(true), signAt)
-          : undefined,
       }
       return [{ homebase, members, avatars, garden, items, scene, layer }]
     })
@@ -322,6 +341,7 @@ export function useHomeArchipelago(
     focused,
     focusIsland,
     beginGardenUpdate,
+    prepareIsland,
     busy,
     refreshing,
     error,

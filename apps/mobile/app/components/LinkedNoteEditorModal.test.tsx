@@ -89,3 +89,10 @@ it("asks for confirmation before deleting an existing note", () => {
   fireEvent.press(screen.getByTestId("linked-note-delete-confirm"))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })
+
+it("keeps an unsaved draft if initialBody updates while the modal is already open", () => {
+  const { screen, rerender } = renderEditor({ initialBody: "Saved" })
+  fireEvent.changeText(screen.getByTestId("linked-note-input"), "In progress")
+  rerender({ initialBody: "Updated elsewhere" })
+  expect(screen.getByTestId("linked-note-input").props.value).toBe("In progress")
+})

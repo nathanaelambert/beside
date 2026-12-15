@@ -1,7 +1,7 @@
-import type { MeadowPoint } from "@beside/api-client/garden"
+import { islandZoneAt, type ExpansionZoneId, type MeadowPoint } from "@beside/api-client/garden"
 
-import { tileCentre } from "./homeWorld"
-import { CELL, screenToIso, type MapFrame, type ScreenPoint } from "./projection"
+import { groundPointAt, tileCentre } from "./homeWorld"
+import { CELL, type MapFrame, type ScreenPoint } from "./projection"
 import { tileAt, type TileMap } from "./tilemap"
 
 export type LawnCell = { col: number; row: number }
@@ -20,22 +20,43 @@ export const meadowCell = ({ x, y }: MeadowPoint): LawnCell => ({
   row: Math.floor(y / CELL),
 })
 
-export function lawnCellAt(frame: MapFrame, { x, y }: ScreenPoint): LawnCell {
-  const { u, v } = screenToIso(frame, x, y)
-  return { col: Math.floor(u), row: Math.floor(v) }
+/**
+ * The ground cell under a tap: flat tops and the stone steps (you walk up and down them).
+ * Undefined over open sea and bare cliff, riser or pond-bank faces.
+ */
+export function lawnCellAt(frame: MapFrame, { x, y }: ScreenPoint): LawnCell | undefined {
+  const { u, v, surface } = groundPointAt(frame, x, y)
+  return surface === "top" || surface === "stair"
+    ? { col: Math.floor(u), row: Math.floor(v) }
+    : undefined
 }
 
 export function lawnAccess(
   map: TileMap,
   blocked: readonly LawnCell[],
   picnic?: { seat: MeadowPoint; members: readonly LawnCell[] },
+  unlockedZones: Iterable<ExpansionZoneId> = [],
 ) {
   const scenery = new Set(blocked.map(keyOf))
   const members = new Set(picnic?.members.map(keyOf))
   const homeKey = picnic && keyOf(meadowCell(picnic.seat))
-  const walkable = ({ col, row }: LawnCell) => {
-    const kind = tileAt(map, col, row)?.kind
-    return kind === "grass" || kind === "path" || kind === "blanket"
+  const unlocked = new Set(unlockedZones)
+  // On the organic island, locked expansions stay behind their trailhead barriers.
+  const zones = new Map<string, boolean>()
+  const open = ({ col, row }: LawnCell) => {
+    if (!map.layout) return true
+    const key = `${col}:${row}`
+    let result = zones.get(key)
+    if (result === undefined) {
+      const zone = islandZoneAt(col + 0.5, row + 0.5)
+      result = !!zone && (zone === "core" || unlocked.has(zone))
+      zones.set(key, result)
+    }
+    return result
+  }
+  const walkable = (cell: LawnCell) => {
+    const kind = tileAt(map, cell.col, cell.row)?.kind
+    return (kind === "grass" || kind === "path" || kind === "blanket") && open(cell)
   }
   function canEnter(cell: LawnCell, sharing?: "home" | "blanket") {
     const key = keyOf(cell)
@@ -73,6 +94,7 @@ export function lawnWalk(
   tap: ScreenPoint,
 ) {
   const cell = lawnCellAt(frame, tap)
+  if (!cell) return undefined
   const origin = meadowCell(start)
   const originKey = keyOf(origin)
   const goalKey = keyOf(cell)

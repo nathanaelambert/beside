@@ -9,7 +9,10 @@ without production credentials.
 After checks pass on `main`, separate jobs deploy `beside-api`,
 `beside-playground` and `beside-mobile` (the Expo web build of `apps/mobile`).
 Each job pulls the existing Vercel project's settings, builds once on the
-runner, and deploys the artifact with `--prebuilt`. The API
+runner, and deploys the artifact with `--prebuilt`.
+Vercel commands authenticate through `VERCEL_TOKEN` and select the team and
+project using `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`. They omit `--scope` to
+avoid account lookups that project-scoped tokens cannot perform. The API
 job runs database migrations using the production environment pulled from
 Vercel. Readiness, authentication, OpenAPI and Swagger assets are checked after
 deployment. For the mobile web app, the check loads the page, its bundle and

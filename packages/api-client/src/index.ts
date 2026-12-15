@@ -9,11 +9,13 @@ export type {
 import type {
   ApiHomebase,
   ApiState,
+  WireState,
   AuthUser,
   CreateActivityInput,
   CreateLogInput,
   CreateMilestoneInput,
   CreateSubjectInput,
+  ExpansionZoneId,
   HomebaseGarden,
   InviteStatus,
   JoinAsGuestInput,
@@ -31,7 +33,14 @@ import type {
   UpgradeGuestAccountInput,
 } from "@beside/domain/api";
 import type { AvatarAppearance } from "@beside/domain/avatar";
+import { catalogArtHeader, catalogArtOmit, hydrateState } from "./catalog.ts";
 export type * from "@beside/domain/api";
+export {
+  catalogArtHeader,
+  hydrateRewardItems,
+  hydrateState,
+  placeholderArtifact,
+} from "./catalog.ts";
 export type { AvatarAppearance } from "@beside/domain/avatar";
 export {
   avatarOptions,
@@ -80,6 +89,7 @@ export class BesideClient {
     method = "GET",
     body?: unknown,
     token = this.token,
+    headers: Record<string, string> = {},
   ): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -91,6 +101,7 @@ export class BesideClient {
           Accept: "application/json",
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...headers,
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
@@ -140,8 +151,21 @@ export class BesideClient {
   me(token?: string) {
     return this.request<AuthUser>("/auth/me", "GET", undefined, token);
   }
-  state() {
-    return this.request<ApiState>("/state");
+  /**
+   * The visible model. Built-in catalog art ships with this client, so the server
+   * leaves it out and it is restored here by item id.
+   */
+  async state(): Promise<ApiState> {
+    const state = await this.request<WireState>(
+      "/state",
+      "GET",
+      undefined,
+      this.token,
+      {
+        [catalogArtHeader]: catalogArtOmit,
+      },
+    );
+    return hydrateState(state);
   }
   homebases(inviteCode?: string) {
     const query = inviteCode
@@ -171,6 +195,15 @@ export class BesideClient {
       `/homebases/${encodeURIComponent(homebaseId)}/garden/starter-oak`,
       "POST",
       position,
+    );
+  }
+  unlockHomebaseExpansion(
+    homebaseId: string,
+    zoneId: ExpansionZoneId,
+  ): Promise<HomebaseGarden> {
+    return this.request<HomebaseGarden>(
+      `/homebases/${encodeURIComponent(homebaseId)}/garden/expansions/${encodeURIComponent(zoneId)}`,
+      "POST",
     );
   }
   /** Place or move an earned reward in the home base's meadow. */

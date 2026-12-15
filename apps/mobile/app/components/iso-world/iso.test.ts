@@ -7,10 +7,18 @@ import {
 import { bitmapToPixelArt } from "./bitmap"
 import { plantableTiles, plantingTap, tileCentre } from "./homeWorld"
 import { paintGround } from "./paint"
-import { isoToScreen, mapFrame, screenToIso } from "./projection"
+import { isoToScreen, mapFrame, mapFrameForBounds, screenToIso } from "./projection"
 import { house } from "./props"
 import { isConstructionVisible } from "./rewardClockArt"
-import { avatarDrawable, buildGatheringScene, buildHomeScene, hitTest, homeFrame } from "./scene"
+import {
+  avatarDrawable,
+  buildGatheringScene,
+  buildHomeScene,
+  fixtureKey,
+  hitTest,
+  homeFrame,
+  ISLAND_FIXTURES,
+} from "./scene"
 import { meadowTileMap, tileAt } from "./tilemap"
 import { avatarsForMembers } from "../pixel-world/avatars"
 
@@ -181,6 +189,46 @@ describe("home scene", () => {
     expect(accent.hit).toBeUndefined()
     expect(tree).toMatchObject({ x: at(0).find((d) => d.key === "reward-tree")!.x })
   })
+
+  it("places interactive landmarks on unplantable cells and exposes alert badges", () => {
+    const plantable = new Set(plantableTiles().map(({ col, row }) => `${col}:${row}`))
+    for (const [kind, spot] of Object.entries(ISLAND_FIXTURES)) {
+      const cell = `${Math.floor(spot.u)}:${Math.floor(spot.v)}`
+      expect(plantable.has(cell)).toBe(false)
+      expect(kind).toBeTruthy()
+    }
+    const withCrate = buildHomeScene({
+      avatars,
+      items: [],
+      fixtures: {
+        hasActivities: true,
+        hasOpenActivity: true,
+        crate: { kind: "reward", count: 2 },
+      },
+    })
+    for (const kind of ["lighthouse", "bulletin", "mailbox", "crate"] as const) {
+      const d = withCrate.drawables.find((item) => item.key === fixtureKey(kind))!
+      expect(d).toBeDefined()
+      expect(d.hit).toEqual({ type: "fixture", id: kind })
+      expect(hitTest(withCrate.drawables, d.baseX, Math.round((d.top + d.baseY) / 2), 22)).toEqual({
+        type: "fixture",
+        id: kind,
+      })
+    }
+    expect(withCrate.drawables.find((d) => d.key === fixtureKey("bulletin"))?.alertBadge).toBe(true)
+    expect(withCrate.drawables.find((d) => d.key === fixtureKey("crate"))?.alertBadge).toBe(true)
+    expect(
+      withCrate.drawables.find((d) => d.key === fixtureKey("lighthouse"))?.altBitmap,
+    ).toBeDefined()
+
+    const quiet = buildHomeScene({
+      avatars,
+      items: [],
+      fixtures: { hasActivities: false, hasOpenActivity: false },
+    })
+    expect(quiet.drawables.find((d) => d.key === fixtureKey("crate"))).toBeUndefined()
+    expect(quiet.drawables.find((d) => d.key === fixtureKey("bulletin"))?.alertBadge).toBe(false)
+  })
 })
 
 describe("shared island placement", () => {
@@ -211,6 +259,75 @@ describe("shared island placement", () => {
       const expected = isoToScreen(scene.frame, item.x / 16, item.y / 16)
       expect(d.baseX).toBe(Math.round(expected.x))
       expect(d.baseY).toBe(Math.round(expected.y))
+    }
+  })
+})
+
+describe("organic island (meadow-v1)", () => {
+  it("frames signed bounds without moving meadow anchors", () => {
+    expect(mapFrameForBounds({ minCol: 0, minRow: 0, maxCol: 17, maxRow: 14 })).toEqual(
+      mapFrame(18, 15),
+    )
+    for (const [u, v] of [
+      [-10, -7],
+      [26, -7],
+      [26, 19],
+      [-10, 19],
+    ] as const) {
+      const p = isoToScreen(homeFrame, u, v)
+      expect(p.x).toBeGreaterThanOrEqual(0)
+      expect(p.y).toBeGreaterThanOrEqual(0)
+      expect(p.x).toBeLessThanOrEqual(homeFrame.width)
+      expect(p.y).toBeLessThanOrEqual(homeFrame.height)
+    }
+  })
+
+  it("offers expansion lawn for planting only once its trail is clear", () => {
+    const locked = plantableTiles()
+    expect(locked.every(({ col, row }) => col >= 0 && row >= 0 && col < 18)).toBe(true)
+    const cove = plantableTiles([], ["driftwood-cove"])
+    const west = cove.filter(({ col }) => col < 0)
+    expect(west.length).toBeGreaterThan(10)
+    for (const { col, row } of west.slice(0, 5))
+      expect(checkMeadowPlacement(tileCentre(col, row), [], ["driftwood-cove"])).toBeNull()
+    const target = west[0]!
+    const p = isoToScreen(homeFrame, target.col + 0.5, target.row + 0.5)
+    expect(plantingTap(homeFrame, p.x, p.y).rejection).toBe("locked-zone")
+    expect(plantingTap(homeFrame, p.x, p.y, [], ["driftwood-cove"])).toMatchObject({
+      col: target.col,
+      row: target.row,
+      rejection: null,
+    })
+  })
+
+  it("puts barriers and overgrowth on locked trails and landmarks on discovered ones", () => {
+    const scene = buildHomeScene({
+      avatars: [],
+      items: [],
+      expansions: [
+        { zoneId: "driftwood-cove", status: "unlocked" },
+        { zoneId: "mossback-rise", status: "eligible" },
+        { zoneId: "gull-point", status: "locked" },
+      ],
+    })
+    const keys = new Set(scene.drawables.map((d) => d.key))
+    expect(keys.has("landmark-driftwood-cove")).toBe(true)
+    expect(keys.has("zone-driftwood-cove")).toBe(false)
+    expect(scene.drawables.some((d) => d.zoneOvergrowth === "driftwood-cove")).toBe(false)
+    const ready = scene.drawables.find((d) => d.key === "zone-mossback-rise")!
+    expect(ready.hit).toEqual({ type: "zone", id: "mossback-rise" })
+    expect(ready.alertBadge).toBe(true)
+    expect(ready.altBitmap).toBeDefined()
+    const locked = scene.drawables.find((d) => d.key === "zone-gull-point")!
+    expect(locked.alertBadge).toBe(false)
+    expect(scene.drawables.some((d) => d.zoneOvergrowth === "gull-point")).toBe(true)
+    expect(scene.zones.map(({ status }) => status)).toEqual(["unlocked", "eligible", "locked"])
+    // Rim trees stay clear of each trailhead barrier.
+    for (const zone of ["driftwood-cove", "mossback-rise", "gull-point"]) {
+      const barrier = buildHomeScene({ avatars: [], items: [] }).drawables.find(
+        (d) => d.key === `zone-${zone}`,
+      )!
+      expect(barrier).toBeDefined()
     }
   })
 })

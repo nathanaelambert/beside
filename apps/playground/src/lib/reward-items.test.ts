@@ -2,31 +2,43 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSeed } from "./seed.ts";
 import { parseDatabase } from "./validation.ts";
+import { itemTraits, rewardItems } from "@beside/rewards";
+import { categoryGuides } from "@beside/rewards/guidance";
 
-test("the catalog contains seventeen distinct, valid sprites across six categories", () => {
+test("the seeded catalog has unique, valid 32 × 32 sprites with a guide for every category", () => {
   const db = parseDatabase(createSeed());
-  assert.equal(db.rewardItems.length, 17);
-  for (const [category, count] of [
-    ["Trees", 3],
-    ["Flowers", 3],
-    ["Statues", 3],
-    ["Flagpoles", 2],
-    ["Furniture", 1],
-    ["Buildings", 5],
-  ] as const)
-    assert.equal(
-      db.rewardItems.filter((item) => item.category === category).length,
-      count,
-    );
+  assert.deepEqual(
+    db.rewardItems.map((item) => item.id),
+    rewardItems.map((item) => item.id),
+  );
+  assert.ok(db.rewardItems.length >= 17);
+  assert.equal(
+    new Set(db.rewardItems.map((item) => item.id)).size,
+    db.rewardItems.length,
+  );
   assert.equal(
     new Set(db.rewardItems.map((item) => JSON.stringify(item.artifact.pixels)))
       .size,
-    17,
+    db.rewardItems.length,
   );
   for (const item of db.rewardItems) {
-    assert.equal(item.artifact.pixels.length, 32);
-    assert.ok(item.artifact.pixels.every((row) => row.length === 32));
-    assert.ok(item.artifact.pixels.join("").includes("."));
+    assert.ok(Object.hasOwn(categoryGuides, item.category), item.category);
+    assert.ok(Object.hasOwn(itemTraits, item.id), item.id);
+    assert.equal(item.artifact.pixels.length, 32, item.id);
+    assert.ok(
+      item.artifact.pixels.every((row) => row.length === 32),
+      item.id,
+    );
+    assert.ok(item.artifact.pixels.join("").includes("."), item.id);
+    for (const color of Object.values(item.artifact.palette))
+      assert.match(color, /^#[0-9a-f]{6}$/i, item.id);
+    for (const key of new Set(
+      item.artifact.pixels.join("").replaceAll(".", ""),
+    ))
+      assert.ok(
+        Object.hasOwn(item.artifact.palette, key),
+        `${item.id}: ${key}`,
+      );
   }
 });
 

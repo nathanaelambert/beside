@@ -3,20 +3,20 @@ import { Image, View, type ImageStyle, type ViewStyle } from "react-native"
 import type { RewardItem } from "@beside/rewards"
 
 import { PixelArtSprite, snapScale } from "@/components/BesideMark"
-import { cottageStage } from "@/components/iso-world/cottageGrowthArt"
-import { flowerFamilyArt } from "@/components/iso-world/flowerFamilyArt"
-import { treeFamilyAsset } from "@/components/iso-world/matureTreeAssets"
+import { islandArt, type IslandArtKind } from "@/components/iso-world/catalogArt"
 import { upgradedRewardArt } from "@/components/iso-world/rewardArt"
-import { treeFamilyArt } from "@/components/iso-world/treeFamilyArt"
-import { worldArtAssets } from "@/components/iso-world/worldArtAssets"
 import { detailedCatalogArt, type TreeArtStage } from "@/components/iso-world/worldDetailArt"
 
-// Detailed cottages are 64 × 70 logical frames; the bottom 64 × 64 holds every stage.
-const cottageFrame = { width: 64, height: 70, top: 6 }
+const artTestIds: Record<Exclude<IslandArtKind, "cottage">, string> = {
+  tree: "reward-mature-tree",
+  flower: "reward-flower",
+  sprite: "reward-island-art",
+}
 
 /**
- * A catalog item in a 32-pixel cell. `detailed` previews use the island's art: a cottage's
- * stage for its level, a tree or flower's growth stage, and upgrade accents otherwise.
+ * A catalog item in a 32-pixel cell. `detailed` previews use the island's 3× art: a cottage's
+ * stage for its level, a tree or flower's growth stage, or the item's pipeline sprite, with
+ * upgrade accents for anything without its own 3× frame.
  * Without it (catalog lists, pickers) the item's own 32 × 32 sprite is shown.
  */
 export const RewardSprite = memo(function RewardSprite({
@@ -34,42 +34,36 @@ export const RewardSprite = memo(function RewardSprite({
 }) {
   const size = 32 * snapScale(scale)
   if (detailed) {
-    const cottage = cottageStage(item.id, upgradeCount, worldArtAssets.cottages)
-    if (cottage) {
-      const unit = size / cottageFrame.width
+    const art = islandArt(item.id, { stage: growthStage, upgradeCount })
+    if (art?.kind === "cottage") {
+      // Cottage frames are 64 × 70; the bottom 64 × 64 holds every stage.
+      const unit = size / art.width
       return (
         <View testID="reward-cottage-stage" style={[$cell, { width: size, height: size }]}>
           <Image
             testID="reward-cottage-art"
-            source={cottage.asset}
+            source={art.asset}
             resizeMode="stretch"
             fadeDuration={0}
             style={[
               $cottage,
               {
-                top: -cottageFrame.top * unit,
+                top: -(art.height - art.width) * unit,
                 width: size,
-                height: cottageFrame.height * unit,
+                height: art.height * unit,
               },
             ]}
           />
         </View>
       )
     }
-    const tree = treeFamilyArt(item.id, growthStage)
-    const flower = flowerFamilyArt(item.id, growthStage)
-    const asset = tree ? treeFamilyAsset(tree.id, tree.stage) : flower?.asset
-    if (asset !== undefined)
+    if (art)
       return (
         <Image
           testID={
-            tree
-              ? tree.stage === "mature"
-                ? "reward-mature-tree"
-                : "reward-growing-tree"
-              : "reward-flower"
+            art.tree && art.tree.stage !== "mature" ? "reward-growing-tree" : artTestIds[art.kind]
           }
-          source={asset}
+          source={art.asset}
           resizeMode="contain"
           fadeDuration={0}
           style={{ width: size, height: size }}

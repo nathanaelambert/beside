@@ -1,3 +1,4 @@
+import { rewardItems } from "@beside/rewards"
 import { fireEvent, render } from "@testing-library/react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 
@@ -38,22 +39,18 @@ it("pages through every decoration without making preview items plantable", () =
   expect(screen.getByText("Preview · Tap another marked spot to move it")).toBeTruthy()
   expect(screen.getByText("Free")).toBeTruthy()
   expect(screen.getAllByText("Preview")).toHaveLength(3)
-  fireEvent.press(screen.getByRole("button", { name: "Next decorations" }))
-  expect(screen.getByText("Blue swallowtail")).toBeTruthy()
-  expect(screen.getAllByText("Preview")).toHaveLength(4)
-  expect(screen.queryByRole("button", { name: "Blue swallowtail" })).toBeNull()
-  expect(onPlant).not.toHaveBeenCalled()
-  fireEvent.press(screen.getByRole("button", { name: "Next decorations" }))
-  expect(screen.getByText("Garden lantern")).toBeTruthy()
-  expect(screen.getAllByText("Preview")).toHaveLength(4)
-  fireEvent.press(screen.getByRole("button", { name: "Next decorations" }))
-  expect(screen.getByText("Cozy cottage")).toBeTruthy()
-  expect(screen.getAllByText("Preview")).toHaveLength(4)
-  fireEvent.press(screen.getByRole("button", { name: "Next decorations" }))
-  expect(screen.getByText("Clubhouse")).toBeTruthy()
-  expect(screen.getAllByText("Preview")).toHaveLength(1)
+  // Every later page previews four catalog items (the last one, the remainder).
+  const pages = Math.ceil(rewardItems.length / 4)
+  for (let page = 1; page < pages; page++) {
+    fireEvent.press(screen.getByRole("button", { name: "Next decorations" }))
+    const items = rewardItems.slice(page * 4, page * 4 + 4)
+    for (const item of items) expect(screen.getByText(item.name)).toBeTruthy()
+    expect(screen.getAllByText("Preview")).toHaveLength(items.length)
+    expect(screen.queryByRole("button", { name: items[0]!.name })).toBeNull()
+  }
   fireEvent.press(screen.getByRole("button", { name: "Next decorations" }))
   expect(screen.getByText("Meadow oak")).toBeTruthy()
+  expect(onPlant).not.toHaveBeenCalled()
   fireEvent.press(screen.getByRole("button", { name: "Plant oak" }))
   expect(onPlant).toHaveBeenCalledTimes(1)
 })

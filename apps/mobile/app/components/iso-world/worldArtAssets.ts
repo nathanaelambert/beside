@@ -11,5 +11,6 @@ export const worldArtAssets = {
     "moss-cottage": additionalCottageArt.moss,
     "clubhouse-cottage": additionalCottageArt.slate,
   } satisfies Record<CottageItemId, CottageArtSeries>,
-  jetty: require("@assets/images/bay-art/jetty.png") as number,
+  /** South-west harbor jetty, 3x of `jetty(true)`; pre-graded for `jettyTimberGrade`. */
+  jetty: require("@assets/images/bay-art/jetty-sw.png") as number,
 }

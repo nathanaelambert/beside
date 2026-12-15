@@ -3,10 +3,20 @@
 // colours, so a variant is a straight colour swap over the painted bitmaps.
 
 import { createBitmap, rgb, type Bitmap } from "./bitmap"
-import { meadowRamps } from "./meadowArt"
+import {
+  duneRamp,
+  ecotoneBridge,
+  heathRamp,
+  lawnAccents,
+  meadowRamps,
+  mossRamp,
+  woodlandRamp,
+} from "./meadowArt"
 import { palette } from "./paint"
 import { picnicClothRamp } from "./picnicArt"
 import type { Drawable } from "./scene"
+import { veilTone } from "./veil"
+import { brambleRamp } from "./wildsArt"
 
 type Swap = Record<string, string>
 
@@ -30,6 +40,16 @@ export const islandPalettes: IslandPalette[] = [
       ...tones(palette.forest, ["#3d5a31", "#476836", "#52763d", "#5e8445"]),
       ...tones(meadowRamps.grass, ["#6c783e", "#778343", "#858f49", "#929d50", "#a1aa59"]),
       ...tones(meadowRamps.forest, ["#475532", "#505f37", "#58693b", "#647744"]),
+      ...tones(woodlandRamp, ["#434f2e", "#4c5833", "#556238", "#606d3d", "#6c7a45"]),
+      ...tones(duneRamp, ["#8b8a4a", "#9b9854", "#aba65e", "#bcb46a", "#cfc27d"]),
+      ...tones(mossRamp, ["#5d6c3c", "#687742", "#748347", "#808f4e", "#8f9c57", "#a0aa62"]),
+      ...tones(heathRamp, ["#6a6a45", "#76764d", "#828255", "#8f8e5d", "#9e9b68"]),
+      ...tones(brambleRamp, ["#3a452c", "#485531", "#596637", "#6d7a40", "#85904d"]),
+      ...tones(ecotoneBridge.core, ["#5c6a3a", "#687542"]),
+      ...tones(ecotoneBridge["driftwood-cove"], ["#6e7440", "#82844a"]),
+      ...tones(ecotoneBridge["mossback-rise"], ["#56603a", "#646e40"]),
+      ...tones(ecotoneBridge["gull-point"], ["#585c3e", "#666845"]),
+      ...tones([lawnAccents.clover, lawnAccents.cloverLight], ["#69733a", "#a4aa58"]),
       ...tones(palette.blanket, ["#2f4f7a", "#4f74a8", "#8fb0d6", "#f5e6cf"]),
       ...tones(picnicClothRamp, [
         "#3e546e",
@@ -52,6 +72,16 @@ export const islandPalettes: IslandPalette[] = [
       ...tones(palette.forest, ["#2c5636", "#33623d", "#3c7044", "#467e4c"]),
       ...tones(meadowRamps.grass, ["#457849", "#508451", "#5b9058", "#669c60", "#73aa69"]),
       ...tones(meadowRamps.forest, ["#34523b", "#3a5c41", "#44674a", "#4d7451"]),
+      ...tones(woodlandRamp, ["#30503a", "#375a40", "#3f6446", "#486f4c", "#527d55"]),
+      ...tones(duneRamp, ["#6f8a52", "#7d995c", "#8ba866", "#9ab672", "#adc485"]),
+      ...tones(mossRamp, ["#3f7148", "#487d4e", "#528955", "#5d975d", "#6ba566", "#7db472"]),
+      ...tones(heathRamp, ["#516c52", "#5b785a", "#668462", "#71906a", "#7f9d75"]),
+      ...tones(brambleRamp, ["#264536", "#30563f", "#3d6948", "#4f7e54", "#679461"]),
+      ...tones(ecotoneBridge.core, ["#3c6644", "#47724c"]),
+      ...tones(ecotoneBridge["driftwood-cove"], ["#557a4a", "#698a56"]),
+      ...tones(ecotoneBridge["mossback-rise"], ["#355f40", "#40704a"]),
+      ...tones(ecotoneBridge["gull-point"], ["#3f5c46", "#4a6a50"]),
+      ...tones([lawnAccents.clover, lawnAccents.cloverLight], ["#3f6e43", "#7fb07a"]),
       ...tones(palette.blanket, ["#8a6a1f", "#c99a36", "#f2c96b", "#f5e6cf"]),
       ...tones(picnicClothRamp, [
         "#7e612d",
@@ -71,6 +101,15 @@ export const islandPalettes: IslandPalette[] = [
     swap: {
       ...tones(palette.grass, ["#5a8a43", "#69994c", "#78a856", "#8bb862", "#a2c972"]),
       ...tones(meadowRamps.grass, ["#5e8643", "#699149", "#749d4e", "#82aa55", "#91b75e"]),
+      ...tones(woodlandRamp, ["#3b5734", "#436238", "#4c6d3d", "#577942", "#63884c"]),
+      ...tones(duneRamp, ["#809350", "#8fa25b", "#a0b066", "#b2bd72", "#c6cc86"]),
+      ...tones(mossRamp, ["#4f7a42", "#5a8647", "#67924e", "#73a055", "#83ae5f", "#96bd6b"]),
+      ...tones(heathRamp, ["#5c724a", "#687e53", "#748a5b", "#819664", "#90a46f"]),
+      ...tones(ecotoneBridge.core, ["#557a40", "#62874a"]),
+      ...tones(ecotoneBridge["driftwood-cove"], ["#6b8445", "#7f924f"]),
+      ...tones(ecotoneBridge["mossback-rise"], ["#507440", "#5d8248"]),
+      ...tones(ecotoneBridge["gull-point"], ["#526a42", "#5f784a"]),
+      ...tones([lawnAccents.clover, lawnAccents.cloverLight], ["#5a8540", "#a3c56a"]),
       ...tones(palette.blanket, ["#24505a", "#3f8088", "#8cc4bd", "#f5e6cf"]),
       ...tones(picnicClothRamp, [
         "#375754",
@@ -85,6 +124,14 @@ export const islandPalettes: IslandPalette[] = [
     },
   },
 ]
+
+// The locked zones' veil and fog shadows are tone shifts of these same colours, so each variant
+// swaps its veiled tones too.
+for (const variant of islandPalettes)
+  for (const [from, to] of Object.entries({ ...variant.swap })) {
+    variant.swap[veilTone(from)] ??= veilTone(to)
+    variant.swap[veilTone(from, 2)] ??= veilTone(to, 2)
+  }
 
 function hashId(id: string) {
   let h = 2166136261

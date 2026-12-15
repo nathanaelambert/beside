@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, RefreshControl, View, ViewStyle } from "react-native"
 import {
   ApiError,
@@ -94,6 +94,9 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
   // Rewards already earned when we last looked, to celebrate only fresh landings.
   const earnedBefore = useRef<Set<string>>(undefined)
   const activityId = route.params.activityId
+  useEffect(() => {
+    setNotes(undefined)
+  }, [activityId])
   useFocusEffect(
     useCallback(() => {
       void refresh // Re-fetch on pull-to-refresh and retry.
@@ -140,7 +143,8 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           setSchedules(rules)
           setAgreements(agreed)
           setPlacedIds(placed)
-          setNotes(noteSummaries)
+          // Keep previously loaded notes if a later refresh fails to fetch them.
+          if (noteSummaries !== undefined) setNotes(noteSummaries)
         })
         .catch((e: unknown) => {
           if (active) setError(e instanceof Error ? e.message : "Could not load the activity.")
@@ -259,6 +263,10 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     !!user &&
     (attendanceMembers(data?.logs ?? [], milestoneId).has(user.id) ||
       confirmed[milestoneId] === user.id)
+  const unlockingNotes = (milestoneId: string) => {
+    const raw = notes?.get(milestoneId)
+    return reached(milestoneId) && !!raw && !raw.unlocked && raw.noteCount > 0
+  }
   /** Undefined when notes are unavailable. Right after a check-in, before the refetch
    * lands, a reached milestone falls back to an empty unlocked summary. */
   const noteSummary = (milestoneId: string): MilestoneNotes | undefined => {
@@ -321,7 +329,9 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
           ? "Check in to this milestone before leaving a note."
           : e instanceof Error && e.message
             ? e.message
-            : "Could not save your note.",
+            : body === undefined
+              ? "Could not delete your note."
+              : "Could not save your note.",
       )
     } finally {
       setNoteBusy(false)
@@ -332,7 +342,9 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     const summary = noteSummary(milestoneId)
     if (!summary?.unlocked) return null
     const mine = summary.notes.some((note) => note.authorUserId === user?.id)
-    const others = summary.notes.filter((note) => note.authorUserId !== user?.id).length
+    const others = unlockingNotes(milestoneId)
+      ? summary.noteCount
+      : summary.notes.filter((note) => note.authorUserId !== user?.id).length
     return (
       <View style={$noteButtons}>
         <Button
@@ -872,6 +884,7 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
         visible={!!noteViewer}
         milestoneName={milestoneName(noteViewer)}
         notes={viewingNotes}
+        loading={!!noteViewer && unlockingNotes(noteViewer)}
         onClose={() => setNoteViewer(undefined)}
       />
       {data && editor && (

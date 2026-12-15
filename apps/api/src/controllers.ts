@@ -15,9 +15,12 @@ import {
 } from "@nestjs/common";
 import {
   ApiBearerAuth,
+  ApiBadRequestResponse,
   ApiBody,
   ApiCreatedResponse,
   ApiConflictResponse,
+  ApiForbiddenResponse,
+  ApiHeader,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -29,6 +32,7 @@ import {
 } from "@nestjs/swagger";
 import type { Request } from "express";
 import * as input from "@beside/domain/api";
+import { catalogArtHeader, catalogArtOmit } from "@beside/domain/api";
 import { avatarAppearanceSchema } from "@beside/domain/avatar";
 import {
   AuthGuard,
@@ -168,8 +172,15 @@ export class DomainController {
     description:
       "An audience-filtered projection. Profiles omit email. Guests see their island, active members, and earned rewards.",
   })
+  @ApiHeader({
+    name: catalogArtHeader,
+    required: false,
+    description: `Send "${catalogArtOmit}" to receive built-in reward items without their artifact; the client hydrates them from its bundled catalog.`,
+  })
   state(@Req() request: AuthenticatedRequest) {
-    return this.domain.state(request.actor.id, request.actor.isGuest);
+    return this.domain.state(request.actor.id, request.actor.isGuest, {
+      omitCatalogArt: request.get(catalogArtHeader) === catalogArtOmit,
+    });
   }
   @Get("homebases")
   @GuestAccess()
@@ -258,6 +269,34 @@ export class DomainController {
       request.actor.id,
       homebaseId,
       input.plantStarterOakSchema.parse(body),
+    );
+  }
+  @Post("homebases/:homebaseId/garden/expansions/:zoneId")
+  @HttpCode(200)
+  @ApiParam({ name: "homebaseId", type: String })
+  @ApiParam({
+    name: "zoneId",
+    enum: [...input.expansionZoneIdSchema.options],
+    enumName: "ExpansionZoneId",
+  })
+  @ApiOkResponse({ schema: ref("HomebaseGarden") })
+  @ApiBadRequestResponse({ schema: ref("Error") })
+  @ApiForbiddenResponse({
+    description: "A registered account is required",
+    schema: ref("Error"),
+  })
+  @ApiNotFoundResponse({ schema: ref("Error") })
+  @ApiConflictResponse({ schema: ref("Error") })
+  @ApiOperation({ summary: "Clear an eligible island expansion" })
+  unlockExpansion(
+    @Req() request: AuthenticatedRequest,
+    @Param("homebaseId") homebaseId: string,
+    @Param("zoneId") zoneId: string,
+  ) {
+    return this.garden.unlockExpansion(
+      request.actor.id,
+      homebaseId,
+      input.expansionZoneIdSchema.parse(zoneId),
     );
   }
   @Put("homebases/:homebaseId/garden/rewards/:rewardId")
@@ -364,7 +403,7 @@ export class DomainController {
   @ApiOperation({
     summary: "Delete your linked note on a milestone",
     description:
-      "Removes only the caller's own note. Idempotent. Returns the milestone's notes summary, which stays locked unless the caller reached the milestone.",
+      "Removes only the caller's own note. Idempotent. Milestone zero can't have notes (400). Returns the milestone's notes summary, which stays locked unless the caller reached the milestone.",
   })
   @ApiNotFoundResponse({
     description: "Milestone not found in the caller's home bases",

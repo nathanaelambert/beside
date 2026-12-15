@@ -1,29 +1,18 @@
 import { rewardItems, type PixelArt } from "@beside/rewards"
+import { artRamps } from "@beside/rewards/art-ramps"
+import { traitsOf } from "@beside/rewards/traits"
 
 import { bitmapToPixelArt, createBitmap, hash, isSet, noise, put, type Bitmap } from "./bitmap"
-import { compactGroundProp } from "./groundPropArt"
-import { harborLamp } from "./harborArt"
-import { detailedKeepsakeArt } from "./keepsakeArt"
-import { readingBenchArt } from "./picnicArt"
+import { generatedGrowthPixelArt } from "./catalogArt.generated"
 import { fillPolygon, type Point } from "./props"
 
 export const treeArtStages = ["sprout", "young", "mature"] as const
 export type TreeArtStage = (typeof treeArtStages)[number]
 
-// Material ramps are ordered from shadow to highlight. The catalog's source art
-// supplies the silhouette and light direction; local clusters add material cues.
-const ramps = {
-  oak: ["#243d2b", "#39543a", "#546e3d", "#78934a", "#a1b959", "#d4d98a"],
-  pine: ["#223938", "#304c40", "#42634b", "#59805a", "#85a865", "#c2cd84"],
-  blossom: ["#593544", "#853b50", "#aa5064", "#c9737d", "#e69a9a", "#f6baa9", "#ffe0c0"],
-  wood: ["#372925", "#584032", "#7f5337", "#ad7548", "#deb07a"],
-  stem: ["#263e32", "#3c5b3b", "#567542", "#7c9c4f", "#bacb71"],
-  brass: ["#613726", "#945125", "#b97834", "#db9d46", "#efd06e", "#fff1ac", "#fffae0"],
-  stone: ["#364344", "#4d5b58", "#66746b", "#8b9480", "#b5b49a", "#dbd4b7"],
-  limestone: ["#4a4536", "#645543", "#857258", "#a18c6b", "#c5ad85", "#e5cba0"],
-  lilac: ["#3c3452", "#55446b", "#805689", "#9e74a5", "#c49dc8", "#e8bfd4"],
-  paper: ["#a87b50", "#c5a372", "#e4c997", "#fcdfa9"],
-} as const
+// Material ramps are ordered from shadow to highlight, shared with the PIL builder
+// (packages/rewards/art/ramps.json). The catalog's source art supplies the
+// silhouette and light direction; local clusters add material cues.
+const ramps = artRamps
 type Ramp = keyof typeof ramps
 type Group = readonly [ramp: Ramp, orderedSourceKeys: string]
 
@@ -54,22 +43,12 @@ const materials: Record<string, readonly Group[]> = {
     ["lilac", "aedcb"],
     ["stem", "gkjih"],
   ],
-  "stone-lantern": [
-    ["limestone", "afedcb"],
-    ["brass", "hijkl"],
-    ["stem", "mon"],
-  ],
 }
 
 const originals = new Map(rewardItems.map(({ id, artifact }) => [id, artifact]))
-const trees = new Set(
-  rewardItems.filter(({ category }) => category === "Trees").map(({ id }) => id),
-)
-const flowers = new Set(
-  rewardItems.filter(({ category }) => category === "Flowers").map(({ id }) => id),
-)
-export const isTreeArt = (id: string) => trees.has(id)
-export const hasGrowthArt = (id: string) => trees.has(id) || flowers.has(id)
+/** Plants with sprout and young stages; trees sway as a whole crown. */
+export const hasGrowthArt = (id: string) => traitsOf(id).growth
+export const isTreeArt = (id: string) => hasGrowthArt(id) && traitsOf(id).sway === "tree"
 
 const artCache = new Map<string, PixelArt>()
 
@@ -91,10 +70,11 @@ function texturedColor(ramp: Ramp, index: number, x: number, y: number, seed: nu
   return tones[index]!
 }
 
+/**
+ * The 1× fallback shown while a plant's 3× texture loads. Pipeline items
+ * (scripts/reward-art) already derive their catalog sprite from the island art.
+ */
 function paintCatalog(id: string, original: PixelArt) {
-  if (id === "reading-bench") return readingBenchArt
-  const keepsake = detailedKeepsakeArt(id)
-  if (keepsake) return keepsake
   const groups = materials[id]
   if (!groups) return original
   const bitmap = createBitmap(original.pixels[0]!.length, original.pixels.length)
@@ -135,48 +115,7 @@ function paintCatalog(id: string, original: PixelArt) {
   ) => {
     for (const [y, from, to, color] of runs) for (let x = from; x <= to; x++) mark(x, y, color)
   }
-  if (id === "stone-lantern") {
-    // The bevel catches the same upper-left light as the cottage stone.
-    // Amber glass sits behind an iron frame; light stays inside the sprite.
-    relief([
-      [6, 12, 15, "#e6cba0"],
-      [7, 9, 15, "#d1b486"],
-      [7, 17, 21, "#a18b67"],
-      [8, 8, 14, "#bda477"],
-      [8, 16, 22, "#927c59"],
-      [8, 23, 25, "#69724a"],
-      [9, 7, 16, "#e0c293"],
-      [9, 17, 23, "#af9369"],
-      [10, 8, 22, "#5b4938"],
-      [11, 12, 19, harborLamp.metal],
-      [12, 13, 18, harborLamp.ember],
-      [13, 13, 18, harborLamp.amber],
-      [14, 13, 18, "#f4bb65"],
-      [15, 13, 18, harborLamp.amber],
-      [16, 13, 18, harborLamp.ember],
-      [17, 9, 21, "#66503c"],
-      [17, 14, 18, "#bb844c"],
-      [18, 9, 15, "#e6c598"],
-      [18, 16, 21, "#b99c72"],
-      [20, 13, 16, "#af956d"],
-      [21, 14, 16, "#cbad81"],
-      [22, 14, 15, "#c3a67b"],
-      [25, 12, 17, "#d5b88b"],
-      [27, 10, 16, "#cfb488"],
-      [28, 10, 12, "#727950"],
-    ])
-    for (let y = 12; y <= 16; y++) {
-      mark(11, y, "#cdad80")
-      mark(12, y, harborLamp.metal)
-      mark(19, y, harborLamp.metal)
-      mark(20, y, "#a98a64")
-    }
-    mark(16, 13, "#ffd77f")
-    mark(15, 14, harborLamp.flame)
-    mark(16, 14, "#fff3bc")
-    mark(16, 15, harborLamp.flame)
-    mark(17, 15, "#f7c775")
-  } else if (id === "sunflower") {
+  if (id === "sunflower") {
     relief([
       [4, 15, 16, "#ffdfa0"],
       [6, 10, 12, "#fff0ae"],
@@ -223,13 +162,7 @@ function paintCatalog(id: string, original: PixelArt) {
       mark(x + 1, y + 2, "#7b5589")
     }
   }
-  // The short garden lamp retains its mossy plinth and samples the roof, amber
-  // pane and shaft separately so the flame stays legible in the smaller crown.
-  const finish =
-    id === "stone-lantern"
-      ? compactGroundProp(bitmap, [3, 6, 8, 10, 11, 12, 14, 16, 18, 20, 22, 25], 27, 0.78)
-      : bitmap
-  return bitmapToPixelArt(finish)
+  return bitmapToPixelArt(bitmap)
 }
 
 function treeStageArt(id: string, stage: "sprout" | "young") {
@@ -501,9 +434,12 @@ export function detailedCatalogArt(
     result =
       phase === "mature"
         ? paintCatalog(id, original)
-        : isTreeArt(id)
-          ? treeStageArt(id, phase)
-          : flowerStageArt(id, phase)
+        : Object.prototype.hasOwnProperty.call(generatedGrowthPixelArt, id)
+          ? // Pipeline plants derive their stage fallbacks from their own 3× frames.
+            generatedGrowthPixelArt[id as keyof typeof generatedGrowthPixelArt][phase]
+          : isTreeArt(id)
+            ? treeStageArt(id, phase)
+            : flowerStageArt(id, phase)
     artCache.set(key, result)
   }
   return result

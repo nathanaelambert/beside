@@ -15,10 +15,14 @@ import {
   type IslandLayer,
 } from "./archipelago"
 import { islandVariantSeed, MOORING, SEA_LIFT } from "./archipelagoProps"
-import { buildHomeScene, homeFrame } from "./scene"
+import { mapFrame } from "./projection"
+import { buildHomeScene } from "./scene"
 import { meadowTileMap } from "./tilemap"
 import { voyagePath, voyagePoint } from "./voyage"
 import { avatarsForMembers } from "../pixel-world/avatars"
+
+// The legacy 18 × 15 archipelago geometry these layout and voyage helpers were built for.
+const homeFrame = mapFrame(18, 15)
 
 function layers(ids = ["project", "family", "friends"]): IslandLayer[] {
   const offsets = archipelagoLayout(ids)

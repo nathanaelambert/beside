@@ -249,7 +249,7 @@ Unknown fields return `400`. Milestone zero can't have notes (`400`). Writing
 before reaching the milestone returns `403`, and a milestone outside the
 caller's Home Bases returns `404`. Guests get `403` on both write routes.
 
-Notes live in the `milestone_note` table (migration 012), outside the domain
+Notes live in the `milestone_note` table (migration 013), outside the domain
 snapshot, like reward agreements. They are not part of `/state`, and they emit
 no events or deliveries. Deleting a milestone deletes its notes.
 

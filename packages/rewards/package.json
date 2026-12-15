@@ -6,10 +6,14 @@
   "exports": {
     ".": "./src/catalog.ts",
     "./pixel-art": "./src/pixel-art.ts",
-    "./guidance": "./src/guidance.ts"
+    "./guidance": "./src/guidance.ts",
+    "./traits": "./src/traits.ts",
+    "./art-ramps": "./src/art-ramps.ts",
+    "./art/ramps.json": "./art/ramps.json"
   },
   "scripts": {
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
   },
   "devDependencies": {
     "@beside/typescript-config": "workspace:*",

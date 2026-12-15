@@ -104,3 +104,67 @@ export function Boat({
     </Group>
   )
 }
+
+/**
+ * The passage boat in screen space: positioned by a derived point (points), drawn at `scale`
+ * points per art pixel, with the rower hopping in or out by `hop` art pixels.
+ */
+export function PassageBoat({
+  point,
+  heading,
+  stroke,
+  hop,
+  scale,
+  avatar,
+  visible,
+}: {
+  point: SharedValue<{ x: number; y: number }>
+  heading: SharedValue<Heading>
+  stroke: SharedValue<number>
+  hop: SharedValue<number>
+  scale: number
+  avatar?: Avatar
+  visible: SharedValue<number>
+}) {
+  const transform = useDerivedValue(() => [
+    { translateX: point.value.x },
+    { translateY: point.value.y },
+    { scale },
+  ])
+  const rower = useDerivedValue(() => [{ translateY: -hop.value }])
+  return (
+    <Group transform={transform} opacity={visible}>
+      {headings.map((direction) => (
+        <Hull
+          key={direction}
+          heading={direction}
+          activeHeading={heading}
+          progress={stroke}
+          detailed
+        />
+      ))}
+      {avatar && (
+        <Group transform={rower}>
+          <Image
+            image={artImage(avatar.frames.idle)}
+            x={BOAT_SEAT.x - AVATAR_WIDTH / 2}
+            y={BOAT_SEAT.y - AVATAR_HEIGHT + 1}
+            width={AVATAR_WIDTH}
+            height={AVATAR_HEIGHT}
+            sampling={sampling}
+          />
+        </Group>
+      )}
+      {headings.map((direction) => (
+        <Hull
+          key={direction}
+          heading={direction}
+          activeHeading={heading}
+          progress={stroke}
+          detailed
+          front
+        />
+      ))}
+    </Group>
+  )
+}

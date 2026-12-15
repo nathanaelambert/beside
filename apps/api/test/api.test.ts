@@ -7,13 +7,19 @@ import { DatabaseService } from "../src/db/database.service.ts";
 import { loadDatabase } from "../src/db/storage.ts";
 import { parseDatabase } from "@beside/domain/validation";
 import { schemas } from "../src/openapi.ts";
-import type {
-  Session,
-  ApiState,
-  HomebaseGarden,
-  MilestoneNotes,
+import {
+  catalogArtHeader,
+  catalogArtOmit,
+  homebaseGardenSchema,
+  type Session,
+  type ApiState,
+  type HomebaseGarden,
+  type ExpansionZoneId,
+  type MilestoneNotes,
 } from "@beside/domain/api";
 import { checkMeadowPlacement, meadowPlacements } from "@beside/domain/garden";
+import { rewardItems } from "@beside/domain/catalog";
+import { withoutCatalogArt } from "../src/domain.service.ts";
 
 const gardenContents = ({ serverTime, ...contents }: HomebaseGarden) => {
   assert.ok(Number.isFinite(Date.parse(serverTime ?? "")));
@@ -48,6 +54,26 @@ describe("public API contract without a database", () => {
     assert.ok(
       body.paths["/api/v1/homebases/{homebaseId}/garden/starter-oak"].post
         .security,
+    );
+    const unlock =
+      body.paths["/api/v1/homebases/{homebaseId}/garden/expansions/{zoneId}"]
+        .post;
+    assert.ok(unlock.security);
+    assert.ok(unlock.responses[200]);
+    assert.ok(unlock.responses[400]);
+    assert.ok(unlock.responses[403]);
+    assert.ok(unlock.responses[404]);
+    assert.ok(unlock.responses[409]);
+    assert.deepEqual(body.components.schemas.ExpansionZoneId.enum, [
+      "driftwood-cove",
+      "mossback-rise",
+      "gull-point",
+    ]);
+    assert.ok(
+      body.components.schemas.HomebaseGarden.required.includes("layoutId"),
+    );
+    assert.ok(
+      body.components.schemas.HomebaseGarden.required.includes("expansions"),
     );
     assert.ok(body.paths["/api/v1/auth/register"].post);
     const guest = body.paths["/api/v1/auth/guest"].post;
@@ -201,6 +227,20 @@ describe("public API contract without a database", () => {
       preflight.headers["access-control-allow-methods"] ?? "",
       /PUT/,
     );
+    // Web clients may ask for the slim state without built-in catalog art.
+    const slim = await request(server)
+      .options("/api/v1/state")
+      .set("Origin", "http://localhost:3002")
+      .set("Access-Control-Request-Method", "GET")
+      .set(
+        "Access-Control-Request-Headers",
+        `authorization,${catalogArtHeader}`,
+      )
+      .expect(204);
+    assert.match(
+      slim.headers["access-control-allow-headers"] ?? "",
+      new RegExp(catalogArtHeader, "i"),
+    );
     await request(server)
       .get("/api/v1/state")
       .set("Origin", "http://localhost:3002")
@@ -287,6 +327,32 @@ describe(
     });
     after(async () => {
       await app.close();
+    });
+    it("syncs the built-in catalog on boot and slims its art on request", async () => {
+      const full = await state(alice);
+      // The API upserts the code catalog into reward_item before serving requests.
+      for (const item of rewardItems)
+        assert.deepEqual(
+          full.rewardItems.find((row) => row.id === item.id),
+          item,
+        );
+      const { body: slim } = await request(app.getHttpServer())
+        .get("/api/v1/state")
+        .set(auth(alice))
+        .set(catalogArtHeader, catalogArtOmit)
+        .expect(200);
+      assert.deepEqual(
+        slim.rewardItems.map((item: { id: string }) => item.id),
+        full.rewardItems.map((item) => item.id),
+      );
+      for (const [index, item] of full.rewardItems.entries()) {
+        const builtIn = rewardItems.some((entry) => entry.id === item.id);
+        assert.equal("artifact" in slim.rewardItems[index], !builtIn, item.id);
+      }
+      assert.ok(
+        JSON.stringify(slim).length <
+          JSON.stringify(full).length - rewardItems.length * 1000,
+      );
     });
     it("creates real accounts, hashes credentials, and provisions inviteable home bases", async () => {
       const snapshot = await state(alice);
@@ -717,10 +783,16 @@ describe(
       await request(server).get(path).expect(401);
       await get(stranger).expect(404);
       await plant(stranger, 104, 104).expect(404);
-      assert.deepEqual(gardenContents((await get(alice).expect(200)).body), {
-        oak: null,
-        rewards: [],
-      });
+      const initial = homebaseGardenSchema.parse(
+        (await get(alice).expect(200)).body,
+      );
+      assert.equal(initial.layoutId, "meadow-v1");
+      assert.equal(initial.oak, null);
+      assert.deepEqual(initial.rewards, []);
+      assert.deepEqual(
+        initial.expansions.map(({ status }) => status),
+        ["locked", "locked", "locked"],
+      );
       await plant(alice, 224, 144).expect(400);
       await plant(alice, 144, 104).expect(400);
       await plant(alice, 104, 105).expect(400);
@@ -737,6 +809,7 @@ describe(
       assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
       const garden = results.find(({ status }) => status === 200)!.body;
       assert.equal(garden.oak.itemId, "oak-tree");
+      assert.equal(garden.expansions[0].status, "eligible");
       assert.deepEqual(
         gardenContents((await get(bob).expect(200)).body),
         gardenContents(garden),
@@ -753,6 +826,134 @@ describe(
         .set(auth(alice))
         .expect(200);
       await get(bob).expect(404);
+    });
+    it("clears expansions in order, counts distinct earned and placed keepsakes, and preserves the first unlock", async () => {
+      const base = await create(alice, "homebases", {
+        name: "Island expansions",
+      });
+      await create(bob, "homebases/join", { inviteCode: base.inviteCode }, 200);
+      const server = app.getHttpServer();
+      const path = `/api/v1/homebases/${base.id}/garden`;
+      const unlock = (session: Session, zone: string) =>
+        request(server).post(`${path}/expansions/${zone}`).set(auth(session));
+      const garden = async () =>
+        homebaseGardenSchema.parse(
+          (await request(server).get(path).set(auth(alice)).expect(200)).body,
+        );
+      const expansion = (snapshot: HomebaseGarden, zoneId: ExpansionZoneId) =>
+        snapshot.expansions.find((zone) => zone.zoneId === zoneId)!;
+      const cove = "driftwood-cove";
+      const rise = "mossback-rise";
+      const point = "gull-point";
+      const place = (rewardId: string, x: number, y: number) =>
+        request(server)
+          .put(`${path}/rewards/${rewardId}`)
+          .set(auth(alice))
+          .send({ x, y });
+
+      await request(server).post(`${path}/expansions/${cove}`).expect(401);
+      await unlock(stranger, cove).expect(404);
+      await unlock(alice, "missing-zone").expect(400);
+      await unlock(alice, cove).expect(409);
+
+      const activity = await create(alice, "activities", {
+        templateId: "read-book",
+        name: "Read along the coast",
+        connectionId: base.id,
+        target: 1,
+      });
+      const milestones: string[] = [];
+      for (let index = 0; index < 6; index++) {
+        const { entityId } = await create(alice, "milestones", {
+          ...milestoneBody(activity.entityId, "sunflower"),
+          name: `Chapter ${index + 1}`,
+        });
+        milestones.push(entityId);
+      }
+      const planned = await state(alice);
+      const rewardIds = milestones.map(
+        (id) =>
+          planned.milestones.find((milestone) => milestone.id === id)!
+            .rewardId!,
+      );
+      // The keepsakes share a catalog item but each has its own earned state.
+      const earn = async (milestoneId: string) => {
+        for (const session of [alice, bob])
+          await create(
+            session,
+            "logs",
+            logBody(milestoneId, `expansion:${session.user.id}:${milestoneId}`),
+            200,
+          );
+      };
+      for (const milestone of milestones.slice(0, 2)) await earn(milestone);
+      const locked = await place(rewardIds[0]!, -72, 120).expect(400);
+      assert.equal(
+        locked.body.message,
+        "Clear that island area before placing there.",
+      );
+
+      const planted = homebaseGardenSchema.parse(
+        (
+          await request(server)
+            .post(`${path}/starter-oak`)
+            .set(auth(alice))
+            .send({ x: 216, y: 224 })
+            .expect(200)
+        ).body,
+      );
+      assert.equal(expansion(planted, cove).status, "eligible");
+      assert.deepEqual(expansion(planted, cove).requirements, [
+        { kind: "starterOak", required: 1, current: 1 },
+      ]);
+      await unlock(alice, rise).expect(409);
+      const clears = await Promise.all([
+        unlock(alice, cove).expect(200),
+        unlock(bob, cove).expect(200),
+      ]);
+      const first = expansion(
+        homebaseGardenSchema.parse(clears[0]!.body),
+        cove,
+      );
+      assert.equal(first.status, "unlocked");
+      assert.ok(first.unlockedAt);
+      assert.ok([alice.user.id, bob.user.id].includes(first.unlockedByUserId!));
+      assert.deepEqual(
+        expansion(homebaseGardenSchema.parse(clears[1]!.body), cove),
+        first,
+      );
+      await unlock(alice, rise).expect(409);
+      await place(rewardIds[0]!, -72, 120).expect(200);
+      const readyForRise = expansion(await garden(), rise);
+      assert.equal(readyForRise.status, "eligible");
+      assert.deepEqual(readyForRise.requirements, [
+        { kind: "zoneUnlocked", zoneId: cove, required: 1, current: 1 },
+        { kind: "earnedRewards", required: 2, current: 2 },
+        { kind: "placedRewards", required: 1, current: 1 },
+      ]);
+      await unlock(alice, point).expect(409);
+      await unlock(bob, rise).expect(200);
+      for (const milestone of milestones.slice(2, 5)) await earn(milestone);
+      await place(rewardIds[1]!, 104, 104).expect(200);
+      await place(rewardIds[1]!, 184, 104).expect(200); // Moving still counts as one.
+      await unlock(alice, point).expect(409);
+      await place(rewardIds[2]!, 104, 104).expect(200);
+      const readyForPoint = expansion(await garden(), point);
+      assert.equal(readyForPoint.status, "eligible");
+      assert.deepEqual(readyForPoint.requirements, [
+        { kind: "zoneUnlocked", zoneId: rise, required: 1, current: 1 },
+        { kind: "earnedRewards", required: 5, current: 5 },
+        { kind: "placedRewards", required: 3, current: 3 },
+      ]);
+      const complete = homebaseGardenSchema.parse(
+        (await unlock(alice, point).expect(200)).body,
+      );
+      assert.deepEqual(
+        complete.expansions.map(({ status }) => status),
+        ["unlocked", "unlocked", "unlocked"],
+      );
+      assert.deepEqual(expansion(complete, cove), first);
+      assert.ok(complete.rewards.some(({ x, y }) => x === -72 && y === 120));
     });
     it("lets the roster agree on an equal-value reward, then place and move it once earned", async () => {
       const server = app.getHttpServer();
@@ -1587,6 +1788,7 @@ describe(
         assert.equal(first.notes[0].createdAt, first.notes[0].updatedAt);
 
         // A second save replaces the same row.
+        await new Promise((resolve) => setTimeout(resolve, 5));
         const { body: edited } = await save(alice, id, {
           body: "Loved the twist",
         }).expect(200);
@@ -1640,6 +1842,7 @@ describe(
           (row) => row.activityId === activityId && row.kind === "join",
         )!;
         await save(alice, root.id, { body: "Joined!" }).expect(400);
+        await unsave(alice, root.id).expect(400);
         assert.equal(await summary(alice, root.id), undefined);
 
         const id = await milestone();
@@ -1780,3 +1983,24 @@ describe(
     });
   },
 );
+
+it("drops artifacts only for built-in catalog items when slimming state", () => {
+  const custom = {
+    id: "custom-keepsake",
+    name: "Custom",
+    category: "Keepsakes",
+    artifact: rewardItems[0]!.artifact,
+  };
+  const state = { serverTime: "now", rewardItems: [...rewardItems, custom] };
+  const slim = withoutCatalogArt(state);
+  assert.equal(slim.serverTime, "now");
+  assert.equal(slim.rewardItems.length, rewardItems.length + 1);
+  for (const [index, item] of rewardItems.entries())
+    assert.deepEqual(slim.rewardItems[index], {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+    });
+  assert.equal(slim.rewardItems.at(-1), custom);
+  assert.ok(state.rewardItems.every((item) => item.artifact));
+});

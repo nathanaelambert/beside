@@ -100,17 +100,20 @@ export function bitmapToPixelArt(bitmap: Bitmap): PixelArt {
   return { format: "pixel-art", palette, pixels }
 }
 
+// Local bindings: the painters call these millions of times per island.
+const { imul, floor } = Math
+
 export function hash(x: number, y: number, seed: number) {
-  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed, 982451653)
-  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  let h = imul(x | 0, 374761393) + imul(y | 0, 668265263) + imul(seed, 982451653)
+  h = imul(h ^ (h >>> 13), 1274126177)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
 export function noise(x: number, y: number, cell: number, seed: number) {
   const gx = x / cell
   const gy = y / cell
-  const x0 = Math.floor(gx)
-  const y0 = Math.floor(gy)
+  const x0 = floor(gx)
+  const y0 = floor(gy)
   const tx = gx - x0
   const ty = gy - y0
   const sx = tx * tx * (3 - 2 * tx)

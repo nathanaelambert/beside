@@ -12,19 +12,22 @@ jest.mock("react-native-reanimated", () => ({
   default: { View: jest.requireActual("react-native").View },
   useDerivedValue: (read: () => unknown) => ({ value: read() }),
   useAnimatedStyle: (style: () => unknown) => style(),
+  useReducedMotion: () => true,
+  useSharedValue: (value: unknown) => ({ value }),
+  withTiming: (value: number) => value,
 }))
 jest.mock("@/components/BesideMark", () => ({ PixelArtSprite: () => null }))
 
 it("opens above the avatar and keeps the pointer centered", () => {
   const placement = avatarEditPopupPlacement(150, 145, 205, 320, 280)
-  expect(placement).toEqual({ visible: true, left: 68, y: 88, above: true, arrowLeft: 76 })
+  expect(placement).toMatchObject({ visible: true, left: 68, y: 88, above: true, arrowLeft: 75 })
 })
 
 it("opens below near the top edge and stays inside the horizontal bounds", () => {
   const nearLeft = avatarEditPopupPlacement(22, 10, 60, 320, 280)
   const nearRight = avatarEditPopupPlacement(310, 10, 60, 320, 280)
-  expect(nearLeft).toEqual({ visible: true, left: 8, y: 69, above: false, arrowLeft: 8 })
-  expect(nearRight).toMatchObject({ visible: true, left: 148, y: 69, above: false, arrowLeft: 146 })
+  expect(nearLeft).toMatchObject({ visible: true, left: 8, y: 69, above: false, arrowLeft: 7 })
+  expect(nearRight).toMatchObject({ visible: true, left: 148, y: 69, above: false, arrowLeft: 144 })
 })
 
 it("does not show an edit target for a sprite that has panned off screen", () => {

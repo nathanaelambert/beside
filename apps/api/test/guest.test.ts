@@ -397,6 +397,7 @@ describe(
         "activities",
         "logs",
         `homebases/${base.id}/garden/starter-oak`,
+        `homebases/${base.id}/garden/expansions/driftwood-cove`,
       ]) {
         await http()
           .post(`/api/v1/${path}`)

@@ -88,7 +88,7 @@ export function WorldModal({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: world.scrim },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: world.modalScrim },
   card: {
     backgroundColor: world.paper,
     borderColor: world.line,

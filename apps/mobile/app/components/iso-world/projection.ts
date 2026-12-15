@@ -33,6 +33,8 @@ export interface MapFrame {
   originY: number
   width: number
   height: number
+  /** Set on frames that show the organic island: taps resolve against its raycast surface. */
+  layout?: "meadow-v1"
 }
 
 export function mapFrame(
@@ -43,6 +45,33 @@ export function mapFrame(
   return {
     originX: rows * HALF_W + side,
     originY: top,
+    width: (cols + rows) * HALF_W + side * 2,
+    height: (cols + rows) * HALF_H + top + bottom,
+  }
+}
+
+/** Signed tile bounds, inclusive of `maxCol` and `maxRow` like the shared island layout. */
+export interface TileBounds {
+  minCol: number
+  minRow: number
+  maxCol: number
+  maxRow: number
+}
+
+/**
+ * A frame for a map whose tiles may sit at negative coordinates. Tile-space (0, 0) still maps
+ * through `originX`/`originY`, so meadow anchors keep their exact projection; the canvas simply
+ * grows to hold every tile from (minCol, minRow) to (maxCol, maxRow).
+ */
+export function mapFrameForBounds(
+  { minCol, minRow, maxCol, maxRow }: TileBounds,
+  { top = 56, side = 12, bottom = 28 }: { top?: number; side?: number; bottom?: number } = {},
+): MapFrame {
+  const cols = maxCol - minCol + 1
+  const rows = maxRow - minRow + 1
+  return {
+    originX: (maxRow + 1 - minCol) * HALF_W + side,
+    originY: top - (minCol + minRow) * HALF_H,
     width: (cols + rows) * HALF_W + side * 2,
     height: (cols + rows) * HALF_H + top + bottom,
   }

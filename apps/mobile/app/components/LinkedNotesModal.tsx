@@ -19,11 +19,13 @@ export function LinkedNotesModal({
   visible,
   milestoneName,
   notes,
+  loading = false,
   onClose,
 }: {
   visible: boolean
   milestoneName: string
   notes: LinkedNote[]
+  loading?: boolean
   onClose: () => void
 }) {
   return (
@@ -38,7 +40,13 @@ export function LinkedNotesModal({
       testID="linked-notes"
     >
       <View testID="linked-notes-list" style={styles.list}>
-        {notes.length === 0 ? (
+        {loading ? (
+          <Text
+            text="Loading linked notes…"
+            testID="linked-notes-loading"
+            style={activityWorldStyles.muted}
+          />
+        ) : notes.length === 0 ? (
           <Text
             text="No one else has left a note yet."
             testID="linked-notes-empty"

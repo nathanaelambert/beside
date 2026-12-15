@@ -110,6 +110,8 @@ export class MilestoneNotesService {
   deleteMine(userId: string, milestoneId: string) {
     return this.database.transaction(true, async (client) => {
       const milestone = await resolve(client, userId, milestoneId);
+      if (milestone.kind !== "achievement")
+        throw new BadRequestException("Milestone zero can't have notes.");
       await client.query(
         "DELETE FROM milestone_note WHERE milestone_id = $1 AND author_user_id = $2",
         [milestoneId, userId],

@@ -1,8 +1,22 @@
+import type { IslandExpansionStatus } from "@beside/api-client"
+import {
+  EXPANSION_ZONES,
+  ISLAND_MAX_COL,
+  ISLAND_MAX_ROW,
+  ISLAND_MIN_COL,
+  ISLAND_MIN_ROW,
+  type ExpansionZoneId,
+} from "@beside/api-client/garden"
 import type { PixelArt } from "@beside/rewards"
 import { rewardItems } from "@beside/rewards"
+import { traitsOf } from "@beside/rewards/traits"
 
+import { JETTY, jetty } from "./archipelagoProps"
 import { bayCottageArt } from "./bayCottageArt"
-import { hash, type Bitmap } from "./bitmap"
+import { hash, noise, type Bitmap } from "./bitmap"
+import { islandArt } from "./catalogArt"
+import { islandSurface } from "./coastPaint"
+import { coastProps, coastPropSprite } from "./coastProps"
 import { cottageLayers } from "./cottageDepth"
 import {
   cottageArtStage,
@@ -11,23 +25,37 @@ import {
   isCottageItem,
   type CottageDepthLayers,
 } from "./cottageGrowthArt"
-import { flowerFamilyArt } from "./flowerFamilyArt"
 import type { FoliageKind } from "./foliageWind"
+import { jettyTimberGrade } from "./harborArt"
+import { biomeFields, fieldAt } from "./islandBiomes"
+import {
+  bulletinBoardSprite,
+  deliveryCrateSprite,
+  fixtureArtAsset,
+  fixtureContactShadow,
+  lighthouseAsset,
+  lighthouseSprite,
+  mailboxSprite,
+  type CrateKind,
+  type FixtureKind,
+} from "./islandFixturesArt"
 import { isRaised, paintBlock } from "./paint"
-import { readingBenchTexture } from "./picnicArt"
 import { plantArtStage } from "./plantGrowth"
 import {
   depthOf,
   isoToScreen,
   mapFrame,
+  mapFrameForBounds,
   meadowToIso,
   screenToIso,
   type MapFrame,
 } from "./projection"
 import type { Sprite } from "./props"
 import { upgradedRewardArt } from "./rewardArt"
-import { meadowTileMap, tileAt, tileMapFromRows, type TileMap } from "./tilemap"
-import { treeFamilyArt, type TreeFamilyId } from "./treeFamilyArt"
+import { rasterSignedDistance, sampleIndex, terrainRaster, zoneOfIndex } from "./terrainRaster"
+import { islandTileMap, tileAt, tileMapFromRows, type TileMap } from "./tilemap"
+import type { TreeFamilyId } from "./treeFamilyArt"
+import { landmarkSprite, overgrowthSprite, trailheadBarrier, type OvergrowthKind } from "./wildsArt"
 import { worldArtAssets } from "./worldArtAssets"
 import { detailedCatalogArt, type TreeArtStage } from "./worldDetailArt"
 import { AVATAR_HEIGHT, AVATAR_WIDTH, type Avatar } from "../pixel-world/avatars"
@@ -35,7 +63,10 @@ import { AVATAR_HEIGHT, AVATAR_WIDTH, type Avatar } from "../pixel-world/avatars
 export const catalogue = new Map(rewardItems.map((item) => [item.id, item]))
 
 export type HitTarget =
-  { type: "avatar"; id: string } | { type: "item"; id: string; itemId: string }
+  | { type: "avatar"; id: string }
+  | { type: "item"; id: string; itemId: string }
+  | { type: "fixture"; id: FixtureKind }
+  | { type: "zone"; id: ExpansionZoneId }
 
 export type DrawableSource =
   | { type: "bitmap"; bitmap: Bitmap }
@@ -47,6 +78,12 @@ export interface Drawable {
   source: DrawableSource
   /** Optional visual-only replacement, fitted to the source's existing sprite bounds. */
   artAsset?: number
+  /** Alternate 3× texture frame for gentle ambient pulse animations (e.g. lighthouse beacon). */
+  altArtAsset?: number
+  /** Alternate bitmap frame fallback for gentle ambient pulse animations. */
+  altBitmap?: Bitmap
+  /** Shows a floating bobbing pixel-art "!" indicator above the sprite when true. */
+  alertBadge?: boolean
   /** RGB finish for a loaded texture; the authored bitmap is the unfiltered fallback. */
   artColorMatrix?: number[]
   artRows?: readonly number[]
@@ -71,6 +108,10 @@ export interface Drawable {
   contactShadow?: string
   /** Topmost opaque row, for the selection pointer. */
   top: number
+  /** Overgrowth that clears with its zone's reveal. */
+  zoneOvergrowth?: ExpansionZoneId
+  /** A grounded prop on an expansion's land (driftwood, boulders, its landmark). */
+  zoneProp?: ExpansionZoneId
   opacity?: number
   /** Monotonic client deadline, derived from the garden server snapshot. */
   buildDeadline?: number
@@ -86,8 +127,10 @@ interface Placed {
   lift: number
 }
 
+const { floor, max } = Math
+
 function liftAt(map: TileMap, u: number, v: number) {
-  return Math.max(0, tileAt(map, Math.floor(u), Math.floor(v))?.lift ?? 0)
+  return max(0, tileAt(map, floor(u), floor(v))?.lift ?? 0)
 }
 
 // --- Cached bitmaps --------------------------------------------------------------------------
@@ -259,42 +302,37 @@ function placedItem(
     const cottage = cottageDrawable(frame, map, key, itemId, u, v, upgradeCount, extra)
     if (cottage) return cottage
   }
+  const traits = traitsOf(itemId)
   const stage = detailed ? growthStage : undefined
   const source = (detailed && detailedCatalogArt(itemId, stage)) || item.artifact
-  const tree = detailed ? treeFamilyArt(itemId, stage) : undefined
-  const flower = detailed ? flowerFamilyArt(itemId, stage) : undefined
-  const bench = detailed && itemId === "reading-bench" ? readingBenchTexture : undefined
-  const textured = !!tree || !!flower || bench !== undefined
+  // Trees, flowers and pipeline sprites all ship a 3× frame; trees pick theirs in the canvas.
+  const island = detailed ? islandArt(itemId, { stage }) : undefined
+  const textured = island !== undefined
   // Textures cannot take the pixel accents; they get their own overlay below.
   const art = textured ? source : upgradedRewardArt(source, upgradeCount)
-  const rows = tree?.rows ?? flower?.rows
-  // Square native plant frames can grow above the catalog cell; their bottom
-  // registration still uses the same world point and one row below it.
-  const size = rows?.length ?? 32
+  const rows = island?.rows
+  // Larger native frames (a mature oak, a 48 × 48 prop) can grow above the catalog
+  // cell; their bottom registration still uses the same world point and one row below it.
+  const width = island?.width ?? 32
+  const height = island?.height ?? 32
   const lift = liftAt(map, u, v)
   const base = isoToScreen(frame, u, v, lift)
-  const x = Math.round(base.x - size / 2)
-  const y = Math.round(base.y - size + 1)
+  const x = Math.round(base.x - width / 2)
+  const y = Math.round(base.y - height + 1)
   const foliage: FoliageKind | undefined =
-    detailed && extra.opacity === undefined
-      ? item.category === "Trees"
-        ? "tree"
-        : item.category === "Flowers"
-          ? "flower"
-          : undefined
-      : undefined
+    detailed && extra.opacity === undefined && traits.sway !== "none" ? traits.sway : undefined
   const drawable: Drawable = {
     key,
     source: { type: "art", art },
     foliage,
-    artAsset: flower?.asset ?? bench,
-    treeArt: tree && { id: tree.id, stage: tree.stage },
+    artAsset: island?.kind === "tree" ? undefined : island?.asset,
+    treeArt: island?.tree,
     artRows: rows,
     depth: depthOf(u, v),
     x,
     y,
-    width: size,
-    height: size,
+    width,
+    height,
     baseX: Math.round(base.x),
     baseY: Math.round(base.y),
     shadow: 18,
@@ -472,31 +510,431 @@ export type HomeGardenItem = {
   growthYoungAt?: number
 }
 
+export interface HomeFixtureState {
+  hasActivities?: boolean
+  hasOpenActivity?: boolean
+  crate?: { kind: CrateKind; count: number }
+}
+
 export interface HomeSceneInput {
   variantSeed?: number
   avatars: Avatar[]
   /** Decorations in meadow pixels (bottom-centre anchors). */
   items: HomeGardenItem[]
+  /** State of interactive island landmarks (lighthouse, bulletin board, mailbox, dock crate). */
+  fixtures?: HomeFixtureState
+  /** Option A expansion zones: locked and eligible zones keep their wilds, mist and barrier. */
+  expansions?: readonly ZoneState[]
 }
 
-// Same land cells/elevation and frame; opt into the detailed material treatment.
+export interface ZoneState {
+  zoneId: ExpansionZoneId
+  status: IslandExpansionStatus
+}
+
+/**
+ * Built-in landmark anchors in tile coordinates. Land fixtures sit on unplantable meadow cells
+ * so saved oaks and rewards never collide with them, while the delivery crate sits right on the
+ * south-west harbor jetty deck over the sea. All four are visible around the picnic without panning.
+ */
+export const ISLAND_FIXTURES: Record<FixtureKind, { u: number; v: number }> = {
+  bulletin: { u: 9.3, v: 6.6 },
+  crate: { u: JETTY.u - 0.24, v: JETTY.v + 0.95 },
+  mailbox: { u: 7.6, v: 11.6 },
+  lighthouse: { u: 13.7, v: 13.85 },
+}
+
+export const fixtureBlockedCells = [
+  { col: Math.floor(ISLAND_FIXTURES.bulletin.u), row: Math.floor(ISLAND_FIXTURES.bulletin.v) },
+  { col: Math.floor(ISLAND_FIXTURES.mailbox.u), row: Math.floor(ISLAND_FIXTURES.mailbox.v) },
+  { col: Math.floor(ISLAND_FIXTURES.lighthouse.u), row: Math.floor(ISLAND_FIXTURES.lighthouse.v) },
+] as const
+
+export const fixtureKey = (kind: FixtureKind) => `fixture-${kind}`
+
+function fixtureDrawables(
+  frame: MapFrame,
+  map: TileMap,
+  fixtures: HomeFixtureState = {},
+): Drawable[] {
+  const hasPinnedNotes = fixtures.hasActivities !== false
+  const jettyDrawable = spriteDrawable(
+    frame,
+    "jetty",
+    jetty(true),
+    { ...JETTY, lift: 0 },
+    { artAsset: worldArtAssets.jetty, artColorMatrix: jettyTimberGrade },
+  )
+  const result: Drawable[] = [
+    jettyDrawable,
+    spriteDrawable(
+      frame,
+      fixtureKey("lighthouse"),
+      lighthouseSprite(0),
+      {
+        ...ISLAND_FIXTURES.lighthouse,
+        lift: liftAt(map, ISLAND_FIXTURES.lighthouse.u, ISLAND_FIXTURES.lighthouse.v),
+      },
+      {
+        artAsset: lighthouseAsset(0),
+        altArtAsset: lighthouseAsset(1),
+        altBitmap: lighthouseSprite(1).bitmap,
+        contactShadow: fixtureContactShadow("lighthouse"),
+        hit: { type: "fixture", id: "lighthouse" },
+      },
+    ),
+    spriteDrawable(
+      frame,
+      fixtureKey("bulletin"),
+      bulletinBoardSprite(hasPinnedNotes),
+      {
+        ...ISLAND_FIXTURES.bulletin,
+        lift: liftAt(map, ISLAND_FIXTURES.bulletin.u, ISLAND_FIXTURES.bulletin.v),
+      },
+      {
+        artAsset: fixtureArtAsset("bulletin", { hasPinnedNotes }),
+        contactShadow: fixtureContactShadow("bulletin"),
+        alertBadge: !!fixtures.hasOpenActivity,
+        hit: { type: "fixture", id: "bulletin" },
+      },
+    ),
+    spriteDrawable(
+      frame,
+      fixtureKey("mailbox"),
+      mailboxSprite(),
+      {
+        ...ISLAND_FIXTURES.mailbox,
+        lift: liftAt(map, ISLAND_FIXTURES.mailbox.u, ISLAND_FIXTURES.mailbox.v),
+      },
+      {
+        artAsset: fixtureArtAsset("mailbox"),
+        contactShadow: fixtureContactShadow("mailbox"),
+        hit: { type: "fixture", id: "mailbox" },
+      },
+    ),
+  ]
+  if (fixtures.crate) {
+    result.push(
+      spriteDrawable(
+        frame,
+        fixtureKey("crate"),
+        deliveryCrateSprite(fixtures.crate.kind, fixtures.crate.count),
+        { ...ISLAND_FIXTURES.crate, lift: 0 },
+        {
+          artAsset: fixtureArtAsset("crate", {
+            crateKind: fixtures.crate.kind,
+            count: fixtures.crate.count,
+          }),
+          contactShadow: fixtureContactShadow("crate"),
+          depth: jettyDrawable.depth + 0.9,
+          alertBadge: true,
+          hit: { type: "fixture", id: "crate" },
+        },
+      ),
+    )
+  }
+  return result
+}
+
+// The organic meadow-v1 island: shared cells and elevations, detailed surfaces, raycast coast.
 const detailedHomeMap: TileMap = {
-  ...meadowTileMap(),
+  ...islandTileMap(),
   art: "detailed",
-  coast: "sandstone",
-  coastFinish: "picnic-headland",
   surfaceFinish: "fine-grain",
 }
 
-export const homeFrame = (() => {
-  const map = meadowTileMap()
-  return mapFrame(map.cols, map.rows)
-})()
+/** The home island's frame: every tile from (-10, -7) to (25, 18), with open sea around. */
+export const homeFrame: MapFrame = {
+  ...mapFrameForBounds(
+    {
+      minCol: ISLAND_MIN_COL,
+      minRow: ISLAND_MIN_ROW,
+      maxCol: ISLAND_MAX_COL,
+      maxRow: ISLAND_MAX_ROW,
+    },
+    { top: 40, side: 12, bottom: 28 },
+  ),
+  layout: "meadow-v1",
+}
+
+/** Builds the shared height field, surface and props once, ahead of the first scene. */
+export function prewarmHomeIsland() {
+  terrainRaster()
+  islandSurface(homeFrame)
+  coastProps()
+}
+
+/** The home island map (shared by every home base on meadow-v1). */
+export const homeIslandMap = () => detailedHomeMap
+
+/** Where the camera frames each expansion when its sheet opens. */
+export const ZONE_FOCUS: Record<ExpansionZoneId, { u: number; v: number }> = {
+  "driftwood-cove": { u: -4.2, v: 8.6 },
+  "mossback-rise": { u: 9, v: -3.2 },
+  "gull-point": { u: 21, v: 7.2 },
+}
+
+/** Direction each trailhead's rope spans: across its trail. */
+const barrierAcross: Record<ExpansionZoneId, { u: number; v: number }> = {
+  "driftwood-cove": { u: 0, v: 1 },
+  "mossback-rise": { u: 1, v: 0 },
+  "gull-point": { u: 0, v: 1 },
+}
+
+export const zoneKey = (zone: ExpansionZoneId) => `zone-${zone}`
+export const landmarkKey = (zone: ExpansionZoneId) => `landmark-${zone}`
+
+/** The island's ground elevation at a point, from the shared height field. */
+export function islandLiftAt(u: number, v: number) {
+  const r = terrainRaster()
+  const index = sampleIndex(r, u, v)
+  return index < 0 ? -14 : r.H[index]!
+}
+
+/** The core's four corners, and the direction that points out of the meadow at each. */
+const coreCorners = [
+  { col: 0, row: 0, du: -1, dv: -1 },
+  { col: 17, row: 0, du: 1, dv: -1 },
+  { col: 0, row: 14, du: -1, dv: 1 },
+  { col: 17, row: 14, du: 1, dv: 1 },
+] as const
+
+/**
+ * Natural outliers that break the woodland ring's silhouette at its corners: a tree pushed out to
+ * the corner of each corner woods cell and one bush beside the north-east corner. Every trunk sits
+ * on a woods cell, never on plantable lawn, a path or a walkable cell.
+ */
+export const RIM_OUTLIERS: readonly {
+  col: number
+  row: number
+  u: number
+  v: number
+  kind: "pine-tree" | "oak-tree" | "bush"
+}[] = [
+  ...coreCorners.map(({ col, row, du, dv }, index) => ({
+    col,
+    row,
+    u: col + 0.5 + du * 0.3,
+    v: row + 0.5 + dv * 0.3,
+    kind: index % 3 === 1 ? ("oak-tree" as const) : ("pine-tree" as const),
+  })),
+  { col: 16, row: 0, u: 16.55, v: 0.25, kind: "bush" },
+]
+
+export interface RimTreeSpot {
+  key: string
+  itemId: "pine-tree" | "oak-tree"
+  u: number
+  v: number
+}
+
+/**
+ * Where the woodland canopy stands on the meadow's rim (and, once Mossback is discovered, at the
+ * foot of its risers). Shared by the scene and the mini-map's tree crowns.
+ */
+export function rimTreeSpots(
+  map: TileMap,
+  variantSeed = 0,
+  unlocked: ReadonlySet<ExpansionZoneId> = new Set(),
+): RimTreeSpot[] {
+  const result: RimTreeSpot[] = []
+  const salt = floor(variantSeed * 1000000)
+  const outlierCells = new Set(RIM_OUTLIERS.map(({ col, row }) => `${col}:${row}`))
+  for (const tile of map.tiles) {
+    const { col, row } = tile
+    if (outlierCells.has(`${col}:${row}`)) continue
+    const roll = variantSeed ? hash(col, row, salt) : tile.seed
+    let chance = 0
+    if (tile.kind === "forest") {
+      // Asymmetric groves of 3-6 trees separated by open mossy glades, never an even row: a
+      // broad grove field decides where the woods gather, and the sunlit clearing's own glades
+      // stay open. Thin along the south rim so the coast opens up.
+      const grove = noise(col + 0.5, row + 0.5, 2.6, 57) * 0.8 + hash(col, row, 58) * 0.2
+      const glade = fieldAt(biomeFields(), biomeFields().lawn, col + 0.5, row + 0.5) > 0.3
+      const south = row >= 13 ? (col <= 1 || col >= 16 ? 0.55 : 0.25) : 1
+      chance = (grove > 0.47 ? 0.95 : grove > 0.4 ? 0.5 : 0.06) * south * (glade ? 0.25 : 1)
+    } else if (tile.kind === "sand") {
+      const zone =
+        zoneOfIndex[terrainRaster().zone[sampleIndex(terrainRaster(), col + 0.5, row + 0.5)] ?? 0]
+      const inland = rasterSignedDistance(terrainRaster(), col + 0.5, row + 0.5) > 1.1
+      // Wild trees are part of what clearing Mossback's trail reveals.
+      if (zone === "mossback-rise" && unlocked.has(zone) && inland && tile.lift >= 0) chance = 0.5
+    }
+    if (roll >= chance) continue
+    // Keep each trailhead's barrier in the open.
+    if (
+      EXPANSION_ZONES.some(
+        ({ trailhead }) =>
+          Math.abs(trailhead.u - col - 0.5) < 1.6 && Math.abs(trailhead.v - row - 0.5) < 1.6,
+      )
+    )
+      continue
+    // Up to ±0.35 tile off the cell centre: the trunk always stays on its own woods cell.
+    const jitterU = (hash(col, row, 51 + salt) - 0.5) * 0.7
+    const jitterV = (hash(col, row, 52 + salt) - 0.5) * 0.7
+    result.push({
+      key: `prop-${col}-${row}`,
+      itemId: tile.kind === "sand" || hash(col, row, 53 + salt) > 0.45 ? "pine-tree" : "oak-tree",
+      u: col + 0.5 + jitterU,
+      v: row + 0.5 + jitterV,
+    })
+  }
+  for (const [index, { u, v, kind }] of RIM_OUTLIERS.entries())
+    if (kind !== "bush") result.push({ key: `outlier-${index}`, itemId: kind, u, v })
+  return result
+}
+
+/** Woodland canopy on the meadow's rim and wild trees at the foot of Mossback's risers. */
+function rimTreeDrawables(
+  map: TileMap,
+  frame: MapFrame,
+  variantSeed: number,
+  unlocked: ReadonlySet<ExpansionZoneId>,
+): Drawable[] {
+  const result: Drawable[] = []
+  for (const { key, itemId, u, v } of rimTreeSpots(map, variantSeed, unlocked)) {
+    const tree = itemDrawable(frame, map, key, itemId, u, v, { hit: undefined })
+    if (tree) result.push(tree)
+  }
+  RIM_OUTLIERS.forEach(({ u, v, kind }, index) => {
+    if (kind !== "bush") return
+    result.push(
+      spriteDrawable(frame, `outlier-${index}`, overgrowthSprite("bush", 0.4, "gull-point"), {
+        u,
+        v,
+        lift: 0,
+      }),
+    )
+  })
+  return result
+}
+
+/** Coastal props; those on an expansion's land wait for it to be discovered. */
+function coastPropDrawables(frame: MapFrame, unlocked: ReadonlySet<ExpansionZoneId>): Drawable[] {
+  return coastProps()
+    .filter(({ zone }) => !zone || unlocked.has(zone))
+    .map((prop) =>
+      spriteDrawable(
+        frame,
+        prop.key,
+        coastPropSprite(prop),
+        {
+          u: prop.u,
+          v: prop.v,
+          lift: prop.lift <= -14 ? -14 : max(-12, islandLiftAt(prop.u, prop.v)),
+        },
+        prop.zone ? { zoneProp: prop.zone } : {},
+      ),
+    )
+}
+
+const overgrowthPlan: Record<ExpansionZoneId, readonly [OvergrowthKind, number, number][]> = {
+  "driftwood-cove": [
+    ["gorse", -0.7, 1.9],
+    ["bush", -1.1, 3.1],
+    ["fern", -0.5, 4.2],
+    ["gorse", -1.4, 5.3],
+    ["arch", -1.55, 7.55],
+    ["bush", -0.8, 9.4],
+    ["log", -1.3, 10.6],
+    ["gorse", -0.6, 11.8],
+    ["fern", -1.2, 13],
+  ],
+  "mossback-rise": [
+    ["fern", 0.6, -0.5],
+    ["bush", 1.9, -0.8],
+    ["fern", 3.2, -0.4],
+    ["log", 4.3, -0.7],
+    ["arch", 6.55, -1.45],
+    ["bush", 8.6, -0.6],
+    ["fern", 10, -0.4],
+    ["bush", 11.6, -0.8],
+    ["fern", 13.2, -0.5],
+    ["bush", 14.8, -0.7],
+    ["fern", 16.3, -0.4],
+  ],
+  "gull-point": [
+    ["heather", 18.6, 1.1],
+    ["bush", 19.1, 2.5],
+    ["heather", 18.5, 3.9],
+    ["arch", 19.45, 6.55],
+    ["heather", 18.7, 8.8],
+    ["log", 19.2, 10.1],
+    ["heather", 18.6, 11.6],
+  ],
+}
+
+/** The thicket crowding a zone's seam with the meadow, until its trail is cleared. */
+export function zoneOvergrowthDrawables(frame: MapFrame, zone: ExpansionZoneId): Drawable[] {
+  return overgrowthPlan[zone].flatMap(([kind, u, v], index) => {
+    if (rasterSignedDistance(terrainRaster(), u, v) < 0.3) return []
+    const sprite = overgrowthSprite(kind, hash(index, u * 10, 54), zone)
+    return [
+      spriteDrawable(
+        frame,
+        `overgrowth-${zone}-${index}`,
+        sprite,
+        { u, v, lift: max(0, islandLiftAt(u, v)) },
+        { zoneOvergrowth: zone },
+      ),
+    ]
+  })
+}
+
+function zoneDrawables(frame: MapFrame, zones: readonly ZoneState[]): Drawable[] {
+  return zones.flatMap(({ zoneId, status }) => {
+    const zone = EXPANSION_ZONES.find(({ id }) => id === zoneId)
+    if (!zone) return []
+    if (status === "unlocked") {
+      const { u, v } = zone.landmark
+      return [
+        spriteDrawable(
+          frame,
+          landmarkKey(zoneId),
+          landmarkSprite(zoneId),
+          { u, v, lift: max(-12, islandLiftAt(u, v)) },
+          { zoneProp: zoneId },
+        ),
+      ]
+    }
+    const eligible = status === "eligible"
+    const across = barrierAcross[zoneId]
+    const { u, v } = zone.trailhead
+    const barrier = (frameIndex: 0 | 1) =>
+      trailheadBarrier(zoneId, across, eligible ? "eligible" : "locked", frameIndex)
+    return [
+      spriteDrawable(
+        frame,
+        zoneKey(zoneId),
+        barrier(0),
+        { u, v, lift: max(0, islandLiftAt(u, v)) },
+        {
+          altBitmap: eligible ? barrier(1).bitmap : undefined,
+          alertBadge: eligible,
+          hit: { type: "zone", id: zoneId },
+        },
+      ),
+      ...zoneOvergrowthDrawables(frame, zoneId),
+    ]
+  })
+}
+
+/** Every zone locked: what a brand-new home base looks like before its oak is planted. */
+export const lockedZones: readonly ZoneState[] = EXPANSION_ZONES.map(({ id }) => ({
+  zoneId: id,
+  status: "locked",
+}))
 
 /** Friends gather along the back of the blanket. */
 export const homeAvatarY = (y: number) => 135 + (y - 147) / 2
 
-export function buildHomeScene({ avatars, items, variantSeed = 0 }: HomeSceneInput) {
+export function buildHomeScene({
+  avatars,
+  items,
+  variantSeed = 0,
+  fixtures,
+  expansions = lockedZones,
+}: HomeSceneInput) {
   const map = detailedHomeMap
   const frame = homeFrame
   const placed = items.flatMap((item) => {
@@ -517,15 +955,25 @@ export function buildHomeScene({ avatars, items, variantSeed = 0 }: HomeSceneInp
   })
   // Rear walls step behind any earlier cottage facade they would otherwise overlap.
   const facades = placed.filter(({ layers }) => layers).map(({ drawable }) => drawable)
+  const zones = EXPANSION_ZONES.map(
+    ({ id }) =>
+      expansions.find((zone) => zone.zoneId === id) ?? { zoneId: id, status: "locked" as const },
+  )
+  const unlocked = new Set(
+    zones.filter(({ status }) => status === "unlocked").map(({ zoneId }) => zoneId),
+  )
   const drawables: Drawable[] = [
-    ...terrainDrawables(map, frame, variantSeed),
+    ...rimTreeDrawables(map, frame, variantSeed, unlocked),
+    ...coastPropDrawables(frame, unlocked),
+    ...zoneDrawables(frame, zones),
+    ...fixtureDrawables(frame, map, fixtures),
     ...placed.flatMap((item) => withLayers(item, facades)),
     ...avatars.map((avatar) => {
       const { u, v } = meadowToIso(avatar.x, homeAvatarY(avatar.y))
       return avatarDrawable(frame, map, avatar, u, v)
     }),
   ]
-  return { map, frame, drawables: sortDrawables(drawables) }
+  return { map, frame, zones, drawables: sortDrawables(drawables) }
 }
 
 /** Map-frame pixel to meadow pixel, on the ground plane. */

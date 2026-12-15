@@ -1,8 +1,10 @@
-import { Pressable, ScrollView, StyleSheet } from "react-native"
+import { Pressable, ScrollView, StyleSheet, View } from "react-native"
 import type { ApiHomebase } from "@beside/api-client"
 
 import { Text } from "@/components/Text"
 import { world, worldShape } from "@/theme/world"
+
+const islandDots = ["#6b8658", "#5aa0a3", "#c4677b", "#db9d46"] as const
 
 export function IslandSwitcher({
   bases,
@@ -21,49 +23,79 @@ export function IslandSwitcher({
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.row}
     >
-      {bases.map((base) => (
-        <Pressable
-          key={base.id}
-          accessibilityRole="button"
-          accessibilityLabel={
-            base.id === focusedId ? `${base.name}, you are here` : `Sail to ${base.name}`
-          }
-          accessibilityState={{ selected: base.id === focusedId, disabled }}
-          disabled={disabled}
-          onPress={() => onTravel(base.id)}
-          style={({ pressed }) => [
-            styles.chip,
-            base.id === focusedId && styles.focused,
-            pressed && styles.pressed,
-            disabled && styles.disabled,
-          ]}
-        >
-          <Text
-            text={`${base.id === focusedId ? "• " : ""}${base.name}`}
-            style={[styles.text, base.id === focusedId && styles.focusedText]}
-            numberOfLines={1}
-          />
-        </Pressable>
-      ))}
+      {bases.map((base, index) => {
+        const selected = base.id === focusedId
+        return (
+          <Pressable
+            key={base.id}
+            accessibilityRole="button"
+            accessibilityLabel={selected ? `${base.name}, you are here` : `Sail to ${base.name}`}
+            accessibilityState={{ selected, disabled }}
+            disabled={disabled}
+            onPress={() => onTravel(base.id)}
+            style={({ pressed }) => [
+              styles.chip,
+              selected && styles.focused,
+              pressed && (selected ? styles.focusedPressed : styles.pressed),
+              disabled && styles.disabled,
+            ]}
+          >
+            <View
+              style={[
+                styles.dot,
+                {
+                  backgroundColor: selected
+                    ? world.onForest
+                    : islandDots[index % islandDots.length],
+                },
+              ]}
+            />
+            <Text
+              text={base.name}
+              weight={selected ? "semiBold" : "medium"}
+              style={[styles.text, selected && styles.focusedText]}
+              numberOfLines={1}
+            />
+          </Pressable>
+        )
+      })}
     </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
   chip: {
+    alignItems: "center",
     backgroundColor: world.panel,
+    borderBottomColor: world.paperEdge,
+    borderBottomWidth: 3,
     borderColor: world.line,
-    borderRadius: worldShape.smallRadius,
-    borderWidth: worldShape.border,
+    borderRadius: worldShape.rowRadius,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 7,
     justifyContent: "center",
-    maxWidth: 180,
+    maxWidth: 196,
     minHeight: 44,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
   },
   disabled: { opacity: 0.6 },
-  focused: { backgroundColor: world.forest, borderColor: world.forest },
+  dot: {
+    borderRadius: 4,
+    height: 7,
+    width: 7,
+  },
+  focused: {
+    backgroundColor: world.forest,
+    borderBottomColor: world.forestLip,
+    borderColor: world.forest,
+  },
+  focusedPressed: {
+    borderBottomWidth: 1,
+    transform: [{ translateY: 2 }],
+  },
   focusedText: { color: world.onForest },
-  pressed: { opacity: 0.75 },
-  row: { gap: 8, paddingTop: 10 },
-  text: { color: world.text, fontSize: 12, lineHeight: 18 },
+  pressed: { backgroundColor: world.meadow },
+  row: { gap: 8, paddingTop: 6 },
+  text: { color: world.text, fontSize: 13, lineHeight: 18 },
 })

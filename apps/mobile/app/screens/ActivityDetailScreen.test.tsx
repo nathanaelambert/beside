@@ -116,7 +116,12 @@ beforeEach(() => {
   jest.mocked(besideApi.state).mockResolvedValue(snapshot)
   jest.mocked(besideApi.schedules).mockResolvedValue([])
   jest.mocked(besideApi.rewardAgreements).mockResolvedValue([])
-  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({ oak: null, rewards: [] })
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+    layoutId: "meadow-v1",
+    expansions: [],
+    oak: null,
+    rewards: [],
+  })
   jest.mocked(besideApi.milestoneNotes).mockResolvedValue([])
   jest
     .mocked(besideApi.createMilestone)
@@ -173,6 +178,8 @@ it.each([
     fireEvent.press(screen.getByTestId("reward-choice-mode-upgrade"))
     fireEvent.press(screen.getByTestId("reward-upgrade-option-cottage"))
   } else if (choice.itemId) {
+    // A one-off milestone opens on the suggested Landmarks; flowers live under Collections.
+    fireEvent.press(screen.getByTestId("reward-role-collection"))
     fireEvent.press(screen.getByTestId("reward-option-sunflower"))
   }
   fireEvent.press(screen.getByTestId("plan-milestone-save"))
@@ -422,5 +429,37 @@ describe("milestone linked notes", () => {
     const screen = openActivity()
     await screen.findByTestId("milestone-log-success")
     expect(screen.queryByTestId("activity-reached-milestones")).toBeNull()
+  })
+
+  it("keeps the waiting count and shows loading right after check-in until notes unlock", async () => {
+    withState([])
+    let resolveUnlocked!: (rows: MilestoneNotes[]) => void
+    jest
+      .mocked(besideApi.milestoneNotes)
+      .mockResolvedValueOnce([{ milestoneId: "tonight", noteCount: 2, unlocked: false, notes: [] }])
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveUnlocked = resolve
+          }),
+      )
+    jest.mocked(besideApi.recordLog).mockResolvedValue({ entityId: "log", duplicate: false })
+
+    const screen = openActivity()
+    expect(await screen.findByTestId("milestone-notes-teaser")).toHaveTextContent(
+      "2 linked notes waiting. Check in to read them.",
+    )
+    fireEvent.press(screen.getByTestId("milestone-log-success"))
+    const view = await screen.findByTestId("milestone-view-notes")
+    expect(view).toHaveTextContent("View linked notes (2)")
+    fireEvent.press(view)
+    expect(screen.getByTestId("linked-notes-loading")).toHaveTextContent("Loading linked notes…")
+    expect(screen.queryByTestId("linked-notes-empty")).toBeNull()
+
+    resolveUnlocked([
+      summary("tonight", [note("bob", "No spoilers before episode 3!"), note("carol", "Loved it")]),
+    ])
+    expect(await screen.findByText("No spoilers before episode 3!")).toBeTruthy()
+    expect(screen.getByText("Loved it")).toBeTruthy()
   })
 })

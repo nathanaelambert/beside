@@ -1,7 +1,8 @@
-import { rewardItems, type PixelArt } from "@beside/rewards"
+import { itemTraits, rewardItems, type PixelArt } from "@beside/rewards"
 
 import { buoy, islandSign, jetty, rowboat, seaRock } from "./archipelagoProps"
 import { type Bitmap } from "./bitmap"
+import { generatedCatalogArt } from "./catalogArt.generated"
 import { paintBlock, paintGround, seaTile } from "./paint"
 import { mapFrame } from "./projection"
 import { bush, rock } from "./props"
@@ -21,83 +22,67 @@ const artMask = ({ pixels }: PixelArt) =>
 const alpha = ({ rgba }: Bitmap) => rgba.filter((_, i) => i % 4 === 3)
 const occupiedRows = (art: PixelArt) =>
   art.pixels.flatMap((row, y) => (row.includes(".") && /^\.+$/.test(row) ? [] : [y]))
-const compactKeepsakes = [
-  ["owl-statue", 17, 27],
-  ["star-statue", 17, 27],
-  ["rose-pennant", 19, 26],
-  ["blue-banner", 19, 26],
-] as const
-const compactIds = new Set<string>(["stone-lantern", ...compactKeepsakes.map(([id]) => id)])
+const pipelineIds = Object.keys(generatedCatalogArt)
 
-it("has distinct detailed art for each of the twelve catalog props besides cottages", () => {
+it("paints a detailed fallback for each plant and reuses pipeline sprites as they are", () => {
   // Buildings use the detailed cottage stages instead (see cottageGrowthArt.test.ts).
   const props = rewardItems.filter((item) => item.category !== "Buildings")
-  expect(props).toHaveLength(12)
+  expect(props).toHaveLength(115)
   for (const { id, artifact } of props) {
     const detailed = detailedCatalogArt(id)!
-    expect(detailed).not.toEqual(artifact)
     expect(detailed.pixels).toHaveLength(32)
     expect(detailed.pixels.every((row) => row.length === 32)).toBe(true)
-    // The shorter props deliberately change their upper masks, not their feet.
-    if (!compactIds.has(id)) expect(artMask(detailed)).toEqual(artMask(artifact))
+    if (pipelineIds.includes(id)) expect(detailed).toBe(artifact)
+    else {
+      expect(detailed).not.toEqual(artifact)
+      expect(artMask(detailed)).toEqual(artMask(artifact))
+    }
     expect(detailedCatalogArt(id)).toBe(detailed)
   }
   expect(detailedCatalogArt("missing")).toBeUndefined()
 })
 
-it.each(compactKeepsakes)(
-  "keeps %s registered, shorter, and selectable on the painted pixels",
-  (id, height, foot) => {
+it.each(Object.entries(generatedCatalogArt))(
+  "registers the 3× %s on the catalog's ground point and selects its painted pixels",
+  (id, art) => {
     const map = tileMapFromRows(["ggg", "ggg", "ggg"])
     const frame = mapFrame(map.cols, map.rows)
     const original = rewardItems.find((item) => item.id === id)!.artifact
-    const art = detailedCatalogArt(id)!
     const plain = itemDrawable(frame, map, id, id, 1.5, 1.5)!
-    const compact = itemDrawable(frame, { ...map, art: "detailed" }, id, id, 1.5, 1.5)!
-    const registration = ({ x, y, baseX, baseY, width, height, depth, hit, shadow }: Drawable) => ({
-      x,
-      y,
+    const island = itemDrawable(frame, { ...map, art: "detailed" }, id, id, 1.5, 1.5)!
+    const registration = ({ baseX, baseY, depth, hit, shadow }: Drawable) => ({
       baseX,
       baseY,
-      width,
-      height,
       depth,
       hit,
       shadow,
     })
-    const visible = occupiedRows(art)
-    expect(visible.at(-1)! - visible[0]! + 1).toBe(height)
-    expect(artMask(art).slice(foot)).toEqual(artMask(original).slice(foot))
     expect(plain.source).toEqual({ type: "art", art: original })
-    expect(compact.source).toEqual({ type: "art", art })
-    expect(registration(compact)).toEqual(registration(plain))
-    expect(compact.foliage).toBeUndefined()
-    expect(hasGrowthArt(id)).toBe(false)
-    for (const row of [visible[0]! + 5, visible.at(-1)!]) {
-      const x = compact.x + art.pixels[row]!.search(/[^.]/)
-      const y = compact.y + row
-      expect(opaqueAt(compact, x, y)).toBe(true)
-      expect(hitTest([compact], x, y, 12)).toEqual(compact.hit)
+    expect(island.source).toEqual({ type: "art", art: original })
+    expect(island.artAsset).toBe(art.asset)
+    expect(island.artRows).toBe(art.rows)
+    expect([island.width, island.height]).toEqual([art.width, art.height])
+    expect(registration(island)).toEqual(registration(plain))
+    // Logical frames stand on their third-last row, one row above the ground point.
+    expect(island.y + art.rows.findLastIndex(Boolean)).toBe(island.baseY - 2)
+    const { sway, growth } = itemTraits[id]!
+    expect(island.foliage).toBe(sway === "none" ? undefined : sway)
+    expect(hasGrowthArt(id)).toBe(growth)
+    const visible = art.rows.flatMap((span, y) => (span ? [y] : []))
+    for (const row of [visible[0]! + 2, visible.at(-1)!]) {
+      const x = island.x + (art.rows[row]! >> 7)
+      const y = island.y + row
+      expect(opaqueAt(island, x, y)).toBe(true)
+      expect(hitTest([island], x, y, 12)).toEqual(island.hit)
     }
-
-    const highest = occupiedRows(original)[0]!
-    const x = plain.x + original.pixels[highest]!.search(/[^.]/)
-    const y = plain.y + highest
-    const behind = {
-      ...plain,
-      depth: plain.depth - 1,
-      hit: { type: "avatar", id: "neighbor" },
-    } as const
-    expect(opaqueAt(plain, x, y)).toBe(true)
-    expect(opaqueAt(compact, x, y)).toBe(false)
-    expect(hitTest([compact, behind], x, y, 12)).toEqual(behind.hit)
   },
 )
 
 it("keeps the same ground row for all stages of each tree and flower", () => {
   const plants = rewardItems.filter(({ id }) => hasGrowthArt(id))
-  expect(plants.filter(({ id }) => isTreeArt(id))).toHaveLength(3)
-  expect(plants).toHaveLength(6)
+  expect(plants.filter(({ id }) => isTreeArt(id))).toHaveLength(14)
+  // Trees, flowers and the growing wilds (every wild except the two stones).
+  expect(plants).toHaveLength(38)
   for (const { id } of plants) {
     const growth = treeArtStages.map((stage) => {
       const art = detailedCatalogArt(id, stage)!
