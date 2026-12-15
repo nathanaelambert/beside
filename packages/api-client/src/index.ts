@@ -20,6 +20,8 @@ import type {
   InviteStatus,
   JoinAsGuestInput,
   LoginInput,
+  MilestoneNoteInput,
+  MilestoneNotes,
   MutationResult,
   RegisterInput,
   Session,
@@ -225,6 +227,24 @@ export class BesideClient {
     return this.request<RewardAgreement[]>(
       `/rewards/${encodeURIComponent(rewardId)}/agreement`,
       "PUT",
+    );
+  }
+  milestoneNotes(activityId: string) {
+    return this.request<MilestoneNotes[]>(
+      `/activities/${encodeURIComponent(activityId)}/milestone-notes`,
+    );
+  }
+  saveMilestoneNote(milestoneId: string, note: MilestoneNoteInput) {
+    return this.request<MilestoneNotes>(
+      `/milestones/${encodeURIComponent(milestoneId)}/notes/me`,
+      "PUT",
+      note,
+    );
+  }
+  deleteMilestoneNote(milestoneId: string) {
+    return this.request<MilestoneNotes>(
+      `/milestones/${encodeURIComponent(milestoneId)}/notes/me`,
+      "DELETE",
     );
   }
   createHomebase(name: string) {

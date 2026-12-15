@@ -14,23 +14,30 @@ export function WorldButton({
   textStyle,
   preset,
   secondary,
+  size,
   ...props
-}: ButtonProps & { secondary?: boolean }) {
+}: ButtonProps & {
+  secondary?: boolean
+  /** "small": a compact chip for actions that sit under a card's main action. */
+  size?: "small"
+}) {
   const selected = preset === "filled" || preset === "reversed"
+  const small = size === "small"
   return (
     <Button
       {...props}
       preset="default"
       style={[
         $control,
+        small && $small,
         selected && $primary,
         secondary && $secondary,
         props.disabled && $disabled,
         style,
       ]}
-      textStyle={[$buttonText, selected && $onForest, textStyle]}
-      pressedStyle={selected ? $primary : $control}
-      pressedTextStyle={selected ? $onForest : $buttonText}
+      textStyle={[$buttonText, small && $smallText, selected && $onForest, textStyle]}
+      pressedStyle={[selected ? $primary : $control, small && $small]}
+      pressedTextStyle={[selected ? $onForest : $buttonText, small && $smallText]}
     />
   )
 }
@@ -142,6 +149,13 @@ const $control: ViewStyle = {
   minHeight: worldShape.control,
   paddingHorizontal: 14,
 }
+const $small: ViewStyle = {
+  backgroundColor: world.paper,
+  minHeight: 36,
+  paddingHorizontal: 10,
+  paddingVertical: 6,
+}
+const $smallText: TextStyle = { fontSize: 12, lineHeight: 18 }
 const $primary: ViewStyle = { backgroundColor: world.forest, borderColor: world.forest }
 const $secondary: ViewStyle = { backgroundColor: world.paper, borderWidth: 0 }
 const $disabled: ViewStyle = { opacity: 0.45 }
