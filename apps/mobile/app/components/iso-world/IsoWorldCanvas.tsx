@@ -66,6 +66,7 @@ import { activeDrawable, fixtureKey, hitTest, type Drawable, type HitTarget } fr
 import { artImage, bitmapImage, sampling } from "./skia"
 import { paintSurfaceFinish } from "./surfaceFinish"
 import { tileAt, type TileMap } from "./tilemap"
+import { TourSpotlight, tourMaskPath, tourWorldAnchor, type TourGuide } from "./TourSpotlight"
 import type { TreeFamilyId } from "./treeFamilyArt"
 import type { IslandArrival } from "./useHomebaseLive"
 import { useRewardCountdown } from "./useRewardCountdown"
@@ -618,6 +619,7 @@ export type IsoWorldCanvasProps = SceneProps & {
     onPress: () => void
     extraActions?: readonly WorldPopupAction[]
   }
+  tourGuide?: TourGuide
   fixtureTriggers?: readonly FixtureTrigger[]
   fixturePopup?: FixturePopup
   vacantPicnicSeat?: LawnCell
@@ -933,6 +935,7 @@ export function IsoWorldCanvas({
   resetCamera = 0,
   selectedKey,
   editAvatarAction,
+  tourGuide,
   fixtureTriggers,
   fixturePopup,
   vacantPicnicSeat,
@@ -1003,8 +1006,13 @@ export function IsoWorldCanvas({
   const lastZoom = useRef(zoom)
   const preSheetCamera = useRef<{ x: number; y: number } | null>(null)
   const destination = islandPoint(focused, focus.u, focus.v)
-  const focusX = destination.x
-  const focusY = destination.y
+  const guideAnchor =
+    interactive && !voyage && tourGuide
+      ? tourWorldAnchor(focused, tourGuide.kind, previewTile)
+      : undefined
+  const focusX = guideAnchor?.x ?? destination.x
+  const focusY = guideAnchor?.y ?? destination.y
+  const guided = !!guideAnchor
   const minX = bounds.x
   const minY = bounds.y
   const maxX = bounds.x + bounds.width
@@ -1031,7 +1039,13 @@ export function IsoWorldCanvas({
     if (voyage) return
     preSheetCamera.current = null
     const destX = clampAxis(width / 2 - focusX * zoom, width, minX, maxX, zoom)
-    const destY = clampAxis(height / 2 - focusY * zoom, height, minY, maxY, zoom)
+    const destY = clampAxis(
+      height * (guided ? 0.39 : 0.5) - focusY * zoom,
+      height,
+      minY,
+      maxY,
+      zoom,
+    )
     // The first frame is placed directly; later focus changes may glide.
     const firstFrame = !framed.current
     framed.current = true
@@ -1166,7 +1180,7 @@ export function IsoWorldCanvas({
     }
   })
   const signs = useDerivedValue<number>(() => (camera.value.zoom <= 1 ? 1 : 0))
-  const enabled = interactive && !voyage
+  const enabled = interactive && !voyage && !guided
   const avatarForEdit =
     enabled && editAvatarAction
       ? focused.drawables.find((drawable) => drawable.key === `avatar-${editAvatarAction.memberId}`)
@@ -1298,7 +1312,7 @@ export function IsoWorldCanvas({
     <GestureHandlerRootView style={styles.fill}>
       <View ref={canvasHostRef} style={styles.fill}>
         <GestureDetector gesture={Gesture.Race(pinch, Gesture.Exclusive(pan, tap))}>
-          <Canvas style={styles.fill} accessibilityLabel={accessibilityLabel}>
+          <Canvas style={styles.fill} accessibilityLabel={guided ? undefined : accessibilityLabel}>
             <Group transform={transform} antiAlias={false}>
               <Rect
                 x={minX - seaMargin}
@@ -1344,6 +1358,16 @@ export function IsoWorldCanvas({
                   progress={boatProgress}
                   avatar={voyage.avatar}
                   detailed={detailedSea}
+                />
+              )}
+              {guideAnchor && (
+                <Path
+                  path={tourMaskPath(
+                    guideAnchor,
+                    zoom,
+                    (Math.max(width, height, bounds.width, bounds.height) * 4) / Math.min(zoom, 1),
+                  )}
+                  color="rgba(23, 38, 28, 0.48)"
                 />
               )}
             </Group>
@@ -1419,6 +1443,17 @@ export function IsoWorldCanvas({
           ratio={ratio}
           onPress={walkAction.onPress}
           onDismiss={walkAction.onDismiss}
+        />
+      )}
+      {guideAnchor && tourGuide && (
+        <TourSpotlight
+          key={tourGuide.kind}
+          guide={tourGuide}
+          anchor={guideAnchor}
+          camera={camera}
+          ratio={ratio}
+          width={width}
+          reduceMotion={reduceMotion}
         />
       )}
     </GestureHandlerRootView>

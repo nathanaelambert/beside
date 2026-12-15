@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="62" viewBox="0 0 80 62">
+  <defs>
+    <linearGradient id="leather" x2=".3" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff"/><stop offset=".51" stop-color="#fffdf7"/>
+      <stop offset=".78" stop-color="#ececf0"/><stop offset="1" stop-color="#b1becd"/>
+    </linearGradient>
+    <linearGradient id="cuff" x2=".9" y2=".5">
+      <stop stop-color="#aab9c9"/><stop offset=".35" stop-color="#fffefb"/>
+      <stop offset=".71" stop-color="#f2f2f6"/><stop offset="1" stop-color="#b6c2d1"/>
+    </linearGradient>
+    <path id="palm" d="M61 22C55 18 52 15 48 11C45 7 43 3 39 3C35 3 33 6 33 10C33 13 35 16 37 19L14 11C9 9 5 10 3 14C1 18 4 22 8 24L26 31C21 31 19 34 20 38C20 41 22 43 26 44C25 49 29 52 34 52C36 57 42 58 47 55L63 47L68 34Z"/>
+  </defs>
+  <!-- Original rounded game-menu glove; the upper-left fingertip is the visual anchor. -->
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <use href="#palm" transform="translate(1 3)" fill="#142131" stroke="#142131" stroke-width="3" opacity=".44"/>
+    <use href="#palm" fill="url(#leather)" stroke="#283342" stroke-width="3"/>
+    <path d="M6 16Q8 12 13 14L28 19" fill="none" stroke="#fff" stroke-width="3"/>
+    <path d="M35 9Q36 5 39 6" fill="none" stroke="#fff" stroke-width="2"/>
+    <path d="M26 31Q33 32 32 36Q31 39 25 39M26 44Q33 46 37 41M34 52Q40 52 43 47" fill="none" stroke="#6f8195" stroke-width="2.3"/>
+    <path d="M44 25Q49 27 51 31M43 29Q47 31 48 34" fill="none" stroke="#8594a3" stroke-width="1.8"/>
+    <path d="M60 19Q63 16 67 19L74 23Q78 25 76 30L66 50Q64 55 59 53L52 50Q48 48 50 44Z" fill="url(#cuff)" stroke="#283342" stroke-width="3"/>
+    <path d="M63 21Q65 19 68 22M53 44L61 27" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <path d="M56 49Q60 52 62 49L72 29" fill="none" stroke="#8f9fb0" stroke-width="1.6"/>
+  </g>
+</svg>

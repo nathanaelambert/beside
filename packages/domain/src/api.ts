@@ -42,6 +42,9 @@ export const upgradeGuestAccountSchema = z.strictObject({
   name: name.optional(),
 });
 export const createHomebaseSchema = z.strictObject({ name });
+export const createIntroMilestoneSchema = z.strictObject({
+  name: name.max(80),
+});
 export const plantStarterOakSchema = z.strictObject({
   x: z
     .int()
@@ -120,6 +123,29 @@ export const homebaseLiveSchema = z.strictObject({
     ),
 });
 export const homebaseGardenSchema = z.strictObject({
+  introMilestone: z
+    .object({ id, activityId: id.optional(), name, completed: z.boolean() })
+    .nullable()
+    .optional()
+    .describe(
+      "The viewer's first authored board milestone on this island, and whether they have checked in.",
+    ),
+  introWalkCompleted: z
+    .boolean()
+    .optional()
+    .describe("Whether the viewing player has already completed the optional walk lesson."),
+  firstTour: z
+    .object({
+      eligible: z.number().int().nonnegative(),
+      started: z.boolean(),
+      milestoneId: id.nullable(),
+      rewardId: id.nullable(),
+      visits: z.number().int().nonnegative(),
+      required: z.number().int().nonnegative(),
+      canVisit: z.boolean(),
+      awarded: z.boolean(),
+    })
+    .optional(),
   layoutId: z.literal(MEADOW_LAYOUT_ID),
   expansions: z.array(islandExpansionSchema),
   oak: plantStarterOakSchema

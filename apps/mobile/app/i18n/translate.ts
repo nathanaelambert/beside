@@ -4,10 +4,12 @@ import type { TOptions } from "i18next"
 import en from "./en"
 import { TxKeyPath } from "."
 import { islandLiveEn } from "./islandLive"
+import { islandTourEn } from "./islandTour"
 
 const fallbackResources: Record<string, unknown> = {
   ...en,
   islandLive: islandLiveEn,
+  islandTour: islandTourEn,
 }
 
 function fallbackEnglish(key: string, options?: TOptions): string {

@@ -12,6 +12,7 @@ import Animated, {
 
 import { PixelArtSprite } from "@/components/BesideMark"
 import { Text } from "@/components/Text"
+import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
 
 const defaultWidth = 164
@@ -626,12 +627,12 @@ export function LawnWalkPopup({
       anchor={screenAnchor}
       avoidRects={screenAvoid}
       testID="lawn-walk-popup"
-      dismissLabel="Cancel move"
+      dismissLabel={translate("islandTour:cancelMove")}
       boxWidth={160}
       actions={[
         {
           key: "walk",
-          label: "Move here",
+          label: translate("islandTour:moveHere"),
           testID: "homebase-walk-here",
           icon: "walk",
           onPress,

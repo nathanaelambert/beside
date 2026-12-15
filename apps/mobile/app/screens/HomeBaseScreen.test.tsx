@@ -81,6 +81,11 @@ jest.mock("@/services/api/beside", () => ({
     homebaseLive: jest.fn(),
     watchHomebase: jest.fn(),
     plantStarterOak: jest.fn(),
+    startFirstTour: jest.fn(),
+    completeIntroWalk: jest.fn(),
+    createIntroMilestone: jest.fn(),
+    agreeToReward: jest.fn(),
+    recordLog: jest.fn(),
     placeReward: jest.fn(),
     unlockHomebaseExpansion: jest.fn(),
     schedules: jest.fn(),
@@ -161,6 +166,11 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ ...gardenLayout, oak: null, rewards: [] })
   jest.mocked(besideApi.plantStarterOak).mockReset().mockResolvedValue(plantedGarden)
+  jest.mocked(besideApi.startFirstTour).mockReset()
+  jest.mocked(besideApi.completeIntroWalk).mockReset()
+  jest.mocked(besideApi.createIntroMilestone).mockReset()
+  jest.mocked(besideApi.agreeToReward).mockReset()
+  jest.mocked(besideApi.recordLog).mockReset()
   jest.mocked(besideApi.placeReward).mockReset()
   jest.mocked(besideApi.schedules).mockReset().mockResolvedValue([])
 })
