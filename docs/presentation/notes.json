@@ -1,0 +1,90 @@
+{
+  "Beside": {
+    "seconds": 12,
+    "text": "Hello everyone. Our project is called Beside. It says here, “A place for the plans you make together.” What does that mean?"
+  },
+  "The group chat": {
+    "seconds": 16,
+    "text": "I’m sure a lot of you have been through this. I know I have. You make plans in a group chat. A few days later, if you even remember making plans, good luck finding them."
+  },
+  "Groups": {
+    "seconds": 15,
+    "text": "So we gave those plans a place. And yes, we took that a little literally. Here’s my hiking group’s island. I can switch over to my flatmates or my film club.",
+    "cue": "Point out the switcher as the screen scrolls down."
+  },
+  "Activities": {
+    "seconds": 17,
+    "text": "When you get dropped into this little world, you put your activities on that board. We’ve got templates for things like reading, but really, anything you do together qualifies."
+  },
+  "Milestones": {
+    "seconds": 17,
+    "text": "Say we’re reading together. How much do we read before we say we’ve made some progress? A chapter? A whole book in a series? You decide. We call that a milestone."
+  },
+  "Rewards": {
+    "seconds": 27,
+    "text": "So how do we build up this island? By actually doing the things we put on that board. Say we decide, okay, a chapter’s a respectable amount of reading. We deserve a little treat. We pick this tulip as our reward. Once we’ve all finished, we plant it here.",
+    "cue": "Let the garden grow while you ask the opening question."
+  },
+  "Checking in": {
+    "seconds": 19,
+    "text": "And I mean all of us. You could finish the whole book and we’d still be at three out of four. Somebody’s slacking a little bit. That would be me. So I check in.",
+    "cue": "The fourth check appears at 14 seconds. Let “three out of four” land before it changes."
+  },
+  "Reward catalogue": {
+    "seconds": 16,
+    "text": "We have about a hundred and thirty rewards so far. And you’ll notice, none of them go on my character. They stay on our island. Bit by bit, it starts to look like us."
+  },
+  "History": {
+    "seconds": 13,
+    "text": "And if I forget how we got this swing, I tap on it. There’s the episode we watched, and who watched it with me."
+  },
+  "Pacing": {
+    "seconds": 16,
+    "text": "Now, did we all have to watch it at the same time? No. You can leave a milestone open. Or, for a little more accountability, give yourselves every Monday evening."
+  },
+  "Linked notes": {
+    "seconds": 28,
+    "text": "Nathanaël’s finished season one of The Good Place. I haven’t. He’s dying to talk about it, so he leaves me a note. I can’t read it until I’ve watched the finale. That way I get his reaction right when it means something to me. I check in and… spoiler alert!",
+    "cue": "Pause after “spoiler alert!” Then tap Check in and let them read."
+  },
+  "A different group": {
+    "seconds": 7,
+    "text": "So those are the basics. What could you use Beside for?"
+  },
+  "Beside for nerds": {
+    "seconds": 8,
+    "text": "Well, give a bunch of sci-fi nerds an island and you get an observatory."
+  },
+  "Beside for habits": {
+    "seconds": 17,
+    "text": "We’re about two weeks away from ten million New Year’s resolutions. Maybe with Beside, instead of dying in February, they’ll make it to March. Or, dare I dream, April.",
+    "cue": "Give March a beat before you go for April."
+  },
+  "Beside for relationships": {
+    "seconds": 9,
+    "text": "And I keep saying “group.” That can be just you and your best friend, or your partner."
+  },
+  "Beside for chores": {
+    "seconds": 9,
+    "text": "At some point my algorithm decided I needed an app for chores. Turns out we’d built one."
+  },
+  "Beside for work groups": {
+    "seconds": 14,
+    "text": "Since we’re in Builder Club, we actually tried tracking our work on Beside, inside Beside. To be honest, it’s not replacing Slack yet.",
+    "cue": "Leave a beat before “yet.”"
+  },
+  "Beside for schools": {
+    "seconds": 9,
+    "text": "We’ve also talked about trying this in a classroom. A class garden, for example."
+  },
+  "The team": {
+    "seconds": 17,
+    "text": "And these are the people I’ve had the pleasure of working with every week. Thank you. Nathanaël couldn’t make it today, but his QR code did.",
+    "cue": "Keep talking through the glitch at six seconds. Look at the audience."
+  },
+  "Join us": {
+    "seconds": 14,
+    "text": "And speaking of QR codes, this one takes you to an island we made for everyone here. Jump in as a guest. Thank you very much.",
+    "cue": "Leave the code up for questions."
+  }
+}

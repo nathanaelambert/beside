@@ -4,6 +4,7 @@ Start with the [working concept brief](product/concept-brief.md) for the product
 
 ## Product
 
+- [Five-minute web presentation](presentation/README.md) with an offline export, speaker notes and six illustrated use cases.
 - [Original app description](product/app-description.md): the initial brainstorming notes, preserved as written. Some ideas were revised during discussion; use the concept brief for the current direction.
 - [Working concept brief](product/concept-brief.md): the consolidated product intent and working decisions.
 - [Design principles](product/principles.md): useful, shared, playful, and impactful, preserved from the `docs/entities` branch.
