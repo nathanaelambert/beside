@@ -5,15 +5,7 @@ import { translate } from "@/i18n/translate"
 import { loadString, saveString } from "@/utils/storage"
 
 export type TourAction =
-  | "plant"
-  | "inspect"
-  | "invite"
-  | "account"
-  | "start"
-  | "visit"
-  | "build"
-  | "walk"
-  | "board"
+  "plant" | "inspect" | "invite" | "account" | "start" | "visit" | "build" | "walk" | "board"
 
 type GuideKind = "plant" | "inspect" | "create" | "visit" | "walk" | "board"
 
@@ -231,13 +223,7 @@ export function useFirstTourGuide(
       ? () => setWalkIntent(storageKey)
       : undefined
   const offerBoard =
-    !offerWalk &&
-    !retired &&
-    soloBoardAvailable &&
-    !small &&
-    !boardLesson &&
-    !lesson &&
-    !highlight
+    !offerWalk && !retired && soloBoardAvailable && !small && !boardLesson && !lesson && !highlight
       ? () => setBoardIntent(storageKey)
       : undefined
 

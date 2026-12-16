@@ -1,6 +1,9 @@
 import type { ApiState, CreateScheduleInput, RewardAgreement } from "@beside/api-client"
 import { guideFor, type RewardRole } from "@beside/rewards/guidance"
 
+import { rewardName } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
+
 import type { ScheduleForm } from "./milestoneSchedule"
 
 type Milestone = ApiState["milestones"][number]
@@ -16,22 +19,28 @@ export interface Cadence {
   label: string
 }
 
-const frequencyLabel: Record<string, string> = {
-  "none": "one-off",
-  "daily": "daily",
-  "weekly": "weekly",
-  "monthly": "monthly",
-  "monthly-weekday": "monthly",
+function cadenceLabel(frequency: string) {
+  switch (frequency) {
+    case "daily":
+      return translate("reward:daily")
+    case "weekly":
+      return translate("reward:weekly")
+    case "monthly":
+    case "monthly-weekday":
+      return translate("reward:monthly")
+    default:
+      return translate("reward:repeating")
+  }
 }
 
 export function cadenceFromForm(form: Pick<ScheduleForm, "repeat" | "end" | "count">): Cadence {
   if (form.repeat === "none")
-    return { recurring: false, occurrences: 1, label: "one-off milestone" }
+    return { recurring: false, occurrences: 1, label: translate("reward:oneOff") }
   const count = Number(form.count)
   return {
     recurring: true,
     occurrences: form.end === "count" && Number.isInteger(count) && count > 0 ? count : null,
-    label: `${frequencyLabel[form.repeat]} milestone`,
+    label: cadenceLabel(form.repeat),
   }
 }
 
@@ -40,11 +49,11 @@ export function cadenceFromSchedule(
 ): Cadence {
   // "Does not repeat" is saved as a daily series with a single occurrence.
   if (!configuration || configuration.count === 1)
-    return { recurring: false, occurrences: 1, label: "one-off milestone" }
+    return { recurring: false, occurrences: 1, label: translate("reward:oneOff") }
   return {
     recurring: true,
     occurrences: configuration.count ?? null,
-    label: `${frequencyLabel[configuration.recurrence.frequency] ?? "repeating"} milestone`,
+    label: cadenceLabel(configuration.recurrence.frequency),
   }
 }
 
@@ -53,11 +62,11 @@ export function suggestion(cadence: Cadence): { roles: RewardRole[]; text: strin
   return cadence.recurring
     ? {
         roles: ["collection"],
-        text: `Suggested for a ${cadence.label}: flowers and trees. One lands every session, so they grow into a flower bed or a grove.`,
+        text: translate("reward:collectionsHint", { cadence: cadence.label }),
       }
     : {
         roles: ["landmark", "marker"],
-        text: `Suggested for a ${cadence.label}: a landmark or a marker. One moment, one thing to remember it by.`,
+        text: translate("reward:landmarkHint", { cadence: cadence.label }),
       }
 }
 
@@ -65,14 +74,21 @@ export function suggestion(cadence: Cadence): { roles: RewardRole[]; text: strin
  * Hold up a mirror instead of a price tag: say what the choice will look like in
  * the meadow, and let the group decide. Returns null when the choice already fits.
  */
-export function rewardMirror(item: Pick<Item, "name" | "category">, cadence: Cadence) {
+export function rewardMirror(
+  item: Pick<Item, "name" | "category"> & Partial<Pick<Item, "id">>,
+  cadence: Cadence,
+) {
   const { role } = guideFor(item.category)
   if (role === "landmark" && cadence.recurring)
     return cadence.occurrences
-      ? `This repeats ${cadence.occurrences} times, so that’s ${cadence.occurrences} × ${item.name}. Landmarks usually mark one moment; flowers and trees grow into a collection.`
-      : `This repeats with no end date, so a new ${item.name} lands every session. Landmarks usually mark one moment; flowers and trees grow into a collection.`
+      ? translate("reward:repeatHint", {
+          times: cadence.occurrences,
+          amount: cadence.occurrences,
+          item: rewardName(item),
+        })
+      : translate("reward:forever", { item: rewardName(item) })
   if (role === "collection" && !cadence.recurring)
-    return `A single ${item.name} is a quiet keepsake. Perfect for a small moment; if this one is big, a landmark will stand out more.`
+    return translate("reward:small", { item: rewardName(item) })
   return null
 }
 
@@ -87,7 +103,7 @@ export function meadowCounts(state: Pick<ApiState, "rewards">, homebaseId: strin
 
 export function namesLabel(names: string[]) {
   if (names.length <= 1) return names[0] ?? ""
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+  return translate("reward:names", { first: names.slice(0, -1).join(", "), last: names.at(-1) })
 }
 
 export function firstName(name: string) {

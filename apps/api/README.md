@@ -99,7 +99,8 @@ guest. They can save their own island avatar,
 upgrade their account, and revoke the session with `POST /auth/logout`.
 Other bearer-protected routes return `403`. A guest snapshot includes the
 invited island, active members and their avatars, and earned rewards. Guest
-reads leave expired milestone settlement to account reads or scheduled jobs.
+state uses a single scoped PostgreSQL snapshot instead of loading the entire
+command model. Expired milestones are settled by account reads or scheduled jobs.
 Guest Home Base listings return `inviteCode: null`. Pass a known code as
 `GET /homebases?inviteCode=…` to check whether it matches an existing membership.
 To resolve a link before asking a guest to upgrade, send `{ inviteCode }`
@@ -473,6 +474,10 @@ Connect Neon through Vercel Marketplace. Set:
   API, including the deployed playground.
 - `API_PUBLIC_URL`: canonical HTTPS API origin for OpenAPI's server URL.
 - `REWARD_BUILD_SECONDS`: optional visual build duration for island rewards.
+- `DATABASE_POOL_TIMEOUT_MS`: optional deadline for acquiring a pooled connection
+  (including opening a new one). Accepts integer milliseconds from 1 to 15000.
+  Unset or invalid values use the existing 15-second SQL statement timeout as
+  the acquisition budget. The two deadlines apply separately, not per request.
 
 The database pool is reused per warm instance, capped at five connections, and
 attached to Vercel's lifecycle with `attachDatabasePool`. No durable state lives

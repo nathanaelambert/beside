@@ -14,27 +14,17 @@ import { customAvatarFrames } from "@/components/pixel-world/avatarCreatorArt"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { StickyFooter } from "@/components/WorldForm"
+import { useLanguage } from "@/i18n/language"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import { useWideLayout } from "@/utils/useWideLayout"
 
-const labels = {
-  "moss-jacket": "Moss jacket",
-  "indigo-jacket": "Indigo jacket",
-  "clay-sweater": "Clay sweater",
-  "ochre-sweater": "Ochre sweater",
-  "plum-cardigan": "Plum cardigan",
-  "sage-tunic": "Sage tunic",
-} as const
-
 type Part = Exclude<keyof AvatarAppearance, "version">
 type Choice = AvatarAppearance[Part]
 const choicesForParts: { [K in Part]: readonly AvatarAppearance[K][] } = avatarOptions
-const choiceLabel = (value: Choice) =>
-  value in labels
-    ? labels[value as keyof typeof labels]
-    : value.charAt(0).toUpperCase() + value.slice(1)
+const choiceLabel = (value: Choice) => translate(`avatar:${value}`)
 
 function PartPicker<K extends Part>({
   part,
@@ -78,20 +68,21 @@ function AvatarPreview({ appearance }: { appearance: AvatarAppearance }) {
   const frames = customAvatarFrames(appearance)
   return (
     <View testID="avatar-live-preview" style={styles.preview}>
-      <Text text="Live preview" style={worldEyebrow} />
+      <Text text={translate("island:livePreview")} style={worldEyebrow} />
       <View style={styles.stage}>
         <View style={styles.shadow} />
         <PixelArtSprite art={frames[phase]} scale={3} />
       </View>
       <View style={styles.islandScale}>
         <PixelArtSprite art={frames[phase]} scale={1} />
-        <Text text="On the island · 3× zoom" style={activityWorldStyles.muted} />
+        <Text text={translate("island:zoom")} style={activityWorldStyles.muted} />
       </View>
     </View>
   )
 }
 
 export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"AvatarEditor">) {
+  useLanguage()
   const { connectionId, homebaseName, appearance } = route.params
   const [draft, setDraft] = useState(() => appearance ?? randomStarterAvatarAppearance())
   const [busy, setBusy] = useState(false)
@@ -116,8 +107,8 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
     } catch (problem) {
       setError(
         problem instanceof ApiError && problem.status === 404
-          ? "This home base is no longer available."
-          : "We couldn’t save your avatar. Your changes are still here; try again.",
+          ? translate("island:missing")
+          : translate("island:avatarError"),
       )
     } finally {
       inFlight.current = false
@@ -128,7 +119,7 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
   return (
     <View testID="avatar-editor" style={activityWorldStyles.root}>
       <ActivityWorldHeader
-        text="Cancel"
+        text={translate("actions:cancel")}
         chevron={false}
         onPress={busy ? undefined : navigation.goBack}
       />
@@ -140,12 +131,12 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
       >
         <View style={styles.heading}>
           <Text
-            text={appearance ? "Edit your avatar" : "Create your avatar"}
+            text={appearance ? translate("island:edit") : translate("island:create")}
             weight="semiBold"
             style={activityWorldStyles.title}
           />
           <Text
-            text={`Just for ${homebaseName}. Other islands keep their own look.`}
+            text={translate("island:appearance", { name: homebaseName })}
             style={activityWorldStyles.body}
           />
         </View>
@@ -154,7 +145,7 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
             <AvatarPreview appearance={draft} />
             <WorldButton
               testID="avatar-randomize"
-              text="Surprise me"
+              text={translate("island:random")}
               disabled={busy}
               onPress={() => setDraft(randomStarterAvatarAppearance())}
             />
@@ -162,14 +153,14 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
           <View style={styles.parts}>
             <PartPicker
               part="skin"
-              title="Skin tone"
+              title={translate("island:skin")}
               value={draft.skin}
               disabled={busy}
               onChange={change}
             />
             <PartPicker
               part="hair"
-              title="Hair"
+              title={translate("island:hair")}
               value={draft.hair}
               disabled={busy}
               onChange={change}
@@ -177,7 +168,7 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
             {draft.hair !== "bald" && (
               <PartPicker
                 part="hairColor"
-                title="Hair color"
+                title={translate("island:hairColor")}
                 value={draft.hairColor}
                 disabled={busy}
                 onChange={change}
@@ -185,14 +176,14 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
             )}
             <PartPicker
               part="glasses"
-              title="Glasses"
+              title={translate("island:glasses")}
               value={draft.glasses}
               disabled={busy}
               onChange={change}
             />
             <PartPicker
               part="outfit"
-              title="Outfit"
+              title={translate("island:outfit")}
               value={draft.outfit}
               disabled={busy}
               onChange={change}
@@ -206,7 +197,7 @@ export function AvatarEditorScreen({ navigation, route }: AppStackScreenProps<"A
       <StickyFooter>
         <WorldButton
           testID="avatar-save"
-          text={busy ? "Saving…" : "Save avatar"}
+          text={busy ? translate("actions:saving") : translate("island:saveAvatar")}
           preset="reversed"
           disabled={busy}
           onPress={save}

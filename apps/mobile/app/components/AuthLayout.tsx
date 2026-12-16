@@ -1,4 +1,4 @@
-import { forwardRef, ReactNode, Ref, useState } from "react"
+import { forwardRef, ReactNode, Ref, useEffect, useState } from "react"
 import {
   ActivityIndicator,
   Image,
@@ -12,9 +12,12 @@ import {
 
 import { BesideMark } from "@/components/BesideMark"
 import { Button } from "@/components/Button"
+import { LanguageSelector } from "@/components/LanguageSelector"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { TextField, TextFieldProps } from "@/components/TextField"
+import Config from "@/config"
+import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
@@ -36,9 +39,12 @@ export function AuthLayout({ title, description, children }: AuthLayoutProps) {
   const { wide, width } = useWideLayout()
   const content = (
     <>
-      <View style={themed($intro)} testID="login-brand">
-        <BesideMark scale={3} />
-        <Text text="beside" weight="bold" style={themed($wordmark)} />
+      <View style={themed($intro)}>
+        <View style={themed($brand)} testID="login-brand">
+          <BesideMark scale={3} />
+          <Text text="beside" weight="bold" style={themed($wordmark)} />
+        </View>
+        <LanguageSelector />
       </View>
       <View style={$headingBlock}>
         <Text text={title} testID="login-heading" preset="heading" style={$heading} />
@@ -110,12 +116,8 @@ function AuthHero({ caption = false }: { caption?: boolean }) {
       ) : null}
       {caption ? (
         <View style={$heroCaption}>
-          <Text text="YOUR SHARED ISLAND" style={worldEyebrow} />
-          <Text
-            text="Do things together. Grow an island to show for it."
-            weight="semiBold"
-            style={$heroCaptionText}
-          />
+          <Text tx="auth:heroTitle" style={worldEyebrow} />
+          <Text tx="auth:heroCaption" weight="semiBold" style={$heroCaptionText} />
         </View>
       ) : (
         <View style={$heroScrim} />
@@ -145,12 +147,12 @@ export const AuthField = forwardRef(function AuthField(props: TextFieldProps, re
           ? () => (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={revealed ? "Hide password" : "Show password"}
+                accessibilityLabel={translate(revealed ? "auth:hidePassword" : "auth:showPassword")}
                 testID={props.testID ? `${props.testID}-reveal` : undefined}
                 onPress={() => setRevealed(!revealed)}
                 style={$reveal}
               >
-                <Text text={revealed ? "Hide" : "Show"} weight="medium" style={$link} />
+                <Text tx={revealed ? "auth:hide" : "auth:show"} weight="medium" style={$link} />
               </Pressable>
             )
           : props.RightAccessory
@@ -200,10 +202,21 @@ interface AuthSubmitProps {
 
 export function AuthSubmit({ testID, text, busyText, busy, onPress }: AuthSubmitProps) {
   const { themed } = useAppTheme()
+  const [delayed, setDelayed] = useState(false)
+  useEffect(() => {
+    if (!busy) {
+      setDelayed(false)
+      return
+    }
+    const timer = setTimeout(() => setDelayed(true), Config.authFeedbackDelayMs)
+    return () => clearTimeout(timer)
+  }, [busy])
+  const progressText = delayed ? translate("auth:stillWaiting") : busyText
   return (
     <Button
       testID={testID}
-      text={busy ? busyText : text}
+      text={busy ? progressText : text}
+      accessibilityLiveRegion="polite"
       preset="reversed"
       onPress={onPress}
       disabled={busy}
@@ -214,7 +227,7 @@ export function AuthSubmit({ testID, text, busyText, busy, onPress }: AuthSubmit
         busy
           ? () => (
               <ActivityIndicator
-                accessibilityLabel={busyText}
+                accessibilityLabel={progressText}
                 color={world.onForest}
                 style={themed($progress)}
               />
@@ -271,12 +284,20 @@ const $page: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $intro: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
-  gap: spacing.sm,
+  flexWrap: "wrap",
+  gap: spacing.xs,
   marginTop: spacing.md,
   marginBottom: spacing.xxl,
 })
+const $brand: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexShrink: 1,
+  alignItems: "center",
+  gap: spacing.sm,
+})
 const $wordmark: ThemedStyle<TextStyle> = () => ({
   color: world.forest,
+  flexShrink: 1,
   fontSize: 30,
   lineHeight: 36,
   letterSpacing: -1,

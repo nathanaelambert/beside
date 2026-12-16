@@ -1,4 +1,5 @@
 export interface ConfigBaseProps {
+  authFeedbackDelayMs: number
   persistNavigation: "always" | "dev" | "prod" | "never"
   catchErrors: "always" | "dev" | "prod" | "never"
   exitRoutes: string[]
@@ -7,6 +8,7 @@ export interface ConfigBaseProps {
 export type PersistNavigationConfig = ConfigBaseProps["persistNavigation"]
 
 const BaseConfig: ConfigBaseProps = {
+  authFeedbackDelayMs: 2_000,
   // Session restoration chooses the authenticated home base on every launch.
   persistNavigation: "never",
 

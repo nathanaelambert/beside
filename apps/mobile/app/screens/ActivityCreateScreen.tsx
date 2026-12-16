@@ -20,6 +20,11 @@ import {
   StepDots,
   StickyFooter,
 } from "@/components/WorldForm"
+import { activityIdea } from "@/i18n/catalog"
+import { useLanguage } from "@/i18n/language"
+import { serverMessage } from "@/i18n/serverMessage"
+import { translate } from "@/i18n/translate"
+import { unitLabel } from "@/i18n/units"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { world } from "@/theme/world"
@@ -32,6 +37,7 @@ const SCRATCH = "custom-project"
 const IDEAS_SHOWN = 5
 
 export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<"ActivityCreate">) {
+  useLanguage()
   const [data, setData] = useState<ApiState>()
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
@@ -76,7 +82,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         )
       })
       .catch((e: unknown) => {
-        if (active) setLoadError(e instanceof Error ? e.message : "Could not load activity ideas.")
+        if (active) setLoadError(serverMessage(e, "activity:ideasError"))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -98,16 +104,16 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
 
   function next() {
     if (!name.trim()) {
-      setNameError("Give your activity a name.")
+      setNameError(translate("activity:missingName"))
       return
     }
     if (!template || !homebase) {
-      setError("We couldn't find this home base. Go back and try again.")
+      setError(translate("activity:missingBase"))
       return
     }
     const value = goal()
     if (!Number.isFinite(value) || value <= 0) {
-      setError("Enter a goal above zero, or remove it.")
+      setError(translate("activity:invalidGoal"))
       return
     }
     setError("")
@@ -149,7 +155,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
       else if (request) await besideApi.createMilestone({ ...request.input, activityId })
       navigation.replace("ActivityDetail", { activityId })
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save. Please try again.")
+      setError(serverMessage(e, "activity:saveError"))
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -165,7 +171,11 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
     <View style={activityWorldStyles.root}>
       <ActivityWorldHeader
         chevron={step === "milestone" && !createdActivityId}
-        text={step === "milestone" && !createdActivityId ? "Back" : "Cancel"}
+        text={
+          step === "milestone" && !createdActivityId
+            ? translate("actions:back")
+            : translate("actions:cancel")
+        }
         onPress={
           saving
             ? undefined
@@ -181,7 +191,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         right={
           step === "milestone"
             ? {
-                text: "Skip",
+                text: translate("activity:skip"),
                 testID: "milestone-skip",
                 onPress: saving ? undefined : () => void save(false),
               }
@@ -196,25 +206,37 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         contentContainerStyle={[activityWorldStyles.content, $content]}
       >
         {loading ? (
-          <ActivityIndicator color={world.forest} accessibilityLabel="Loading activity ideas" />
+          <ActivityIndicator
+            color={world.forest}
+            accessibilityLabel={translate("activity:loadingIdeas")}
+          />
         ) : !data ? (
           <>
             <Text text={loadError} accessibilityRole="alert" style={activityWorldStyles.error} />
-            <Button text="Try again" onPress={() => setLoadAttempt((n) => n + 1)} />
+            <Button
+              text={translate("actions:retry")}
+              onPress={() => setLoadAttempt((n) => n + 1)}
+            />
           </>
         ) : step === "activity" ? (
           <>
             <View style={$heading}>
               <StepDots step={1} total={2} />
-              <Text text="New activity" weight="semiBold" style={activityWorldStyles.title} />
               <Text
-                text={`Something to do together with ${homebase?.name ?? "your home base"}.`}
+                text={translate("activity:create")}
+                weight="semiBold"
+                style={activityWorldStyles.title}
+              />
+              <Text
+                text={translate("activity:together", {
+                  home: homebase?.name ?? translate("activity:homeLower"),
+                })}
                 style={activityWorldStyles.body}
               />
             </View>
             <View style={$field}>
               <TextField
-                label="Name"
+                label={translate("actions:name")}
                 testID="activity-name"
                 value={name}
                 maxLength={200}
@@ -224,7 +246,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
                   setName(v)
                   if (nameError) setNameError("")
                 }}
-                placeholder="e.g. Board game night"
+                placeholder={translate("activity:nameHint")}
                 status={nameError ? "error" : undefined}
                 inputWrapperStyle={nameError ? $inputError : undefined}
                 returnKeyType="next"
@@ -241,16 +263,16 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
             </View>
 
             <FormSection
-              title="Start from"
-              hint="Start from scratch, or borrow an idea to get sensible units and goals."
+              title={translate("activity:startFrom")}
+              hint={translate("activity:ideasHint")}
             >
               <ChoiceChips
                 testID="activity-template"
                 value={templateId}
                 onChange={chooseTemplate}
                 options={[
-                  { value: SCRATCH, label: "From scratch", lead: "✦" },
-                  ...shownIdeas.map((t) => ({ value: t.id, label: t.name })),
+                  { value: SCRATCH, label: translate("activity:scratch"), lead: "✦" },
+                  ...shownIdeas.map((t) => ({ value: t.id, label: activityIdea(t).name })),
                 ]}
               />
               {!allIdeas && ideas.length > shownIdeas.length && (
@@ -261,14 +283,19 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
                   style={$more}
                 >
                   <Text
-                    text={`More ideas (${ideas.length - shownIdeas.length})`}
+                    text={translate("activity:moreIdeas", {
+                      amount: ideas.length - shownIdeas.length,
+                    })}
                     style={formStyles.link}
                   />
                 </Pressable>
               )}
               {template && template.id !== SCRATCH && (
                 <Text
-                  text={`${template.description} Progress counts in ${template.unit}.`}
+                  text={translate("activity:idea", {
+                    description: activityIdea(template).description,
+                    unit: unitLabel(template.unit),
+                  })}
                   style={formStyles.hint}
                   testID="activity-template-hint"
                 />
@@ -278,38 +305,41 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
             <View style={$extras}>
               <Disclosure
                 testID="activity-description"
-                title="Add a description"
-                summary="A line on what you're doing and why."
+                title={translate("activity:addDescription")}
+                summary={translate("activity:purpose")}
                 open={descriptionOpen}
                 onToggle={() => setDescriptionOpen(!descriptionOpen)}
-                removeLabel="Remove"
+                removeLabel={translate("actions:remove")}
               >
                 <TextField
                   testID="activity-description-input"
-                  accessibilityLabel="Description"
+                  accessibilityLabel={translate("activity:description")}
                   value={description}
                   maxLength={2000}
                   multiline
                   autoFocus
-                  placeholder="e.g. One chapter a week, then we talk it over."
+                  placeholder={translate("activity:example")}
                   onChangeText={setDescription}
                 />
               </Disclosure>
               <Disclosure
                 testID="activity-goal"
-                title="Set a personal goal"
-                summary={`Your own target, in ${unit}. You can change it later.`}
+                title={translate("activity:setGoal")}
+                summary={translate("activity:target", { unit: unitLabel(unit) })}
                 open={goalOpen}
                 onToggle={() => setGoalOpen(!goalOpen)}
-                removeLabel="Remove"
+                removeLabel={translate("actions:remove")}
               >
                 <NumberField
-                  label="My goal"
+                  label={translate("activity:goal")}
                   testID="activity-target"
                   value={target}
-                  unit={unit}
+                  unit={unitLabel(unit)}
                   onChangeText={setTarget}
-                  hint={`Leave blank to use ${template?.target ?? 1} ${unit}.`}
+                  hint={translate("activity:defaultGoal", {
+                    amount: template?.target ?? 1,
+                    unit: unitLabel(unit, template?.target ?? 1),
+                  })}
                 />
               </Disclosure>
             </View>
@@ -321,14 +351,15 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
           <>
             <View style={$heading}>
               <StepDots step={2} total={2} />
-              <Text text="First milestone" weight="semiBold" style={activityWorldStyles.title} />
               <Text
-                text="A moment you'll mark together. Add more later, or skip this for now."
-                style={activityWorldStyles.body}
+                text={translate("activity:first")}
+                weight="semiBold"
+                style={activityWorldStyles.title}
               />
+              <Text text={translate("activity:milestoneHint")} style={activityWorldStyles.body} />
               {createdActivityId && (
                 <Text
-                  text={`“${name.trim()}” is saved. Finish its milestone below, or skip.`}
+                  text={translate("activity:saved", { name: name.trim() })}
                   style={activityWorldStyles.muted}
                 />
               )}
@@ -341,11 +372,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
               items={data.rewardItems}
               counts={meadowCounts(data, route.params.connectionId)}
               rosterNames={rosterNames}
-              proposerNote={
-                rosterNames.length > 1
-                  ? "You’re proposing it. Until the first check-in, anyone can agree or suggest another."
-                  : undefined
-              }
+              proposerNote={rosterNames.length > 1 ? translate("activity:proposed") : undefined}
               disabled={saving}
             />
             {!!error && (
@@ -363,14 +390,20 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         <StickyFooter>
           {step === "activity" ? (
             <Button
-              text="Next: first milestone"
+              text={translate("activity:nextMilestone")}
               testID="activity-next"
               preset="reversed"
               onPress={next}
             />
           ) : (
             <Button
-              text={saving ? "Saving…" : createdActivityId ? "Save milestone" : "Create activity"}
+              text={
+                saving
+                  ? translate("actions:saving")
+                  : createdActivityId
+                    ? translate("activity:saveMilestone")
+                    : translate("activity:submit")
+              }
               testID="activity-save"
               preset="reversed"
               disabled={saving}

@@ -2,6 +2,9 @@ import { ReactNode } from "react"
 import { View, ViewStyle } from "react-native"
 import type { RewardItem } from "@beside/rewards"
 
+import { rewardName } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
+import { unitLabel } from "@/i18n/units"
 import { completionCopy, isCountedUnit } from "@/utils/completionCopy"
 import { draftCadence, type MilestoneDraft } from "@/utils/milestoneDraft"
 
@@ -55,9 +58,9 @@ export function MilestoneDraftFields({
     <View style={$fields} pointerEvents={disabled ? "none" : "auto"}>
       <View style={$field}>
         <WorldTextField
-          label="Name"
+          label={translate("actions:name")}
           testID={`${testIDPrefix}-name`}
-          accessibilityLabel="Milestone name"
+          accessibilityLabel={translate("activity:milestoneName")}
           maxLength={200}
           autoCorrect={false}
           spellCheck={false}
@@ -66,24 +69,27 @@ export function MilestoneDraftFields({
           placeholder={fallbackName ? fallbackName : copy.placeholder}
         />
         {!!fallbackName && !value.name.trim() && (
-          <Text text={`Leave blank to call it “${fallbackName}”.`} style={formStyles.hint} />
+          <Text
+            text={translate("activity:defaultName", { name: fallbackName })}
+            style={formStyles.hint}
+          />
         )}
       </View>
 
       <View style={$field}>
         <SegmentedControl
           testID={`${testIDPrefix}-timing`}
-          accessibilityLabel="When"
+          accessibilityLabel={translate("activity:when")}
           value={value.timing}
           options={[
-            { value: "anytime", label: "Any time" },
-            { value: "scheduled", label: "On a schedule" },
+            { value: "anytime", label: translate("actions:anytime") },
+            { value: "scheduled", label: translate("activity:scheduled") },
           ]}
           onChange={(v) => update("timing", v)}
         />
         {!scheduled && (
           <Text
-            text="No deadline. Everyone marks it done whenever they get to it."
+            text={translate("activity:noDeadline")}
             style={formStyles.hint}
             testID={`${testIDPrefix}-anytime-hint`}
           />
@@ -96,13 +102,13 @@ export function MilestoneDraftFields({
 
       {isCountedUnit(unit) && (
         <NumberField
-          label="Counts for"
+          label={translate("activity:countsFor")}
           optional
           testID={`${testIDPrefix}-quantity`}
           value={value.quantity}
-          unit={unit}
+          unit={unit && unitLabel(unit)}
           onChangeText={(v) => update("quantity", v)}
-          hint={`How many ${unit} this milestone adds to everyone's progress.`}
+          hint={translate("activity:amount", { unit: unit && unitLabel(unit) })}
         />
       )}
 
@@ -110,11 +116,14 @@ export function MilestoneDraftFields({
         testID={`${testIDPrefix}-reward`}
         open={value.rewardOpen}
         onToggle={() => onChange({ ...value, rewardOpen: !value.rewardOpen, itemId: null })}
-        title={rewardTitle ?? (picked ? `Reward: ${picked.name}` : "Add a reward")}
-        summary={
-          value.rewardOpen ? undefined : "For the big ones. Everyone earns a keepsake together."
+        title={
+          rewardTitle ??
+          (picked
+            ? translate("reward:pickLabel", { item: rewardName(picked) })
+            : translate("activity:addReward"))
         }
-        removeLabel="Remove"
+        summary={value.rewardOpen ? undefined : translate("activity:keepsake")}
+        removeLabel={translate("actions:remove")}
       >
         {rewardContent ?? (
           <RewardPicker

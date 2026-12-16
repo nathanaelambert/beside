@@ -14,6 +14,9 @@ import Animated, {
 import type { Avatar } from "@/components/pixel-world/avatars"
 import { avatarThumbnailScale } from "@/components/pixel-world/detailedAvatars"
 import { footprint } from "@/components/pixel-world/scene"
+import type { TxKeyPath } from "@/i18n"
+import { rewardName } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import { firstName, namesLabel, type RewardStatus } from "@/utils/rewardChoice"
 
@@ -22,12 +25,12 @@ import { PixelArtSprite } from "./BesideMark"
 import { RewardSprite } from "./RewardSprite"
 import { Text } from "./Text"
 
-const eyebrow: Record<RewardStatus, string> = {
-  proposed: "REWARD · PROPOSED",
-  locked: "REWARD · LOCKED IN",
-  earned: "REWARD · EARNED",
-  placed: "REWARD · IN THE MEADOW",
-  missed: "REWARD · NOT EARNED",
+const eyebrow: Record<RewardStatus, TxKeyPath> = {
+  proposed: "reward:proposed",
+  locked: "reward:locked",
+  earned: "reward:earned",
+  placed: "reward:placed",
+  missed: "reward:missed",
 }
 
 export function rewardStatusLine({
@@ -45,21 +48,22 @@ export function rewardStatusLine({
     case "proposed": {
       const waiting = rosterNames.filter((name) => !agreedNames.includes(name))
       if (!waiting.length)
-        return rosterNames.length > 1
-          ? "Everyone agreed. It locks in at the first check-in."
-          : "It locks in at your first check-in."
+        return rosterNames.length > 1 ? translate("reward:agreed") : translate("reward:first")
       return agreedNames.length
-        ? `${namesLabel(agreedNames)} agreed. Waiting on ${namesLabel(waiting)}.`
-        : `Waiting on ${namesLabel(waiting)} to agree.`
+        ? translate("reward:waiting", {
+            agreed: namesLabel(agreedNames),
+            pending: namesLabel(waiting),
+          })
+        : translate("reward:pending", { names: namesLabel(waiting) })
     }
     case "locked":
-      return `${checkedInCount} of ${rosterNames.length} checked in. It lands when everyone has.`
+      return translate("reward:progress", { done: checkedInCount, total: rosterNames.length })
     case "earned":
-      return "Everyone made it. Find it a spot in the meadow."
+      return translate("reward:all")
     case "placed":
-      return "Standing in your meadow."
+      return translate("reward:standing")
     case "missed":
-      return "The window closed before everyone checked in, so it didn’t land this time."
+      return translate("reward:windowClosed")
   }
 }
 
@@ -117,9 +121,17 @@ export function MilestoneReward({
           />
         </View>
         <View style={$flex}>
-          <Text text={eyebrow[status]} style={worldEyebrow} testID="milestone-reward-status" />
           <Text
-            text={level ? `${item.name} · Level ${level}` : item.name}
+            text={translate(eyebrow[status])}
+            style={worldEyebrow}
+            testID="milestone-reward-status"
+          />
+          <Text
+            text={
+              level
+                ? translate("reward:namedLevel", { item: rewardName(item), level })
+                : rewardName(item)
+            }
             weight="semiBold"
             style={activityWorldStyles.sectionTitle}
             testID="milestone-reward-name"
@@ -149,10 +161,10 @@ export function MilestoneReward({
                   status === "proposed"
                     ? done
                       ? "agreed"
-                      : "hasn’t agreed yet"
+                      : translate("reward:notAgreed")
                     : done
-                      ? "checked in"
-                      : "not checked in yet"
+                      ? translate("reward:checked")
+                      : translate("reward:unchecked")
                 }`}
               >
                 <View style={!done && $faded}>
@@ -163,7 +175,11 @@ export function MilestoneReward({
                 </View>
                 <Text
                   text={
-                    done ? (status === "proposed" ? "✓ agreed" : "✓ in") : firstName(member.name)
+                    done
+                      ? status === "proposed"
+                        ? translate("reward:confirmed")
+                        : translate("reward:joined")
+                      : firstName(member.name)
                   }
                   style={[$memberLabel, done && $done]}
                   numberOfLines={1}
@@ -178,7 +194,7 @@ export function MilestoneReward({
         <View style={$actions}>
           {canAgree && onAgree && (
             <WorldButton
-              text={busy ? "Saving…" : "Agree"}
+              text={busy ? translate("actions:saving") : translate("reward:agree")}
               testID="reward-agree"
               preset="filled"
               disabled={busy}
@@ -188,7 +204,7 @@ export function MilestoneReward({
           )}
           {onChange && (
             <WorldButton
-              text="Suggest another"
+              text={translate("reward:suggest")}
               testID="reward-change"
               disabled={busy}
               onPress={onChange}
@@ -199,14 +215,14 @@ export function MilestoneReward({
       )}
       {status === "earned" && onPlace && (
         <WorldButton
-          text="Place it in the meadow"
+          text={translate("reward:place")}
           testID="reward-place"
           preset="filled"
           onPress={onPlace}
         />
       )}
       {status === "placed" && onView && (
-        <WorldButton text="See it in the meadow" testID="reward-view" onPress={onView} />
+        <WorldButton text={translate("reward:see")} testID="reward-view" onPress={onView} />
       )}
     </View>
   )
@@ -284,24 +300,24 @@ export function RewardLanded({
           </Animated.View>
         </View>
       </View>
-      <Text text="EVERYONE MADE IT" style={[worldEyebrow, $center]} />
+      <Text text={translate("reward:everyone")} style={[worldEyebrow, $center]} />
       <Text
-        text={`The ${item.name} is yours`}
+        text={translate("reward:yours", { item: rewardName(item) })}
         weight="semiBold"
         style={[activityWorldStyles.title, $center]}
       />
       <Text
-        text={`Earned together for “${milestoneName}”. It’s waiting by the path until someone finds it a spot.`}
+        text={translate("reward:together", { milestone: milestoneName })}
         style={[activityWorldStyles.body, $center]}
       />
       <WorldButton
-        text="Place it in the meadow"
+        text={translate("reward:place")}
         testID="reward-landed-place"
         preset="filled"
         onPress={onPlace}
       />
       <Pressable accessibilityRole="button" onPress={onDismiss} style={$later}>
-        <Text text="Later" style={activityWorldStyles.body} />
+        <Text text={translate("reward:later")} style={activityWorldStyles.body} />
       </Pressable>
     </Animated.View>
   )

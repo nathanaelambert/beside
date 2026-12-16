@@ -6,6 +6,19 @@ import { activityTemplates, subjectTemplates } from "@beside/domain/templates";
 import { sqlName, tables } from "./tables.ts";
 
 types.setTypeParser(1700, Number);
+
+const statementTimeoutMs = 15_000;
+
+// pg uses this deadline both for queued checkouts and new connections.
+function poolTimeoutMs() {
+  const configured = Number(process.env.DATABASE_POOL_TIMEOUT_MS);
+  return Number.isSafeInteger(configured) &&
+    configured > 0 &&
+    configured <= statementTimeoutMs
+    ? configured
+    : statementTimeoutMs;
+}
+
 export function postgresUrl(connectionString: string) {
   const url = new URL(connectionString);
   if (
@@ -22,8 +35,8 @@ export function createPool(connectionString: string) {
     connectionString: postgresUrl(connectionString),
     max: 5,
     idleTimeoutMillis: 5000,
-    connectionTimeoutMillis: 5000,
-    statement_timeout: 15000,
+    connectionTimeoutMillis: poolTimeoutMs(),
+    statement_timeout: statementTimeoutMs,
   });
   // Report the event without logging connection strings or SQL parameters.
   pool.on("error", () => console.error("PostgreSQL idle connection error"));
@@ -32,10 +45,18 @@ export function createPool(connectionString: string) {
 }
 export function emptyDatabase(): Database {
   return {
-    version: 3,
+    ...blankDatabase(),
     rewardItems: structuredClone(rewardItems),
     activityTemplates: structuredClone(activityTemplates),
     subjectTemplates: structuredClone(subjectTemplates),
+  };
+}
+export function blankDatabase(): Database {
+  return {
+    version: 3,
+    rewardItems: [],
+    activityTemplates: [],
+    subjectTemplates: [],
     users: [],
     connections: [],
     memberships: [],

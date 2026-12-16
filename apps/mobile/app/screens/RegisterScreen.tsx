@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 // eslint-disable-next-line no-restricted-imports
 import { TextInput } from "react-native"
+import { authLimits } from "@beside/api-client"
 
 import {
   AuthError,
@@ -10,10 +11,11 @@ import {
   AuthSubmit,
   AuthSwitchLink,
 } from "@/components/AuthLayout"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { useAuthForm } from "@/services/auth/useAuthForm"
-import { MIN_PASSWORD_LENGTH, registerValidation } from "@/services/auth/validation"
+import { registerValidation } from "@/services/auth/validation"
 
 export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Register">) {
   const emailInput = useRef<TextInput>(null)
@@ -42,14 +44,11 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
   }
 
   return (
-    <AuthLayout
-      title="Create your account"
-      description="You'll get your own home base to share with friends."
-    >
+    <AuthLayout title={translate("auth:createTitle")} description={translate("auth:createHint")}>
       <AuthField
         testID="register-name"
-        label="Name"
-        placeholder="What should we call you?"
+        label={translate("auth:name")}
+        placeholder={translate("auth:nameHint")}
         value={name}
         onChangeText={setName}
         editable={!busy}
@@ -61,8 +60,8 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
       <AuthField
         ref={emailInput}
         testID="register-email"
-        label="Email"
-        placeholder="you@example.com"
+        label={translate("auth:email")}
+        placeholder={translate("auth:emailHint")}
         value={email}
         onChangeText={setEmail}
         editable={!busy}
@@ -75,9 +74,9 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
       <AuthField
         ref={passwordInput}
         testID="register-password"
-        label="Password"
-        placeholder="Choose a password"
-        helper={`At least ${MIN_PASSWORD_LENGTH} characters.`}
+        label={translate("auth:password")}
+        placeholder={translate("auth:choosePassword")}
+        helper={translate("auth:passwordHint", { min: authLimits.passwordMin })}
         value={password}
         onChangeText={setPassword}
         editable={!busy}
@@ -91,9 +90,9 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
         <AuthField
           ref={inviteInput}
           testID="register-invite"
-          label="Invite code"
-          placeholder="Paste the code a friend sent you"
-          helper="Joins their home base instead of starting a new one."
+          label={translate("auth:inviteCode")}
+          placeholder={translate("auth:inviteHint")}
+          helper={translate("auth:inviteHelp")}
           value={inviteCode}
           onChangeText={setInviteCode}
           editable={!busy}
@@ -104,22 +103,22 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
       ) : (
         <AuthRevealLink
           testID="register-invite-reveal"
-          text="Have an invite code?"
+          text={translate("auth:revealInvite")}
           onPress={() => setInviteOpen(true)}
         />
       )}
       <AuthError testID="register-error" message={error} />
       <AuthSubmit
         testID="register-button"
-        text="Create account"
-        busyText="Creating account…"
+        text={translate("auth:create")}
+        busyText={translate("auth:creating")}
         busy={busy}
         onPress={register}
       />
       <AuthSwitchLink
         testID="go-to-login"
-        prompt="Already have an account?"
-        action="Log in"
+        prompt={translate("auth:haveAccount")}
+        action={translate("auth:login")}
         disabled={busy}
         onPress={() => navigation.goBack()}
       />

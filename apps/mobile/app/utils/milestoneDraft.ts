@@ -1,5 +1,7 @@
 import type { CreateMilestoneInput, CreateScheduleInput } from "@beside/api-client"
 
+import { translate } from "@/i18n/translate"
+
 import { initialScheduleForm, scheduleFormToInput, type ScheduleForm } from "./milestoneSchedule"
 import { cadenceFromForm, type Cadence } from "./rewardChoice"
 
@@ -27,7 +29,7 @@ export function initialMilestoneDraft(now = new Date()): MilestoneDraft {
 export function draftCadence(draft: MilestoneDraft): Cadence {
   return draft.timing === "scheduled"
     ? cadenceFromForm(draft.schedule)
-    : { recurring: false, occurrences: 1, label: "one-off milestone" }
+    : { recurring: false, occurrences: 1, label: translate("reward:oneOff") }
 }
 
 export type MilestoneRequest =
@@ -45,10 +47,11 @@ export function draftToRequest(
   now = new Date(),
 ): MilestoneRequest {
   const name = draft.name.trim() || fallbackName.trim()
-  if (!name) throw new Error("Give this milestone a name.")
-  if (name.length > 200) throw new Error("Keep the name under 200 characters.")
+  if (!name) throw new Error(translate("activity:milestoneMissing"))
+  if (name.length > 200) throw new Error(translate("activity:tooLong"))
   const quantity = Number(draft.quantity || "1")
-  if (!Number.isFinite(quantity) || quantity <= 0) throw new Error("Enter an amount above zero.")
+  if (!Number.isFinite(quantity) || quantity <= 0)
+    throw new Error(translate("activity:invalidAmount"))
   const itemId = draft.rewardOpen ? draft.itemId : null
   if (draft.timing === "scheduled") {
     const input = scheduleFormToInput({ ...draft.schedule, name, quantity: String(quantity) }, now)

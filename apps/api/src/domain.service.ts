@@ -12,6 +12,7 @@ import { stateForUser } from "@beside/domain/view";
 import { rewardItems } from "@beside/domain/catalog";
 import type { Command } from "@beside/domain/types";
 import { DatabaseService } from "./db/database.service.ts";
+import { loadGuestDatabase } from "./db/guest-state.ts";
 import { loadDatabase, persistChanges } from "./db/storage.ts";
 import {
   createHomebase,
@@ -45,22 +46,34 @@ export class DomainService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
   ) {}
-  state(
+  async state(
     userId: string,
     isGuest = false,
     { omitCatalogArt = false }: { omitCatalogArt?: boolean } = {},
   ) {
+    const { db, serverTime } = isGuest
+      ? await this.guestSnapshot(userId)
+      : await this.accountSnapshot();
+    const state = { ...stateForUser(db, userId), serverTime };
+    return omitCatalogArt ? withoutCatalogArt(state) : state;
+  }
+
+  private async guestSnapshot(userId: string) {
+    await this.database.syncCatalog();
+    const db = await loadGuestDatabase(this.database.getPool(), userId);
+    return { db, serverTime: new Date().toISOString() };
+  }
+
+  private accountSnapshot() {
     // Hobby cron runs daily. Settle on reads too so an opened workspace reflects
     // expired windows immediately, even between scheduled invocations.
-    return this.database.transaction(!isGuest, async (client) => {
-      let db = await loadDatabase(client);
+    return this.database.transaction(true, async (client) => {
+      const before = await loadDatabase(client);
       const serverTime = new Date().toISOString();
-      if (!isGuest) {
-        const settled = settleExpiredMilestones(db, serverTime);
-        if (settled.failuresRecorded)
-          await persistChanges(client, db, settled.db);
-        db = settled.db;
-      }
+      const settled = settleExpiredMilestones(before, serverTime);
+      if (settled.failuresRecorded)
+        await persistChanges(client, before, settled.db);
+      let db = settled.db;
       const guests = new Set(
         db.users.filter((user) => user.email === null).map((user) => user.id),
       );
@@ -77,10 +90,10 @@ export class DomainService {
           ),
         };
       }
-      const state = { ...stateForUser(db, userId), serverTime };
-      return omitCatalogArt ? withoutCatalogArt(state) : state;
+      return { db, serverTime };
     });
   }
+
   command(command: Command) {
     return this.database.transaction(true, async (client) => {
       const before = await loadDatabase(client);

@@ -1,0 +1,4 @@
+# Match Prettier on every checkout, including Windows with core.autocrlf.
+*.js text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf

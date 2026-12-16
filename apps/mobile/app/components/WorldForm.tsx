@@ -10,6 +10,7 @@ import { ReactNode } from "react"
 import { Pressable, TextStyle, View, ViewStyle } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
+import { translate } from "@/i18n/translate"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 
 import { Icon } from "./Icon"
@@ -47,7 +48,7 @@ export function FormSection({
   )
 }
 
-export function OptionalTag({ text = "Optional" }: { text?: string }) {
+export function OptionalTag({ text = translate("actions:optional") }: { text?: string }) {
   return (
     <View style={$tag}>
       <Text text={text} style={$tagText} />
@@ -255,7 +256,11 @@ export function Disclosure({
           <Text text={title} weight="semiBold" style={$disclosureTitle} />
           {!!summary && <Text text={summary} style={formStyles.hint} numberOfLines={2} />}
         </View>
-        {open ? <Text text={removeLabel ?? "Hide"} style={$link} /> : <OptionalTag />}
+        {open ? (
+          <Text text={removeLabel ?? translate("actions:hide")} style={$link} />
+        ) : (
+          <OptionalTag />
+        )}
       </Pressable>
       {open && <View style={$disclosureBody}>{children}</View>}
     </View>
@@ -318,12 +323,15 @@ export function StepDots({ step, total }: { step: number; total: number }) {
     <View
       style={$dots}
       accessibilityRole="progressbar"
-      accessibilityLabel={`Step ${step} of ${total}`}
+      accessibilityLabel={translate("actions:step", { current: step, total })}
     >
       {Array.from({ length: total }, (_, index) => (
         <View key={index} style={[$dotStep, index < step && $dotStepOn]} />
       ))}
-      <Text text={`Step ${step} of ${total}`} style={[worldEyebrow, $dotLabel]} />
+      <Text
+        text={translate("actions:step", { current: step, total })}
+        style={[worldEyebrow, $dotLabel]}
+      />
     </View>
   )
 }

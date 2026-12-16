@@ -2,6 +2,7 @@ import { Pressable, TextStyle, View, ViewStyle } from "react-native"
 import type { PixelArt } from "@beside/rewards"
 import { SafeAreaView } from "react-native-safe-area-context"
 
+import { translate } from "@/i18n/translate"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 
 import { PixelArtSprite } from "./BesideMark"
@@ -66,7 +67,7 @@ export function WorldTextField({
 }
 
 export function ActivityWorldHeader({
-  text = "Back",
+  text = translate("actions:back"),
   onPress,
   chevron = true,
   right,
@@ -137,12 +138,15 @@ export function WorldSchedulePanel({
       <View style={$scheduleHeading}>
         <PixelArtSprite art={calendar} scale={3} />
         <View style={$scheduleTitle}>
-          <Text text="MILESTONE SCHEDULE" style={worldEyebrow} />
+          <Text text={translate("schedule:title")} style={worldEyebrow} />
           <Text text={name} weight="semiBold" style={activityWorldStyles.sectionTitle} />
         </View>
       </View>
       <Text text={summary} testID={testID} style={activityWorldStyles.body} />
-      <Text text={`Eastern Time · ${timeZone}`} style={activityWorldStyles.muted} />
+      <Text
+        text={translate("schedule:eastern", { zone: timeZone })}
+        style={activityWorldStyles.muted}
+      />
     </View>
   )
 }

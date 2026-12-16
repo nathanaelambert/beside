@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import request from "supertest";
 import {
+  catalogArtHeader,
+  catalogArtOmit,
   stateSchema,
   type ApiHomebase,
   type ApiState,
@@ -13,6 +15,7 @@ import { createApp } from "../src/application.ts";
 import { DatabaseService } from "../src/db/database.service.ts";
 import { loadDatabase } from "../src/db/storage.ts";
 import { parseDatabase } from "@beside/domain/validation";
+import { stateForUser } from "@beside/domain/view";
 
 const password = "local-testing-password";
 const bearer = (session: Session) => ({
@@ -325,6 +328,31 @@ describe(
       assert.ok((await failureCount())! > 0);
     });
 
+    it("matches the domain projection for concurrent guest reads beyond pool capacity", async () => {
+      const guest = await join("Cedar");
+      const expected = await database().transaction(false, async (client) =>
+        stateForUser(await loadDatabase(client), guest.user.id),
+      );
+      assert.ok(expected.rewardItems.length);
+      const requests = database().getPool().options.max + 1;
+      const snapshots = await Promise.all(
+        Array.from({ length: requests }, () => getState(guest)),
+      );
+      for (const { serverTime, ...snapshot } of snapshots) {
+        assert.ok(serverTime);
+        assert.deepEqual(snapshot, expected);
+      }
+      const { body } = await http()
+        .get("/api/v1/state")
+        .set(bearer(guest))
+        .set(catalogArtHeader, catalogArtOmit)
+        .expect(200);
+      assert.deepEqual(
+        body.rewardItems,
+        expected.rewardItems.map(({ artifact: _artifact, ...item }) => item),
+      );
+    });
+
     it("allows members to save their avatar and denies guest writes and private reads by default", async () => {
       const guest = await join("Fern");
       const appearance = {
@@ -511,11 +539,14 @@ describe(
         .expect(204);
       for (const guest of [expired, loggedOut])
         await http().get("/api/v1/state").set(bearer(guest)).expect(401);
-      const visible = await getState(host);
-      assert.ok(
-        visible.memberships.every((member) => !ids.includes(member.userId)),
-      );
-      assert.ok(visible.users.every((user) => !ids.includes(user.id)));
+      const visitor = await join("Brook");
+      for (const viewer of [host, visitor]) {
+        const visible = await getState(viewer);
+        assert.ok(
+          visible.memberships.every((member) => !ids.includes(member.userId)),
+        );
+        assert.ok(visible.users.every((user) => !ids.includes(user.id)));
+      }
       assert.ok(
         (await getBases(host))[0]!.memberIds.every((id) => !ids.includes(id)),
       );

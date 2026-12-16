@@ -1,5 +1,9 @@
 import type { CreateScheduleInput } from "@beside/api-client"
 
+import { currentLanguage } from "@/i18n/language"
+import { translate } from "@/i18n/translate"
+import { unitLabel } from "@/i18n/units"
+
 export type RepeatOption = "none" | "daily" | "weekly" | "monthly" | "monthly-weekday"
 export type ScheduleForm = {
   name: string
@@ -14,8 +18,22 @@ export type ScheduleForm = {
   count: string
 }
 
-const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-const ordinals = ["", "first", "second", "third", "fourth", "fifth"]
+export function weekdayLabel(index: number, width: "long" | "narrow" = "long") {
+  // The first day of the Unix epoch was Thursday. Anchor on its first Sunday.
+  return new Intl.DateTimeFormat(currentLanguage(), { weekday: width, timeZone: "UTC" }).format(
+    new Date(Date.UTC(1970, 0, 4 + index)),
+  )
+}
+const ordinals = [
+  "schedule:first",
+  "schedule:second",
+  "schedule:third",
+  "schedule:fourth",
+  "schedule:fifth",
+] as const
+function ordinalLabel(index: number) {
+  return translate(ordinals[index - 1])
+}
 
 export function dateInZone(now: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -32,7 +50,7 @@ export function initialScheduleForm(now = new Date()): ScheduleForm {
   const timeZone = "America/Toronto"
   const startDate = dateInZone(now, timeZone)
   return {
-    name: "Attendance",
+    name: translate("schedule:attendance"),
     quantity: "1",
     startDate,
     startTime: "17:00",
@@ -55,36 +73,37 @@ export function validDate(value: string) {
 
 export function repeatOptions(date: string): { value: RepeatOption; label: string }[] {
   const anchor = new Date(`${validDate(date) ? date : "2026-01-01"}T12:00:00Z`)
-  const weekday = weekdays[anchor.getUTCDay()]
+  const weekday = weekdayLabel(anchor.getUTCDay())
   return [
-    { value: "none", label: "Does not repeat" },
-    { value: "daily", label: "Every day" },
-    { value: "weekly", label: `Every week on ${weekday}` },
-    { value: "monthly", label: `Every month on day ${anchor.getUTCDate()}` },
+    { value: "none", label: translate("schedule:once") },
+    { value: "daily", label: translate("schedule:daily") },
+    { value: "weekly", label: translate("schedule:weekly", { day: weekday }) },
+    { value: "monthly", label: translate("schedule:monthly", { day: anchor.getUTCDate() }) },
     {
       value: "monthly-weekday",
-      label: `Every month on the ${ordinals[Math.ceil(anchor.getUTCDate() / 7)]} ${weekday}`,
+      label: translate("schedule:monthlyWeek", {
+        position: ordinalLabel(Math.ceil(anchor.getUTCDate() / 7)),
+        day: weekday,
+      }),
     },
   ]
 }
 
 export function scheduleFormToInput(form: ScheduleForm, now = new Date()): CreateScheduleInput {
   if (!form.name.trim() || form.name.trim().length > 200)
-    throw new Error("Enter a milestone name (up to 200 characters).")
+    throw new Error(translate("schedule:required"))
   const quantity = Number(form.quantity)
-  if (!Number.isFinite(quantity) || quantity <= 0)
-    throw new Error("Enter a quantity greater than zero.")
+  if (!Number.isFinite(quantity) || quantity <= 0) throw new Error(translate("schedule:positive"))
   try {
     new Intl.DateTimeFormat("en", { timeZone: form.timeZone })
   } catch {
-    throw new Error("Choose a valid timezone.")
+    throw new Error(translate("schedule:validZone"))
   }
-  if (!validDate(form.startDate)) throw new Error("Enter a valid start date.")
-  if (form.startDate < dateInZone(now, form.timeZone))
-    throw new Error("Choose a start date of today or later.")
+  if (!validDate(form.startDate)) throw new Error(translate("schedule:validDate"))
+  if (form.startDate < dateInZone(now, form.timeZone)) throw new Error(translate("schedule:future"))
   const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/
   if (!timePattern.test(form.startTime) || !timePattern.test(form.endTime))
-    throw new Error("Choose valid start and end times.")
+    throw new Error(translate("schedule:validHours"))
   const anchor = new Date(`${form.startDate}T12:00:00Z`)
   const recurrence: CreateScheduleInput["recurrence"] =
     form.repeat === "weekly"
@@ -102,9 +121,9 @@ export function scheduleFormToInput(form: ScheduleForm, now = new Date()): Creat
   const until = form.repeat !== "none" && form.end === "date" ? form.until : null
   const count = form.repeat === "none" ? 1 : form.end === "count" ? Number(form.count) : null
   if (until !== null && (!validDate(until) || until < form.startDate))
-    throw new Error("Choose an end date on or after the start date.")
+    throw new Error(translate("schedule:validEnd"))
   if (count !== null && (!Number.isInteger(count) || count < 1 || count > 10000))
-    throw new Error("Enter between 1 and 10,000 occurrences.")
+    throw new Error(translate("schedule:validCount"))
   return {
     name: form.name.trim(),
     quantity,
@@ -122,7 +141,7 @@ export function scheduleFormToInput(form: ScheduleForm, now = new Date()): Creat
 
 export function shortDate(date: string) {
   if (!validDate(date)) return date
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(currentLanguage(), {
     timeZone: "UTC",
     month: "short",
     day: "numeric",
@@ -131,6 +150,7 @@ export function shortDate(date: string) {
 }
 
 export function timeLabel(time: string) {
+  if (currentLanguage() === "es") return time
   const [hour, minute] = time.split(":").map(Number)
   return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`
 }
@@ -142,47 +162,46 @@ export function timeOptions(after?: string) {
   return Array.from({ length }, (_, index) => {
     const minutes = (first + index * 30) % 1440
     const value = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`
-    return { value, label: after && value === "00:00" ? "Midnight" : timeLabel(value) }
+    return {
+      value,
+      label: after && value === "00:00" ? translate("schedule:midnight") : timeLabel(value),
+    }
   })
 }
 
 export function milestoneHelp(form: Pick<ScheduleForm, "repeat" | "startDate">) {
   const subject =
     form.repeat === "weekly" && validDate(form.startDate)
-      ? `Each ${weekdays[new Date(`${form.startDate}T12:00:00Z`).getUTCDay()]}`
-      : "Each date"
+      ? translate("schedule:eachDay", {
+          day: weekdayLabel(new Date(`${form.startDate}T12:00:00Z`).getUTCDay()),
+        })
+      : translate("schedule:eachDate")
   const monthly = form.repeat === "monthly" || form.repeat === "monthly-weekday"
-  return `${subject} is its own check-in; if you miss one, catch the next.${monthly ? " Monthly dates that don't exist are skipped." : ""}`
+  return translate("schedule:help", { subject, hint: monthly ? translate("schedule:skip") : "" })
 }
 
 /** One line saying when people can check in, e.g. "Check in between 5:00 PM and midnight." */
 export function windowHint(form: Pick<ScheduleForm, "startTime" | "endTime">) {
   const end =
     form.endTime === "00:00"
-      ? "midnight"
-      : `${timeLabel(form.endTime)}${form.endTime <= form.startTime ? " the next day" : ""}`
-  return `Everyone can check in between ${timeLabel(form.startTime)} and ${end}.`
+      ? translate("schedule:midnightLower")
+      : `${timeLabel(form.endTime)}${form.endTime <= form.startTime ? translate("schedule:tomorrow") : ""}`
+  return translate("schedule:window", { start: timeLabel(form.startTime), end })
 }
 
 export function overnightHint(form: ScheduleForm) {
   if (form.endTime > form.startTime || !validDate(form.startDate)) return ""
-  const day = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(
-    new Date(`${form.startDate}T12:00:00Z`),
-  )
-  return form.endTime === "00:00" ? `Ends at midnight, as ${day} ends.` : "Ends the next day."
+  const day = new Intl.DateTimeFormat(currentLanguage(), {
+    weekday: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${form.startDate}T12:00:00Z`))
+  return form.endTime === "00:00"
+    ? translate("schedule:atMidnight", { day })
+    : translate("schedule:nextDay")
 }
 
 export function quantityLabel(quantity: number, unit: string) {
-  const singular: Record<string, string> = {
-    steps: "step",
-    pages: "page",
-    chapters: "chapter",
-    episodes: "episode",
-    sessions: "session",
-    lessons: "lesson",
-    minutes: "minute",
-  }
-  return `${quantity} ${quantity === 1 ? (singular[unit] ?? unit) : unit}`
+  return `${quantity} ${unitLabel(unit, quantity)}`
 }
 
 export function isWindowOpen(start: string | null, end: string | null, now = Date.now()) {
@@ -190,17 +209,19 @@ export function isWindowOpen(start: string | null, end: string | null, now = Dat
 }
 
 export function occurrenceLabels(start: string | null, end: string | null, timeZone: string) {
-  if (!start) return { date: "Any time", time: "" }
-  const date = new Intl.DateTimeFormat("en-US", {
+  if (!start) return { date: translate("actions:anytime"), time: "" }
+  const date = new Intl.DateTimeFormat(currentLanguage(), {
     timeZone,
     weekday: "short",
     month: "short",
     day: "numeric",
   }).format(new Date(start))
   const time = (value: string) =>
-    new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(
-      new Date(value),
-    )
+    new Intl.DateTimeFormat(currentLanguage(), {
+      timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(value))
   const midnight =
     end &&
     new Intl.DateTimeFormat("en-GB", {
@@ -209,32 +230,47 @@ export function occurrenceLabels(start: string | null, end: string | null, timeZ
       minute: "2-digit",
       hourCycle: "h23",
     }).format(new Date(end)) === "00:00"
-  return { date, time: `${time(start)}${end ? ` – ${midnight ? "midnight" : time(end)}` : ""}` }
+  return {
+    date,
+    time: `${time(start)}${end ? ` – ${midnight ? translate("schedule:midnightLower") : time(end)}` : ""}`,
+  }
 }
 
 export function scheduleSummary(s: CreateScheduleInput) {
   const r = s.recurrence
   const interval = r.interval ?? 1
   let rule: string
-  if (r.frequency === "daily") rule = interval === 1 ? "Every day" : `Every ${interval} days`
+  if (r.frequency === "daily")
+    rule = interval === 1 ? translate("schedule:daily") : translate("schedule:days", { interval })
   else if (r.frequency === "weekly")
-    rule = `${interval === 1 ? "Every" : `Every ${interval} weeks on`} ${r.weekdays.map((d) => weekdays[d]).join(", ")}`
+    rule = `${interval === 1 ? translate("schedule:every") : translate("schedule:weeks", { interval })} ${r.weekdays.map((d) => weekdayLabel(d)).join(", ")}`
   else if (r.frequency === "monthly")
-    rule = `Every ${interval === 1 ? "month" : `${interval} months`} on day ${r.dayOfMonth}`
+    rule = translate("schedule:monthDay", {
+      interval:
+        interval === 1 ? translate("schedule:month") : translate("schedule:months", { interval }),
+      day: r.dayOfMonth,
+    })
   else
-    rule = `Every ${interval === 1 ? "month" : `${interval} months`} on the ${r.ordinal === -1 ? "last" : ordinals[r.ordinal]} ${weekdays[r.weekday]}`
+    rule = translate("schedule:monthWeek", {
+      interval:
+        interval === 1 ? translate("schedule:month") : translate("schedule:months", { interval }),
+      position: r.ordinal === -1 ? translate("schedule:last") : ordinalLabel(r.ordinal),
+      day: weekdayLabel(r.weekday),
+    })
   const single = r.frequency === "daily" && s.count === 1
-  if (single) rule = `Once on ${shortDate(s.startDate)}`
+  if (single) rule = translate("schedule:single", { date: shortDate(s.startDate) })
   const start = timeLabel(s.startTime)
   const end = timeLabel(s.endTime)
   const window =
     s.endTime === "00:00" && s.endDayOffset === 1
-      ? `${start} – midnight`
-      : `${start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start}–${end}${s.endDayOffset ? " (next day)" : ""}`
+      ? translate("schedule:toMidnight", { time: start })
+      : `${currentLanguage() === "en" && start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start}–${end}${s.endDayOffset ? translate("schedule:nextDaySuffix") : ""}`
   const ending = s.until
-    ? ` · until ${shortDate(s.until)}`
+    ? translate("schedule:until", { date: shortDate(s.until) })
     : !single && s.count
-      ? ` · ${s.count} occurrence${s.count === 1 ? "" : "s"}`
+      ? translate(s.count === 1 ? "schedule:oneOccurrence" : "schedule:manyOccurrences", {
+          amount: s.count,
+        })
       : ""
   return `${rule} · ${window}${ending}`
 }

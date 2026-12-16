@@ -9,6 +9,24 @@ pnpm install
 pnpm dev --filter=mobile
 ```
 
+## Interface language
+
+Use the globe on sign-in, registration or an invitation, or choose **Language**
+from your avatar menu on the island. **Automatic** uses the first English or
+Spanish locale in the device's preference list, falling back to English.
+Choosing **English** or **Español** overrides detection immediately, without
+restarting the app. The preference belongs to the device/browser, not the
+account. Returning to **Automatic** resumes device detection.
+
+Add interface copy to both languages in `app/i18n` and register new namespaces
+in `resources.ts`. Translate at render time. Use catalog IDs to localize built-in
+items and templates for display; keep user-entered names, notes, stored data
+and wire values unchanged. The other Ignite example locales are not complete
+Beside translations and are not offered by the selector.
+
+Run `pnpm --filter mobile test --runInBand test/i18n.test.ts` to check resource
+parity, interpolation, catalog coverage, language switching and formatting.
+
 ## Local iOS development
 
 The default mobile workflow is an **iPhone simulator running iOS 27**. On macOS,
@@ -144,6 +162,16 @@ or `beside://join/<code>`. The HTTPS link opens the join form in the browser
 when the native app is unavailable. Signed-in members join or focus the island.
 A guest who opens a different invitation can save their account before joining.
 
+The guest sign-up request validates the invitation and creates the membership.
+The app opens that new guest's island directly. Opening a link in an existing
+session still checks the invitation, including after a reload. The QR panel
+keeps the member count visible while it greets arrivals.
+
+While authentication is pending, the submit control stays disabled and
+shows a longer-wait message after `authFeedbackDelayMs` (mobile base config).
+This is feedback only, not an API timeout or an automatic retry. A connection
+failure leaves the form filled so the visitor can reconnect and try again.
+
 For HTTPS links to open the installed native app, set `BESIDE_IOS_TEAM_ID` to
 the Apple Developer Team ID and `BESIDE_ANDROID_APP_LINK_FINGERPRINTS` to the
 comma-separated SHA-256 fingerprints of the Android app-signing certificates in
@@ -152,6 +180,9 @@ the web deployment environment. The web build publishes the matching files under
 domain. The host is configured in `invite-links.json`. See the Expo guides on
 [iOS Universal Links](https://docs.expo.dev/linking/ios-universal-links/) and
 [Android App Links](https://docs.expo.dev/linking/android-app-links/).
+
+Mobile JavaScript and TypeScript sources use LF line endings on every platform.
+ESLint and Prettier exclude the generated web export in `dist/`.
 
 Validation commands:
 

@@ -6,6 +6,8 @@ import { Canvas, Image } from "@shopify/react-native-skia"
 
 import { PixelArtSprite } from "@/components/BesideMark"
 import { Text } from "@/components/Text"
+import { zoneCopy } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
 
 import { islandMiniMap } from "./islandMiniMap"
@@ -29,10 +31,14 @@ export function requirementSteps(expansion: Pick<IslandExpansion, "requirements"
 }
 
 export function zoneStatusLabel(expansion: IslandExpansion) {
-  if (expansion.status === "unlocked") return "Discovered"
-  if (expansion.status === "eligible") return "Ready to clear"
+  if (expansion.status === "unlocked") return translate("island:discovered")
+  if (expansion.status === "eligible") return translate("island:clearable")
   const { met, total } = requirementSteps(expansion)
-  return `${met} of ${total} ${total === 1 ? "step" : "steps"}`
+  return translate("island:progress", {
+    done: met,
+    total,
+    label: total === 1 ? translate("island:step") : translate("island:steps"),
+  })
 }
 
 const chevronArt: PixelArt = {
@@ -65,7 +71,7 @@ export function IslandMapCard({
   return (
     <View style={styles.card} testID="island-map-card">
       <View style={styles.mapFrame}>
-        <Canvas style={{ width, height }} accessibilityLabel="Map of your island and its trails">
+        <Canvas style={{ width, height }} accessibilityLabel={translate("island:map")}>
           <Image
             image={bitmapImage(map.bitmap)}
             x={0}
@@ -86,7 +92,7 @@ export function IslandMapCard({
             key={zone.id}
             testID={`island-zone-${zone.id}`}
             accessibilityRole="button"
-            accessibilityLabel={`${zone.name}, ${zone.subtitle}. ${zoneStatusLabel(expansion)}`}
+            accessibilityLabel={`${zoneCopy(zone).name}, ${zoneCopy(zone).subtitle}. ${zoneStatusLabel(expansion)}`}
             onPress={() => onSelectZone(zone.id)}
             style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
           >
@@ -97,8 +103,8 @@ export function IslandMapCard({
               />
             </View>
             <View style={styles.rowText}>
-              <Text text={zone.name} weight="semiBold" style={styles.zoneName} />
-              <Text text={zone.subtitle} style={styles.zoneSubtitle} />
+              <Text text={zoneCopy(zone).name} weight="semiBold" style={styles.zoneName} />
+              <Text text={zoneCopy(zone).subtitle} style={styles.zoneSubtitle} />
             </View>
             <View style={[styles.status, ready && styles.statusReady]}>
               {done && <PixelArtSprite art={checkArt} scale={2} />}

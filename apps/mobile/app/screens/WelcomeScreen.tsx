@@ -6,6 +6,8 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useAuth } from "@/context/AuthContext"
 import { isRTL } from "@/i18n"
+import { useLanguage } from "@/i18n/language"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
@@ -19,6 +21,7 @@ const welcomeFace = require("@assets/images/welcome-face.png")
 interface WelcomeScreenProps extends AppStackScreenProps<"Welcome"> {}
 
 export const WelcomeScreen: FC<WelcomeScreenProps> = function WelcomeScreen(_props) {
+  useLanguage()
   const { themed, theme } = useAppTheme()
 
   const { navigation } = _props
@@ -62,10 +65,13 @@ export const WelcomeScreen: FC<WelcomeScreenProps> = function WelcomeScreen(_pro
 
         <Button
           testID="reward-items-button"
-          text="Explore reward items"
+          text={translate("preview:exploreRewards")}
           onPress={() => navigation.navigate("RewardItems")}
         />
-        <Button text="Explore pixel world" onPress={() => navigation.navigate("PixelWorld")} />
+        <Button
+          text={translate("preview:exploreWorld")}
+          onPress={() => navigation.navigate("PixelWorld")}
+        />
 
         <Button
           testID="next-screen-button"

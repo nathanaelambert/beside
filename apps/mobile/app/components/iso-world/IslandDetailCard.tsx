@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { PixelArtSprite } from "@/components/BesideMark"
 import { Text } from "@/components/Text"
+import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
 
 const closeGlyphArt: PixelArt = {
@@ -76,7 +77,7 @@ export function IslandDetailCard({
         <Pressable
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Close details"
+          accessibilityLabel={translate("island:closeDetails")}
           onPress={onClose}
           style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
         >

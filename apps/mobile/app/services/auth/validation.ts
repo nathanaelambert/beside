@@ -1,32 +1,33 @@
-// Mirrors the API's registerSchema/loginSchema in packages/domain/src/api.ts.
-export const MIN_PASSWORD_LENGTH = 12
-const MAX_PASSWORD_LENGTH = 128
+import { authLimits } from "@beside/api-client"
+
+import { translate } from "@/i18n/translate"
 
 function emailError(email: string): string {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? "" : "Enter a valid email address."
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? "" : translate("auth:invalidEmail")
 }
 
 export function loginValidation(email: string, password: string): string {
   const invalidEmail = emailError(email)
   if (invalidEmail) return invalidEmail
-  if (!password) return "Enter your password."
+  if (!password) return translate("auth:missingPassword")
   return ""
 }
 
 export function registerValidation(name: string, email: string, password: string): string {
-  if (!name.trim()) return "Enter your name."
+  if (!name.trim()) return translate("auth:missingName")
   const invalidEmail = emailError(email)
   if (invalidEmail) return invalidEmail
-  if (password.length < MIN_PASSWORD_LENGTH)
-    return `Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`
-  if (password.length > MAX_PASSWORD_LENGTH)
-    return `Use at most ${MAX_PASSWORD_LENGTH} characters for your password.`
+  if (password.length < authLimits.passwordMin)
+    return translate("auth:shortPassword", { min: authLimits.passwordMin })
+  if (password.length > authLimits.passwordMax)
+    return translate("auth:longPassword", { max: authLimits.passwordMax })
   return ""
 }
 
 export function guestJoinValidation(name: string, inviteCode: string): string {
-  if (!name.trim()) return "Enter your display name."
+  if (!name.trim()) return translate("auth:missingDisplayName")
   const length = inviteCode.trim().length
-  if (length < 20 || length > 100) return "Enter a valid invite code."
+  if (length < authLimits.inviteMin || length > authLimits.inviteMax)
+    return translate("auth:invalidInvite")
   return ""
 }

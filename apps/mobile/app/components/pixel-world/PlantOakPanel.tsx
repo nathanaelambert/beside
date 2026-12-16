@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { WorldButton } from "@/components/ActivityWorld"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
+import { rewardName } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
 import { world } from "@/theme/world"
 
 const itemsPerPage = 4
@@ -55,30 +57,26 @@ export function PlantOakPanel({
       <View style={styles.row}>
         <View style={styles.copy}>
           <Text
-            text="Decorations"
+            text={translate("island:decorations")}
             weight="semiBold"
             style={styles.title}
             accessibilityRole="header"
           />
           <Text
-            text={
-              hasPreview
-                ? "Preview · Tap another marked spot to move it"
-                : "Tap a marked spot to preview the oak"
-            }
+            text={hasPreview ? translate("island:moveHint") : translate("island:oakHint")}
             style={styles.detail}
             accessibilityLiveRegion="polite"
           />
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Next decorations"
+          accessibilityLabel={translate("island:nextDecorations")}
           testID="browse-decorations"
           disabled={saving || pageCount < 2}
           onPress={() => setPage((current) => (current + 1) % pageCount)}
           style={({ pressed }) => [styles.browse, pressed && styles.pressed]}
         >
-          <Text text="Next ›" weight="medium" style={styles.detail} />
+          <Text text={translate("island:next")} weight="medium" style={styles.detail} />
         </Pressable>
       </View>
       <View style={styles.items} testID="garden-decoration-catalog">
@@ -91,17 +89,17 @@ export function PlantOakPanel({
               testID={"decoration-" + item.id}
             >
               <RewardSprite item={item} scale={1} />
-              <Text text={item.name} weight="medium" style={styles.itemName} />
-              <Text text={available ? "Free" : "Preview"} style={styles.badge} />
+              <Text text={rewardName(item)} weight="medium" style={styles.itemName} />
+              <Text
+                text={available ? translate("island:free") : translate("island:preview")}
+                style={styles.badge}
+              />
             </View>
           )
         })}
       </View>
       <View style={styles.row}>
-        <Text
-          text="Only the oak can be planted in this demo."
-          style={[styles.detail, styles.copy]}
-        />
+        <Text text={translate("island:onlyOak")} style={[styles.detail, styles.copy]} />
         <Text
           text={[first + 1, "–", first + items.length, " / ", rewardItems.length].join("")}
           style={styles.detail}
@@ -110,16 +108,16 @@ export function PlantOakPanel({
       </View>
       <Text text={error || " "} style={styles.error} accessibilityLiveRegion="polite" />
       <View style={styles.row}>
-        <WorldButton text="Cancel" onPress={onCancel} disabled={saving} />
+        <WorldButton text={translate("actions:cancel")} onPress={onCancel} disabled={saving} />
         <WorldButton
-          text="Suggest spot"
+          text={translate("actions:suggest")}
           testID="suggest-oak-spot"
           onPress={onSuggest}
           disabled={saving}
           style={styles.copy}
         />
         <WorldButton
-          text={saving ? "Planting…" : "Plant oak"}
+          text={saving ? translate("island:planting") : translate("island:plantOak")}
           testID="confirm-starter-oak"
           preset="filled"
           onPress={onPlant}

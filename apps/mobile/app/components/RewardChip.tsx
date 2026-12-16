@@ -1,6 +1,7 @@
 import { TextStyle, View, ViewStyle } from "react-native"
 import type { RewardItem } from "@beside/rewards"
 
+import { rewardName } from "@/i18n/catalog"
 import { world, worldShape } from "@/theme/world"
 
 import { activityWorldStyles } from "./ActivityWorld"
@@ -28,7 +29,7 @@ export function RewardChip({
         />
       </View>
       <View style={$flex}>
-        <Text text={item.name} weight="medium" style={$chipName} />
+        <Text text={rewardName(item)} weight="medium" style={$chipName} />
         <Text text={detail} style={activityWorldStyles.muted} />
       </View>
     </View>

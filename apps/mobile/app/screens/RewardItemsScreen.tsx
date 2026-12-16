@@ -7,28 +7,41 @@ import { RewardSprite } from "@/components/RewardSprite"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useAuth } from "@/context/AuthContext"
+import { rewardName, categoryLabel } from "@/i18n/catalog"
+import { useLanguage } from "@/i18n/language"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { useHeader } from "@/utils/useHeader"
 
-const categories = ["All", ...new Set(rewardItems.map((item) => item.category))]
+const categories = [null, ...new Set(rewardItems.map((item) => item.category))]
+const displayCategory = (value: string | null) =>
+  value ? categoryLabel(value) : translate("actions:all")
+
+function plotPosition(index: number) {
+  return translate("preview:location", { row: Math.floor(index / 3) + 1, column: (index % 3) + 1 })
+}
+
+type PlotUpdate =
+  "cleared" | { removed: boolean; index: number; item: (typeof rewardItems)[number] }
 
 export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardItems">) {
+  const { language } = useLanguage()
   const {
     themed,
     theme: { colors },
   } = useAppTheme()
   const { isAuthenticated } = useAuth()
-  const [category, setCategory] = useState("All")
+  const [category, setCategory] = useState<string | null>(null)
   const [mode, setMode] = useState<"collection" | "preview">("collection")
   const [selectedId, setSelectedId] = useState<string>()
   const [placements, setPlacements] = useState<Record<number, string>>({})
   const [erasing, setErasing] = useState(false)
-  const [status, setStatus] = useState("")
+  const [status, setStatus] = useState<PlotUpdate>()
   const scrollRef = useRef<ScrollView>(null)
   const selected = rewardItems.find((item) => item.id === selectedId)
-  const filtered = rewardItems.filter((item) => category === "All" || item.category === category)
+  const filtered = rewardItems.filter((item) => category === null || item.category === category)
   const filled = Object.keys(placements).length
   function showMode(value: "collection" | "preview") {
     setMode(value)
@@ -37,14 +50,14 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
 
   useHeader(
     {
-      title: "Reward items",
+      title: translate("preview:items"),
       leftTx: "common:back",
       onLeftPress: () =>
         navigation.canGoBack()
           ? navigation.goBack()
           : navigation.navigate(isAuthenticated ? "Welcome" : "Login"),
     },
-    [navigation, isAuthenticated],
+    [navigation, isAuthenticated, language],
   )
 
   return (
@@ -57,27 +70,23 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
       >
         <View style={$intro}>
           <Text
-            text="A little something for your world."
+            text={translate("preview:intro")}
             preset="heading"
             style={$heading}
             accessibilityRole="header"
           />
-          <Text
-            text="Eight little artifacts. Pick a favorite and try it in a patch of your own."
-            size="sm"
-            style={themed($muted)}
-          />
+          <Text text={translate("preview:eight")} size="sm" style={themed($muted)} />
         </View>
 
         <View style={themed($modeSwitch)}>
           {(
             [
-              ["collection", "Collection"],
-              ["preview", "World preview"],
+              ["collection", translate("preview:collection")],
+              ["preview", translate("preview:world")],
             ] as const
           ).map(([value, label]) => (
             <Pressable
-              key={value}
+              key={value ?? "all"}
               accessibilityRole="button"
               accessibilityState={{ selected: mode === value }}
               onPress={() => showMode(value)}
@@ -103,7 +112,11 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
                 <Pressable
                   key={value}
                   accessibilityRole="button"
-                  accessibilityLabel={`${value}, ${rewardItems.filter((item) => value === "All" || item.category === value).length} items`}
+                  accessibilityLabel={translate("preview:category", {
+                    label: displayCategory(value),
+                    amount: rewardItems.filter((item) => value === null || item.category === value)
+                      .length,
+                  })}
                   accessibilityState={{ selected: category === value }}
                   style={({ pressed }) => [
                     themed($category),
@@ -113,7 +126,7 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
                   onPress={() => setCategory(value)}
                 >
                   <Text
-                    text={value}
+                    text={displayCategory(value)}
                     size="sm"
                     weight={category === value ? "semiBold" : "normal"}
                   />
@@ -121,7 +134,7 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
               ))}
             </ScrollView>
             <Text
-              text={`${filtered.length} items · 32 × 32 pixel art`}
+              text={translate("preview:pixels", { amount: filtered.length })}
               size="xs"
               style={themed($muted)}
             />
@@ -131,13 +144,13 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
                   key={item.id}
                   testID={`reward-item-${item.id}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.name}, ${item.category}`}
-                  accessibilityHint="Select this item to try placing it in the world preview."
+                  accessibilityLabel={`${rewardName(item)}, ${categoryLabel(item.category)}`}
+                  accessibilityHint={translate("preview:select")}
                   accessibilityState={{ selected: selectedId === item.id }}
                   onPress={() => {
                     setSelectedId(item.id)
                     setErasing(false)
-                    setStatus("")
+                    setStatus(undefined)
                   }}
                   style={({ pressed }) => [
                     themed($item),
@@ -148,30 +161,34 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
                   <View style={$art}>
                     <RewardSprite item={item} />
                   </View>
-                  <Text text={item.name} weight="semiBold" size="sm" />
-                  <Text text={item.category} size="xs" style={themed($muted)} />
+                  <Text text={rewardName(item)} weight="semiBold" size="sm" />
+                  <Text text={categoryLabel(item.category)} size="xs" style={themed($muted)} />
                 </Pressable>
               ))}
             </View>
-            <Text
-              text="A collection for future milestone and activity rewards. Earning items is still to come."
-              size="xs"
-              style={themed($muted)}
-            />
+            <Text text={translate("preview:future")} size="xs" style={themed($muted)} />
           </>
         ) : (
           <>
             <View style={$previewHeading}>
-              <Text text="A patch of possibility" preset="subheading" accessibilityRole="header" />
-              <Text text={`${filled} of 9 plots filled`} size="xs" style={themed($muted)} />
+              <Text
+                text={translate("preview:patch")}
+                preset="subheading"
+                accessibilityRole="header"
+              />
+              <Text
+                text={translate("preview:plots", { amount: filled })}
+                size="xs"
+                style={themed($muted)}
+              />
             </View>
             <Text
               text={
                 erasing
-                  ? "Tap a filled plot to remove its item."
+                  ? translate("preview:removeHint")
                   : selected
-                    ? `Tap a plot to place ${selected.name}. You can use it more than once.`
-                    : "Choose an item from the collection, then tap a plot to place it here."
+                    ? translate("preview:reuse", { item: rewardName(selected) })
+                    : translate("preview:pick")
               }
               size="sm"
               style={themed($muted)}
@@ -179,7 +196,7 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
             <View style={themed($world)}>
               {Array.from({ length: 9 }, (_, index) => {
                 const item = rewardItems.find((item) => item.id === placements[index])
-                const position = `row ${Math.floor(index / 3) + 1}, column ${(index % 3) + 1}`
+                const position = plotPosition(index)
                 const disabled = erasing ? !item : !selected
                 return (
                   <Pressable
@@ -188,8 +205,17 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
                     accessibilityRole="button"
                     accessibilityLabel={
                       erasing
-                        ? `Remove ${item?.name ?? "item"} at ${position}`
-                        : `Place ${selected?.name ?? "item"} at ${position}${item ? `, currently ${item.name}` : ", empty"}`
+                        ? translate("preview:remove", {
+                            item: item ? rewardName(item) : translate("preview:item"),
+                            position,
+                          })
+                        : translate("preview:place", {
+                            item: selected ? rewardName(selected) : translate("preview:item"),
+                            position,
+                            current: item
+                              ? translate("preview:current", { item: rewardName(item) })
+                              : translate("preview:empty"),
+                          })
                     }
                     accessibilityState={{ disabled }}
                     disabled={disabled}
@@ -207,11 +233,8 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
                       else if (selected) next[index] = selected.id
                       setPlacements(next)
                       if (!Object.keys(next).length) setErasing(false)
-                      setStatus(
-                        erasing
-                          ? `Removed ${item?.name} from ${position}.`
-                          : `Placed ${selected?.name} at ${position}.`,
-                      )
+                      const changedItem = erasing ? item : selected
+                      if (changedItem) setStatus({ removed: erasing, index, item: changedItem })
                     }}
                   >
                     {item ? (
@@ -225,7 +248,7 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
             </View>
             <View style={$tools}>
               <Button
-                text={erasing ? "Done removing" : "Remove items"}
+                text={erasing ? translate("preview:done") : translate("preview:removeItems")}
                 disabled={!filled}
                 disabledStyle={$disabled}
                 accessibilityState={{ selected: erasing, disabled: !filled }}
@@ -233,28 +256,33 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
                 style={$tool}
               />
               <Button
-                text="Clear patch"
+                text={translate("preview:clear")}
                 disabled={!filled}
                 disabledStyle={$disabled}
                 onPress={() => {
                   setPlacements({})
                   setErasing(false)
-                  setStatus("Patch cleared.")
+                  setStatus("cleared")
                 }}
                 style={$tool}
               />
             </View>
             <Text
-              text={status}
+              text={
+                !status
+                  ? ""
+                  : status === "cleared"
+                    ? translate("preview:cleared")
+                    : translate(status.removed ? "preview:removed" : "preview:placedAt", {
+                        item: rewardName(status.item),
+                        position: plotPosition(status.index),
+                      })
+              }
               size="xs"
               style={themed($accent)}
               accessibilityLiveRegion="polite"
             />
-            <Text
-              text="Just a preview. Your patch resets when you leave this screen and is not a saved world."
-              size="xs"
-              style={themed($muted)}
-            />
+            <Text text={translate("preview:temporary")} size="xs" style={themed($muted)} />
           </>
         )}
       </ScrollView>
@@ -263,19 +291,23 @@ export function RewardItemsScreen({ navigation }: AppStackScreenProps<"RewardIte
           {selected && <RewardSprite item={selected} scale={1} />}
           <View style={$selectionText}>
             <Text
-              text={selected?.name ?? "Choose a little something"}
+              text={selected ? rewardName(selected) : translate("preview:pickSomething")}
               size="sm"
               weight="semiBold"
             />
             <Text
-              text={selected ? `${selected.category} · Pixel art` : "Tap an item to select it"}
+              text={
+                selected
+                  ? translate("preview:art", { category: categoryLabel(selected.category) })
+                  : translate("preview:selectItem")
+              }
               size="xs"
               style={themed($muted)}
             />
           </View>
         </View>
         <Button
-          text={mode === "collection" ? "Try placing" : "Change item"}
+          text={mode === "collection" ? translate("preview:try") : translate("preview:change")}
           disabled={mode === "collection" && !selected}
           disabledStyle={$disabled}
           onPress={() => {

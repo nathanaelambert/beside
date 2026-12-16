@@ -16,7 +16,9 @@ import {
   type UpgradeGuestAccountInput,
 } from "@beside/api-client"
 
+import { translate } from "@/i18n/translate"
 import { besideApi } from "@/services/api/beside"
+import { SessionError } from "@/services/auth/authErrorMessage"
 import {
   discardSession,
   queueRevocation,
@@ -103,8 +105,7 @@ export const AuthProvider: FC<PropsWithChildren> = ({ children }) => {
           }
         }
       } catch {
-        if (isCurrent())
-          setRestoreError("We couldn’t restore your session. Check your connection and try again.")
+        if (isCurrent()) setRestoreError(translate("auth:restoreError"))
       } finally {
         if (active) setIsRestoring(false)
       }
@@ -135,7 +136,7 @@ export const AuthProvider: FC<PropsWithChildren> = ({ children }) => {
       return accepted
     } catch {
       await discardSession(besideApi, session.token)
-      throw new Error("We couldn’t securely save your session. Please try again.")
+      throw new SessionError("auth:saveSessionError")
     }
   }, [])
 
@@ -156,7 +157,7 @@ export const AuthProvider: FC<PropsWithChildren> = ({ children }) => {
   const upgradeGuestAccount = useCallback(
     async (input: UpgradeGuestAccountInput) => {
       const token = activeToken.current
-      if (!token || !userId) throw new Error("Please sign in again.")
+      if (!token || !userId) throw new SessionError("auth:signInAgain")
       const attempt = signInGeneration.current
       const isCurrent = () => activeToken.current === token && signInGeneration.current === attempt
       let upgraded: AuthUser
@@ -170,7 +171,7 @@ export const AuthProvider: FC<PropsWithChildren> = ({ children }) => {
         upgraded = profile
       }
       if (!isCurrent() || upgraded.id !== userId || upgraded.isGuest)
-        throw new Error("Please sign in again.")
+        throw new SessionError("auth:signInAgain")
       setUser(upgraded)
       return upgraded
     },

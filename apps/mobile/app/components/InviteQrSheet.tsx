@@ -2,6 +2,8 @@ import { useMemo, useState } from "react"
 import { Clipboard, Modal, Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
+import type { TxKeyPath } from "@/i18n"
+import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
 import { inviteQrArt, inviteUrl } from "@/utils/inviteQr"
 
@@ -32,15 +34,15 @@ export function InviteQrSheet({
   const art = useMemo(() => inviteQrArt(url), [url])
   const { width } = useWindowDimensions()
   const scale = Math.max(1, Math.floor(Math.min(240, width - 72) / art.pixels.length))
-  const [copyStatus, setCopyStatus] = useState("")
+  const [copyStatus, setCopyStatus] = useState<TxKeyPath>()
 
   async function copyLink() {
     try {
       if (Platform.OS === "web") await navigator.clipboard.writeText(url)
       else Clipboard.setString(url)
-      setCopyStatus("Link copied")
+      setCopyStatus("activity:copied")
     } catch {
-      setCopyStatus("Select the link to copy it.")
+      setCopyStatus("activity:selectLink")
     }
   }
 
@@ -55,21 +57,18 @@ export function InviteQrSheet({
               weight="semiBold"
               style={activityWorldStyles.title}
             />
-            <Text
-              text="Scan with a phone camera to visit this island in the browser."
-              style={activityWorldStyles.body}
-            />
+            <Text text={translate("activity:scan")} style={activityWorldStyles.body} />
             <View
               style={styles.qr}
               accessibilityRole="image"
-              accessibilityLabel="Island invite QR code"
+              accessibilityLabel={translate("activity:inviteQR")}
             >
               <PixelArtSprite art={art} scale={scale} style={styles.qrPaper} />
             </View>
             <Text text={url} selectable style={styles.link} />
-            {copyStatus !== "" && (
+            {copyStatus && (
               <Text
-                text={copyStatus}
+                tx={copyStatus}
                 accessibilityLiveRegion="polite"
                 role="status"
                 style={activityWorldStyles.body}
@@ -77,12 +76,16 @@ export function InviteQrSheet({
             )}
             <View style={styles.actions}>
               <WorldButton
-                text="Copy link"
+                text={translate("activity:copyLink")}
                 preset="filled"
                 style={styles.action}
                 onPress={copyLink}
               />
-              <WorldButton text="Close" style={styles.action} onPress={onClose} />
+              <WorldButton
+                text={translate("actions:close")}
+                style={styles.action}
+                onPress={onClose}
+              />
             </View>
             {memberCount !== undefined && (
               <InviteRosterStatus count={memberCount} arrival={arrival} avatar={arrivalAvatar} />

@@ -1,3 +1,5 @@
+import type { TxKeyPath } from "@/i18n"
+import { translate } from "@/i18n/translate"
 /**
  * Words for finishing a milestone. "I was there" only fits a meetup; reading a chapter or
  * logging a run needs its own verb. Scheduled windows are meetups, so they check in.
@@ -9,68 +11,75 @@ export type CompletionCopy = {
   busy: string
   /** After: "You've read it". */
   done: string
-  /** Stored as the log's title. */
+  /** The API stores this canonical title, not the translated button label. */
   logTitle: string
   /** Placeholder for a new milestone's name. */
   placeholder: string
 }
 
-const byUnit: Partial<Record<string, Omit<CompletionCopy, "busy">>> = {
+type CopyKeys = Record<Exclude<keyof CompletionCopy, "busy">, TxKeyPath>
+const byUnit: Partial<Record<string, CopyKeys>> = {
   chapters: {
-    action: "Mark as read",
-    done: "You've read it",
-    logTitle: "Read it",
-    placeholder: "e.g. Chapters 1–3",
+    action: "complete:markRead",
+    done: "complete:readDone",
+    logTitle: "complete:read",
+    placeholder: "complete:chapters",
   },
   pages: {
-    action: "Mark as read",
-    done: "You've read it",
-    logTitle: "Read it",
-    placeholder: "e.g. First essay",
+    action: "complete:markRead",
+    done: "complete:readDone",
+    logTitle: "complete:read",
+    placeholder: "complete:essay",
   },
   episodes: {
-    action: "Mark as watched",
-    done: "You've watched it",
-    logTitle: "Watched it",
-    placeholder: "e.g. Episodes 1–2",
+    action: "complete:markWatched",
+    done: "complete:watchedDone",
+    logTitle: "complete:watched",
+    placeholder: "complete:episodes",
   },
   km: {
-    action: "I did it",
-    done: "You did it",
-    logTitle: "Did it",
-    placeholder: "e.g. First 5 km",
+    action: "complete:didIt",
+    done: "complete:didDone",
+    logTitle: "complete:did",
+    placeholder: "complete:km",
   },
   lessons: {
-    action: "Mark lesson done",
-    done: "Lesson done",
-    logTitle: "Lesson done",
-    placeholder: "e.g. Lesson 1",
+    action: "complete:markLesson",
+    done: "complete:lesson",
+    logTitle: "complete:lesson",
+    placeholder: "complete:lessonHint",
   },
   minutes: {
-    action: "Log my practice",
-    done: "Practice logged",
-    logTitle: "Practised",
-    placeholder: "e.g. First week",
+    action: "complete:logPractice",
+    done: "complete:practiceDone",
+    logTitle: "complete:practice",
+    placeholder: "complete:week",
   },
 }
 
-const generic: Omit<CompletionCopy, "busy"> = {
-  action: "Mark as done",
-  done: "You're done",
-  logTitle: "Done",
-  placeholder: "e.g. First step",
+const generic: CopyKeys = {
+  action: "complete:markDone",
+  done: "complete:doneDone",
+  logTitle: "complete:done",
+  placeholder: "complete:step",
 }
 
-const checkIn: Omit<CompletionCopy, "busy"> = {
-  action: "Check in",
-  done: "You're checked in",
-  logTitle: "Checked in",
-  placeholder: "e.g. Game night",
+const checkIn: CopyKeys = {
+  action: "complete:checkIn",
+  done: "complete:checkDone",
+  logTitle: "complete:checkedIn",
+  placeholder: "complete:game",
 }
 
 export function completionCopy(unit: string | undefined, scheduled: boolean): CompletionCopy {
   const copy = scheduled ? checkIn : ((unit ? byUnit[unit] : undefined) ?? generic)
-  return { ...copy, busy: "Saving…" }
+  return {
+    action: translate(copy.action),
+    done: translate(copy.done),
+    placeholder: translate(copy.placeholder),
+    logTitle: translate(copy.logTitle, { lng: "en" }),
+    busy: translate("actions:saving"),
+  }
 }
 
 /** Units worth asking "how much?" for. Sessions and steps are always one at a time. */

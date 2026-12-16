@@ -16,6 +16,7 @@ import type { Avatar } from "@/components/pixel-world/avatars"
 import { avatarThumbnailScale } from "@/components/pixel-world/detailedAvatars"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
+import { translate } from "@/i18n/translate"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import { useWideLayout } from "@/utils/useWideLayout"
 
@@ -129,8 +130,12 @@ export function HomeBaseInfoSheet({
 
   const stats = [
     memberCountLabel(members.length),
-    `${activityCount} ${activityCount === 1 ? "activity" : "activities"}`,
-    ...(placedCount > 0 ? [`${placedCount} ${placedCount === 1 ? "keepsake" : "keepsakes"}`] : []),
+    `${activityCount} ${activityCount === 1 ? translate("island:activity") : translate("island:activities")}`,
+    ...(placedCount > 0
+      ? [
+          `${placedCount} ${placedCount === 1 ? translate("island:keepsake") : translate("island:keepsakes")}`,
+        ]
+      : []),
   ].join(" · ")
 
   return (
@@ -157,7 +162,7 @@ export function HomeBaseInfoSheet({
               <PixelArtSprite art={lighthouseCrestArt} scale={2.2} />
             </View>
             <View style={styles.headerText}>
-              <Text text="HOME BASE" style={worldEyebrow} />
+              <Text text={translate("island:home")} style={worldEyebrow} />
               <Text
                 testID="homebase-name"
                 text={homebase.name}
@@ -170,7 +175,7 @@ export function HomeBaseInfoSheet({
               testID="homebase-info-close"
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Close home base details"
+              accessibilityLabel={translate("island:closeInfo")}
               onPress={onClose}
               style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
             >
@@ -186,7 +191,7 @@ export function HomeBaseInfoSheet({
                   <PixelArtSprite art={oakSprigArt} scale={2} />
                   <Text
                     testID="homebase-starter-oak"
-                    text="Oak planted"
+                    text={translate("island:planted")}
                     weight="medium"
                     style={styles.oakText}
                   />
@@ -210,7 +215,7 @@ export function HomeBaseInfoSheet({
                         item={{
                           id: avatar.key,
                           name: avatar.name,
-                          category: "Friends",
+                          category: translate("actions:friends"),
                           artifact: avatar.frames.idle,
                         }}
                         scale={avatarThumbnailScale(avatar, 2.3)}
@@ -230,7 +235,7 @@ export function HomeBaseInfoSheet({
 
           {expansions.length > 0 && onSelectZone && (
             <View style={styles.section}>
-              <Text text="YOUR ISLAND" style={worldEyebrow} />
+              <Text text={translate("island:yours")} style={worldEyebrow} />
               <IslandMapCard
                 expansions={expansions}
                 onSelectZone={(zone) => {
@@ -243,7 +248,7 @@ export function HomeBaseInfoSheet({
 
           {bases.length > 1 && (
             <View style={styles.section}>
-              <Text text="SAIL TO ANOTHER ISLAND" style={worldEyebrow} />
+              <Text text={translate("island:travel")} style={worldEyebrow} />
               <IslandSwitcher
                 bases={bases}
                 focusedId={homebase.id}
@@ -259,7 +264,7 @@ export function HomeBaseInfoSheet({
           <Pressable
             testID="homebase-recenter"
             accessibilityRole="button"
-            accessibilityLabel="Recenter on your friends"
+            accessibilityLabel={translate("island:recenter")}
             onPress={() => {
               onRecenter()
               onClose()
@@ -267,7 +272,7 @@ export function HomeBaseInfoSheet({
             style={({ pressed }) => [styles.recenterButton, pressed && styles.recenterPressed]}
           >
             <PixelArtSprite art={compassArt} scale={2} />
-            <Text text="Recenter on your friends" weight="medium" style={styles.recenterText} />
+            <Text text={translate("island:recenter")} weight="medium" style={styles.recenterText} />
           </Pressable>
         </ScrollView>
       </Animated.View>

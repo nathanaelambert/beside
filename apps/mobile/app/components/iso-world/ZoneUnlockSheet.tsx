@@ -14,6 +14,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { PixelArtSprite } from "@/components/BesideMark"
 import { Text } from "@/components/Text"
+import type { TxKeyPath } from "@/i18n"
+import { zoneCopy } from "@/i18n/catalog"
+import { translate } from "@/i18n/translate"
 import { world, worldEyebrow, worldShape } from "@/theme/world"
 import { useWideLayout } from "@/utils/useWideLayout"
 
@@ -29,31 +32,32 @@ import { bitmapImage, sampling } from "./skia"
 import { wideSheet } from "./wideSheet"
 import { landmarkSilhouette, landmarkSprite } from "./wildsArt"
 
-export const zoneLandmarkName: Record<ExpansionZoneId, string> = {
-  "driftwood-cove": "Shipwreck ribs",
-  "mossback-rise": "Standing-stone arch",
-  "gull-point": "Signal beacon",
+export const zoneLandmarkName: Record<ExpansionZoneId, TxKeyPath> = {
+  "driftwood-cove": "island:wreck",
+  "mossback-rise": "island:arch",
+  "gull-point": "island:beacon",
 }
 
-const zoneFeature: Record<ExpansionZoneId, string> = {
-  "driftwood-cove": "Dunes & a sandy cove",
-  "mossback-rise": "Sunlit stone terraces",
-  "gull-point": "Sea stacks & heath",
+const zoneFeature: Record<ExpansionZoneId, TxKeyPath> = {
+  "driftwood-cove": "island:dunes",
+  "mossback-rise": "island:terraces",
+  "gull-point": "island:heath",
 }
 
-const zoneName = (id: ExpansionZoneId) => EXPANSION_ZONES.find((zone) => zone.id === id)?.name ?? id
+const zoneName = (id: ExpansionZoneId) =>
+  zoneCopy(EXPANSION_ZONES.find((zone) => zone.id === id)!).name
 
 export function requirementLabel(requirement: ExpansionRequirementProgress) {
   const n = requirement.required
   switch (requirement.kind) {
     case "starterOak":
-      return "Plant the starter oak"
+      return translate("island:starter")
     case "earnedRewards":
-      return n === 1 ? "Earn a keepsake together" : `Earn ${n} keepsakes together`
+      return n === 1 ? translate("island:earnOne") : translate("island:earn", { amount: n })
     case "placedRewards":
-      return n === 1 ? "Place a keepsake on the island" : `Place ${n} keepsakes on the island`
+      return n === 1 ? translate("island:placeOne") : translate("island:placeMany", { amount: n })
     default:
-      return `Clear ${zoneName(requirement.zoneId)} first`
+      return translate("island:clearFirst", { zone: zoneName(requirement.zoneId) })
   }
 }
 
@@ -118,7 +122,10 @@ function ZonePreview({
       testID="zone-preview"
     >
       {width > 0 && (
-        <Canvas style={{ width, height }} accessibilityLabel={`A glimpse of ${zone.name}`}>
+        <Canvas
+          style={{ width, height }}
+          accessibilityLabel={translate("island:glimpse", { zone: zoneCopy(zone).name })}
+        >
           <Group
             transform={[
               { translateX: Math.round(width / 2 - cx * scale) },
@@ -214,9 +221,9 @@ export function ZoneUnlockSheet({
   const { met, total } = requirementSteps(expansion)
   const unmet = expansion.requirements.find(({ current, required }) => current < required)
   const chips = [
-    zoneFeature[zone.id],
-    zoneLandmarkName[zone.id],
-    `${plantableSpots} plantable spots`,
+    translate(zoneFeature[zone.id]),
+    translate(zoneLandmarkName[zone.id]),
+    translate("island:spots", { amount: plantableSpots }),
   ]
 
   return (
@@ -242,12 +249,12 @@ export function ZoneUnlockSheet({
             </View>
             <View style={styles.headerText}>
               <Text
-                text={`${zone.subtitle.toUpperCase()} · ${eligible ? "READY TO CLEAR" : "OVERGROWN"}`}
+                text={`${zoneCopy(zone).subtitle.toUpperCase()} · ${eligible ? translate("island:ready") : translate("island:overgrown")}`}
                 style={worldEyebrow}
               />
               <Text
                 testID="zone-unlock-name"
-                text={zone.name}
+                text={zoneCopy(zone).name}
                 weight="semiBold"
                 accessibilityRole="header"
                 style={styles.title}
@@ -257,7 +264,7 @@ export function ZoneUnlockSheet({
               testID="zone-unlock-close"
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={`Close ${zone.name}`}
+              accessibilityLabel={translate("island:closeZone", { zone: zoneCopy(zone).name })}
               onPress={onClose}
               style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
             >
@@ -276,10 +283,10 @@ export function ZoneUnlockSheet({
             </View>
           </View>
 
-          <Text text={zone.flavorText} style={styles.flavor} />
+          <Text text={zoneCopy(zone).flavorText} style={styles.flavor} />
 
           <View style={styles.section}>
-            <Text text="WHAT'S WAITING" style={worldEyebrow} />
+            <Text text={translate("island:waiting")} style={worldEyebrow} />
             <View style={styles.chips}>
               {chips.map((chip) => (
                 <View key={chip} style={styles.chip}>
@@ -291,7 +298,7 @@ export function ZoneUnlockSheet({
           </View>
 
           <View style={styles.section}>
-            <Text text={`TO CLEAR THE TRAIL · ${met}/${total}`} style={worldEyebrow} />
+            <Text text={translate("island:trail", { done: met, total })} style={worldEyebrow} />
             {expansion.requirements.map((requirement, index) => {
               const done = requirement.current >= requirement.required
               return (
@@ -299,7 +306,11 @@ export function ZoneUnlockSheet({
                   key={index}
                   style={styles.requirement}
                   testID={`zone-requirement-${requirement.kind}`}
-                  accessibilityLabel={`${requirementLabel(requirement)}: ${Math.min(requirement.current, requirement.required)} of ${requirement.required}`}
+                  accessibilityLabel={translate("island:requirement", {
+                    label: requirementLabel(requirement),
+                    done: Math.min(requirement.current, requirement.required),
+                    total: requirement.required,
+                  })}
                 >
                   <View style={styles.requirementTop}>
                     <Text
@@ -325,14 +336,14 @@ export function ZoneUnlockSheet({
             <Pressable
               testID="zone-unlock-confirm"
               accessibilityRole="button"
-              accessibilityLabel={`Clear the trail to ${zone.name}`}
+              accessibilityLabel={translate("island:clearTo", { zone: zoneCopy(zone).name })}
               disabled={busy}
               onPress={onUnlock}
               style={({ pressed }) => [styles.primary, (pressed || busy) && styles.primaryPressed]}
             >
               <PixelArtSprite art={trailArt} scale={2} />
               <Text
-                text={busy ? "Clearing the trail…" : "Clear the trail"}
+                text={busy ? translate("island:clearing") : translate("island:clear")}
                 weight="semiBold"
                 style={styles.primaryText}
               />
@@ -341,7 +352,10 @@ export function ZoneUnlockSheet({
             <View style={styles.lockedStrip} testID="zone-unlock-locked">
               <PixelArtSprite art={padlockArt} scale={2} />
               <Text
-                text={`${total - met} ${total - met === 1 ? "step" : "steps"} to go${unmet ? ` · ${requirementLabel(unmet)}` : ""}`}
+                text={translate(total - met === 1 ? "island:stepLeft" : "island:stepsLeft", {
+                  amount: total - met,
+                  hint: unmet ? ` · ${requirementLabel(unmet)}` : "",
+                })}
                 style={styles.lockedText}
               />
             </View>

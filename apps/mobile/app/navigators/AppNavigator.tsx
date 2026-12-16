@@ -16,6 +16,8 @@ import { ACTIVITY_PAGE_MAX_WIDTH, AVATAR_EDITOR_MAX_WIDTH, PageFrame } from "@/c
 import { Text } from "@/components/Text"
 import Config from "@/config"
 import { useAuth } from "@/context/AuthContext"
+import { useLanguageEnvironment } from "@/i18n/language"
+import { translate } from "@/i18n/translate"
 import { ActivitiesScreen } from "@/screens/ActivitiesScreen"
 import { ActivityCreateScreen } from "@/screens/ActivityCreateScreen"
 import { ActivityDetailScreen } from "@/screens/ActivityDetailScreen"
@@ -120,6 +122,7 @@ const AppStack = () => {
 }
 
 export const AppNavigator = (props: NavigationProps) => {
+  useLanguageEnvironment()
   const { isRestoring, restoreError, retryRestore } = useAuth()
   const {
     navigationTheme,
@@ -138,12 +141,15 @@ export const AppNavigator = (props: NavigationProps) => {
         {isRestoring ? (
           <>
             <BesideMark scale={4} />
-            <ActivityIndicator accessibilityLabel="Restoring session" color={colors.tint} />
+            <ActivityIndicator
+              accessibilityLabel={translate("actions:restoring")}
+              color={colors.tint}
+            />
           </>
         ) : (
           <>
             <Text text={restoreError} accessibilityRole="alert" />
-            <Button text="Try again" onPress={retryRestore} />
+            <Button text={translate("actions:retry")} onPress={retryRestore} />
           </>
         )}
       </View>

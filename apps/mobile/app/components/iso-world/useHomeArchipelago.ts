@@ -9,6 +9,7 @@ import {
 } from "@beside/api-client"
 import { useFocusEffect } from "@react-navigation/native"
 
+import { useMessage } from "@/i18n/useMessage"
 import { besideApi } from "@/services/api/beside"
 import { selectHomebase } from "@/services/api/homebase"
 import { loadString, saveString } from "@/utils/storage"
@@ -61,7 +62,7 @@ export function useHomeArchipelago(
   const [focusedId, setFocusedId] = useState<string>()
   const [busy, setBusy] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useMessage()
   const gardenRevisions = useRef(new Map<string, number>())
   const gardenRequests = useRef(new Map<string, number>())
   // Earliest sprout-to-young time per build, so refreshes and moves never shrink a plant.
@@ -145,8 +146,8 @@ export function useHomeArchipelago(
                 if (active)
                   setError(
                     e instanceof ApiError && e.status === 404
-                      ? "This home base is no longer available. Please try again."
-                      : "We couldnâ€™t load garden decorations. Please try again.",
+                      ? "island:unavailable"
+                      : "island:loadDecorations",
                   )
                 return [base.id, undefined] as const
               }
@@ -178,7 +179,7 @@ export function useHomeArchipelago(
         .catch(() => {
           if (active) {
             setData(null)
-            setError("We couldnâ€™t open your home base. Please try again.")
+            setError("island:openError")
           }
         })
         .finally(() => {
@@ -191,7 +192,7 @@ export function useHomeArchipelago(
         active = false
         subscription.remove()
       }
-    }, [attempt, storageKey, focusIsland]),
+    }, [attempt, storageKey, focusIsland, setError]),
   )
 
   // Every writer owns one home base and one revision. Late refreshes and older writes

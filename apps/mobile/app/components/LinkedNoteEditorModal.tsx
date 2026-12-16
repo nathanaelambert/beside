@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { StyleSheet, View } from "react-native"
 
+import { translate } from "@/i18n/translate"
 import { world, worldShape } from "@/theme/world"
 
 import { activityWorldStyles, WorldButton, WorldTextField } from "./ActivityWorld"
@@ -52,13 +53,13 @@ export function LinkedNoteEditorModal({
   const footer = confirmingDelete ? (
     <>
       <WorldButton
-        text="Keep note"
+        text={translate("activity:keepNote")}
         testID="linked-note-delete-cancel"
         disabled={busy}
         onPress={() => setConfirmingDelete(false)}
       />
       <WorldButton
-        text="Delete"
+        text={translate("actions:delete")}
         preset="filled"
         testID="linked-note-delete-confirm"
         disabled={busy}
@@ -70,8 +71,8 @@ export function LinkedNoteEditorModal({
     <>
       {initialBody && onDelete ? (
         <WorldButton
-          text="Delete"
-          accessibilityLabel="Delete note"
+          text={translate("actions:delete")}
+          accessibilityLabel={translate("activity:deleteNote")}
           preset="filled"
           testID="linked-note-delete"
           disabled={busy}
@@ -80,9 +81,14 @@ export function LinkedNoteEditorModal({
         />
       ) : null}
       <View style={styles.spacer} />
-      <WorldButton text="Cancel" testID="linked-note-cancel" disabled={busy} onPress={cancel} />
       <WorldButton
-        text={busy ? "Saving…" : "Save"}
+        text={translate("actions:cancel")}
+        testID="linked-note-cancel"
+        disabled={busy}
+        onPress={cancel}
+      />
+      <WorldButton
+        text={busy ? translate("actions:saving") : translate("actions:save")}
         preset="filled"
         style={styles.primary}
         testID="linked-note-save"
@@ -95,7 +101,7 @@ export function LinkedNoteEditorModal({
   return (
     <WorldModal
       visible={visible}
-      title={`Your note · ${milestoneName}`}
+      title={translate("activity:yourNoteFor", { milestone: milestoneName })}
       onRequestClose={cancel}
       dismissOnBackdropPress={false}
       footer={footer}
@@ -103,8 +109,8 @@ export function LinkedNoteEditorModal({
     >
       <WorldTextField
         testID="linked-note-input"
-        accessibilityLabel="Your note"
-        placeholder="Leave a note for everyone who made it here"
+        accessibilityLabel={translate("activity:yourNote")}
+        placeholder={translate("activity:leaveNote")}
         value={draft}
         onChangeText={setDraft}
         multiline
@@ -119,7 +125,7 @@ export function LinkedNoteEditorModal({
       ) : null}
       {confirmingDelete ? (
         <Text
-          text="Delete your note? Others will no longer see it."
+          text={translate("activity:confirmDelete")}
           testID="linked-note-delete-prompt"
           style={activityWorldStyles.body}
         />
