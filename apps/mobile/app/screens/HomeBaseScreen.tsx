@@ -41,7 +41,11 @@ import {
   rewardKey,
 } from "@/components/iso-world/homeWorld"
 import { introWalkSpot } from "@/components/iso-world/introWalkSpot"
-import { arrivalAnnouncement, IslandRosterBadge } from "@/components/iso-world/IslandArrival"
+import {
+  arrivalAnnouncement,
+  IslandRosterBadge,
+  IslandVersionBadge,
+} from "@/components/iso-world/IslandArrival"
 import { IslandDetailCard } from "@/components/iso-world/IslandDetailCard"
 import type { FixtureKind } from "@/components/iso-world/islandFixturesArt"
 import {
@@ -89,6 +93,7 @@ import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { world, worldShape } from "@/theme/world"
+import { appVersion } from "@/utils/appVersion"
 import { firstName, namesLabel, rewardMemory } from "@/utils/rewardChoice"
 
 type PlacementTarget =
@@ -235,6 +240,7 @@ function HomeIslandScreen({
   const [accountAction, setAccountAction] = useState<{ run?: () => void } | null>(null)
   const [boardDraft, setBoardDraft] = useState<string>()
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>()
+  const [creatingHomebase, setCreatingHomebase] = useState(false)
   const [zoneSheet, setZoneSheet] = useState<ExpansionZoneId>()
   const [unlocking, setUnlocking] = useState(false)
   const [zoneError, setZoneError] = useState("")
@@ -247,6 +253,7 @@ function HomeIslandScreen({
     dismissWalk()
     setOpenFixture(undefined)
     setActiveSheet(undefined)
+    setCreatingHomebase(false)
     setZoneSheet(undefined)
     setAccountAction({ run })
   }
@@ -266,6 +273,7 @@ function HomeIslandScreen({
     buildStatus,
     focusIsland,
     beginGardenUpdate,
+    addHomebase,
     busy,
     refreshing,
     error,
@@ -305,6 +313,7 @@ function HomeIslandScreen({
       setWalkTap(undefined)
       setOpenFixture(undefined)
       setActiveSheet(undefined)
+      setCreatingHomebase(false)
       setGardenError("")
       return () => {
         viewSession.current = undefined
@@ -407,7 +416,6 @@ function HomeIslandScreen({
     [islands, homebase?.id, feet, myAvatar],
   )
 
-  void focusIsland
   const voyage = passage
 
   function sailTo(id: string) {
@@ -416,11 +424,32 @@ function HomeIslandScreen({
     setWalkTap(undefined)
     setOpenFixture(undefined)
     setActiveSheet(undefined)
+    setCreatingHomebase(false)
     setZoneSheet(undefined)
     setPlanting(undefined)
     setGardenError("")
     setFocus(undefined)
     startPassage(id)
+  }
+
+  async function createHomebase(name: string) {
+    const session = viewSession.current
+    const created = await besideApi.createHomebase(name)
+    await addHomebase(created)
+    if (viewSession.current !== session) return
+    setCreatingHomebase(false)
+    setSelectedKey(undefined)
+    setWalkTap(undefined)
+    setOpenFixture(undefined)
+    setActiveSheet(undefined)
+    setZoneSheet(undefined)
+    setPlanting(undefined)
+    setGardenError("")
+    setFocus(undefined)
+    if (!startPassage(created.id)) {
+      focusIsland(created.id)
+      navigation.setParams({ connectionId: created.id })
+    }
   }
 
   const selected = avatars?.find((avatar) => avatar.key === selectedKey)
@@ -845,6 +874,7 @@ function HomeIslandScreen({
     }
     if (kind === "lighthouse") {
       setOpenFixture(undefined)
+      setCreatingHomebase(false)
       setActiveSheet("lighthouse")
       return
     }
@@ -1287,13 +1317,18 @@ function HomeIslandScreen({
               accessibilityLabel={`${homebase.name}, an island garden. ${members.length} members: ${members.map((member) => member.name).join(", ")}. ${islands.length > 1 ? "Tap the lighthouse to sail to another island. " : ""}${expansions.some(({ status }) => status !== "unlocked") ? "Tap a misty trail to see what it takes to clear it. " : ""}${editing ? `Tap a marked lawn tile to preview the ${placingItem?.name ?? "oak"}, or use Suggest spot.` : "Drag to explore, pinch to zoom. Tap the bulletin board for activities, lighthouse for home base details, mailbox to invite, dock crate to plant or place keepsakes, free lawn to move, your avatar for profile and account, or a friend or reward to learn about it."}`}
             />
             {!editing && !voyage && !showInvite && !activeSheet && !zoneSheet && !accountAction && (
-              <IslandRosterBadge
-                count={members.length}
-                arrival={arrival}
-                top={Math.max(16, insets.top + 8)}
-                disabled={!canInteractWorld}
-                onPress={() => activateFixture("lighthouse")}
-              />
+              <>
+                {!worldGuide && (
+                  <IslandVersionBadge version={appVersion} top={Math.max(16, insets.top + 8)} />
+                )}
+                <IslandRosterBadge
+                  count={members.length}
+                  arrival={arrival}
+                  top={Math.max(16, insets.top + 8)}
+                  disabled={!canInteractWorld}
+                  onPress={() => activateFixture("lighthouse")}
+                />
+              </>
             )}
             {(editing || voyage) && (
               <View
@@ -1543,14 +1578,26 @@ function HomeIslandScreen({
           hasOak={!!oak}
           travelDisabled={!!voyage || walking || savingOak || busy}
           expansions={expansions}
+          creating={creatingHomebase}
           onSelectZone={openZone}
           onTravel={sailTo}
+          onStartCreate={() =>
+            requireAccount(() => {
+              setActiveSheet("lighthouse")
+              setCreatingHomebase(true)
+            })
+          }
+          onCancelCreate={() => setCreatingHomebase(false)}
+          onCreateHomebase={createHomebase}
           onRecenter={() => {
             setFocus(undefined)
             setZoom(undefined)
             setCameraReset((value) => value + 1)
           }}
-          onClose={() => setActiveSheet(undefined)}
+          onClose={() => {
+            setCreatingHomebase(false)
+            setActiveSheet(undefined)
+          }}
         />
       )}
 

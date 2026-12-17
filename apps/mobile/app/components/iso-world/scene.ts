@@ -13,7 +13,7 @@ import { traitsOf } from "@beside/rewards/traits"
 
 import { JETTY, jetty } from "./archipelagoProps"
 import { bayCottageArt } from "./bayCottageArt"
-import { hash, noise, type Bitmap } from "./bitmap"
+import { hash, type Bitmap } from "./bitmap"
 import { islandArt } from "./catalogArt"
 import { islandSurface } from "./coastPaint"
 import { coastProps, coastPropSprite } from "./coastProps"
@@ -27,7 +27,6 @@ import {
 } from "./cottageGrowthArt"
 import type { FoliageKind } from "./foliageWind"
 import { jettyTimberGrade } from "./harborArt"
-import { biomeFields, fieldAt } from "./islandBiomes"
 import {
   bulletinBoardSprite,
   deliveryCrateSprite,
@@ -52,7 +51,7 @@ import {
 } from "./projection"
 import type { Sprite } from "./props"
 import { upgradedRewardArt } from "./rewardArt"
-import { rasterSignedDistance, sampleIndex, terrainRaster, zoneOfIndex } from "./terrainRaster"
+import { rasterSignedDistance, sampleIndex, terrainRaster } from "./terrainRaster"
 import { islandTileMap, tileAt, tileMapFromRows, type TileMap } from "./tilemap"
 import type { TreeFamilyId } from "./treeFamilyArt"
 import { landmarkSprite, overgrowthSprite, trailheadBarrier, type OvergrowthKind } from "./wildsArt"
@@ -691,35 +690,14 @@ export function islandLiftAt(u: number, v: number) {
   return index < 0 ? -14 : r.H[index]!
 }
 
-/** The core's four corners, and the direction that points out of the meadow at each. */
-const coreCorners = [
-  { col: 0, row: 0, du: -1, dv: -1 },
-  { col: 17, row: 0, du: 1, dv: -1 },
-  { col: 0, row: 14, du: -1, dv: 1 },
-  { col: 17, row: 14, du: 1, dv: 1 },
-] as const
-
-/**
- * Natural outliers that break the woodland ring's silhouette at its corners: a tree pushed out to
- * the corner of each corner woods cell and one bush beside the north-east corner. Every trunk sits
- * on a woods cell, never on plantable lawn, a path or a walkable cell.
- */
+/** New home bases start plain with no pre-placed rim trees so members can decorate freely. */
 export const RIM_OUTLIERS: readonly {
   col: number
   row: number
   u: number
   v: number
   kind: "pine-tree" | "oak-tree" | "bush"
-}[] = [
-  ...coreCorners.map(({ col, row, du, dv }, index) => ({
-    col,
-    row,
-    u: col + 0.5 + du * 0.3,
-    v: row + 0.5 + dv * 0.3,
-    kind: index % 3 === 1 ? ("oak-tree" as const) : ("pine-tree" as const),
-  })),
-  { col: 16, row: 0, u: 16.55, v: 0.25, kind: "bush" },
-]
+}[] = []
 
 export interface RimTreeSpot {
   key: string
@@ -729,84 +707,15 @@ export interface RimTreeSpot {
 }
 
 /**
- * Where the woodland canopy stands on the meadow's rim (and, once Mossback is discovered, at the
- * foot of its risers). Shared by the scene and the mini-map's tree crowns.
+ * Shared by the scene and mini-map. Home bases start clear of non-removable rim trees so
+ * members shape their island's vibe with the starter oak and earned keepsakes.
  */
 export function rimTreeSpots(
-  map: TileMap,
-  variantSeed = 0,
-  unlocked: ReadonlySet<ExpansionZoneId> = new Set(),
+  _map: TileMap,
+  _variantSeed = 0,
+  _unlocked: ReadonlySet<ExpansionZoneId> = new Set(),
 ): RimTreeSpot[] {
-  const result: RimTreeSpot[] = []
-  const salt = floor(variantSeed * 1000000)
-  const outlierCells = new Set(RIM_OUTLIERS.map(({ col, row }) => `${col}:${row}`))
-  for (const tile of map.tiles) {
-    const { col, row } = tile
-    if (outlierCells.has(`${col}:${row}`)) continue
-    const roll = variantSeed ? hash(col, row, salt) : tile.seed
-    let chance = 0
-    if (tile.kind === "forest") {
-      // Asymmetric groves of 3-6 trees separated by open mossy glades, never an even row: a
-      // broad grove field decides where the woods gather, and the sunlit clearing's own glades
-      // stay open. Thin along the south rim so the coast opens up.
-      const grove = noise(col + 0.5, row + 0.5, 2.6, 57) * 0.8 + hash(col, row, 58) * 0.2
-      const glade = fieldAt(biomeFields(), biomeFields().lawn, col + 0.5, row + 0.5) > 0.3
-      const south = row >= 13 ? (col <= 1 || col >= 16 ? 0.55 : 0.25) : 1
-      chance = (grove > 0.47 ? 0.95 : grove > 0.4 ? 0.5 : 0.06) * south * (glade ? 0.25 : 1)
-    } else if (tile.kind === "sand") {
-      const zone =
-        zoneOfIndex[terrainRaster().zone[sampleIndex(terrainRaster(), col + 0.5, row + 0.5)] ?? 0]
-      const inland = rasterSignedDistance(terrainRaster(), col + 0.5, row + 0.5) > 1.1
-      // Wild trees are part of what clearing Mossback's trail reveals.
-      if (zone === "mossback-rise" && unlocked.has(zone) && inland && tile.lift >= 0) chance = 0.5
-    }
-    if (roll >= chance) continue
-    // Keep each trailhead's barrier in the open.
-    if (
-      EXPANSION_ZONES.some(
-        ({ trailhead }) =>
-          Math.abs(trailhead.u - col - 0.5) < 1.6 && Math.abs(trailhead.v - row - 0.5) < 1.6,
-      )
-    )
-      continue
-    // Up to ±0.35 tile off the cell centre: the trunk always stays on its own woods cell.
-    const jitterU = (hash(col, row, 51 + salt) - 0.5) * 0.7
-    const jitterV = (hash(col, row, 52 + salt) - 0.5) * 0.7
-    result.push({
-      key: `prop-${col}-${row}`,
-      itemId: tile.kind === "sand" || hash(col, row, 53 + salt) > 0.45 ? "pine-tree" : "oak-tree",
-      u: col + 0.5 + jitterU,
-      v: row + 0.5 + jitterV,
-    })
-  }
-  for (const [index, { u, v, kind }] of RIM_OUTLIERS.entries())
-    if (kind !== "bush") result.push({ key: `outlier-${index}`, itemId: kind, u, v })
-  return result
-}
-
-/** Woodland canopy on the meadow's rim and wild trees at the foot of Mossback's risers. */
-function rimTreeDrawables(
-  map: TileMap,
-  frame: MapFrame,
-  variantSeed: number,
-  unlocked: ReadonlySet<ExpansionZoneId>,
-): Drawable[] {
-  const result: Drawable[] = []
-  for (const { key, itemId, u, v } of rimTreeSpots(map, variantSeed, unlocked)) {
-    const tree = itemDrawable(frame, map, key, itemId, u, v, { hit: undefined })
-    if (tree) result.push(tree)
-  }
-  RIM_OUTLIERS.forEach(({ u, v, kind }, index) => {
-    if (kind !== "bush") return
-    result.push(
-      spriteDrawable(frame, `outlier-${index}`, overgrowthSprite("bush", 0.4, "gull-point"), {
-        u,
-        v,
-        lift: 0,
-      }),
-    )
-  })
-  return result
+  return []
 }
 
 /** Coastal props; those on an expansion's land wait for it to be discovered. */
@@ -931,7 +840,6 @@ export const homeAvatarY = (y: number) => 135 + (y - 147) / 2
 export function buildHomeScene({
   avatars,
   items,
-  variantSeed = 0,
   fixtures,
   expansions = lockedZones,
 }: HomeSceneInput) {
@@ -963,7 +871,6 @@ export function buildHomeScene({
     zones.filter(({ status }) => status === "unlocked").map(({ zoneId }) => zoneId),
   )
   const drawables: Drawable[] = [
-    ...rimTreeDrawables(map, frame, variantSeed, unlocked),
     ...coastPropDrawables(frame, unlocked),
     ...zoneDrawables(frame, zones),
     ...fixtureDrawables(frame, map, fixtures),

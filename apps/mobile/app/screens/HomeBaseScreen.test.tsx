@@ -22,6 +22,7 @@ import { useAuth, type AuthContextType } from "@/context/AuthContext"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { ThemeProvider } from "@/theme/context"
+import { appVersion } from "@/utils/appVersion"
 
 import { HomeBaseScreen } from "./HomeBaseScreen"
 
@@ -76,6 +77,7 @@ jest.mock("@/utils/storage", () => ({ loadString: () => null, saveString: jest.f
 jest.mock("@/services/api/beside", () => ({
   besideApi: {
     homebases: jest.fn(),
+    createHomebase: jest.fn(),
     state: jest.fn(),
     homebaseGarden: jest.fn(),
     homebaseLive: jest.fn(),
@@ -314,6 +316,9 @@ it("renders a full-bleed island without static header, dock or zoom chrome and w
   expect(screen.queryByTestId("homebase-invite")).toBeNull()
   expect(screen.queryByTestId("start-planting-oak")).toBeNull()
 
+  // Version badge sits alongside the roster badge on the island HUD.
+  expect(screen.getByTestId("homebase-version")).toHaveTextContent(`v${appVersion}`)
+
   // All 4 landmarks are on the island.
   for (const kind of ["lighthouse", "bulletin", "mailbox", "crate"] as const) {
     expect(focusedDrawables().some((d) => d.key === fixtureKey(kind))).toBe(true)
@@ -474,16 +479,18 @@ it("lets guests walk locally without an account prompt or a garden write", async
   expect(besideApi.plantStarterOak).not.toHaveBeenCalled()
 })
 
-it("ignores meadow cells occupied by a friend, scenery, fixtures, the starter oak or a reward", async () => {
+it("ignores meadow cells occupied by a friend, fixtures, the starter oak or a reward", async () => {
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
     ...plantedGarden,
     rewards: [rewardPlacement(tileCentre(7, 5))],
   })
   openScreen()
   await waitForWorld()
+  // Former native oak cell is now open walkable lawn.
+  tapTile(3, 5)
+  expect(canvasProps().walkAction).toBeDefined()
   for (const [col, row] of [
     [9, 8], // Bob
-    [3, 5], // Original meadow oak
     [6, 6], // Starter oak
     [7, 5], // Placed reward
     [9, 6], // Bulletin board
@@ -1804,4 +1811,64 @@ it("keeps planting inside unlocked land and opens the cove once its trail is cle
   } finally {
     restore()
   }
+})
+
+it("creates a new home base from the lighthouse sheet and sails to it", async () => {
+  const created: ApiHomebase = {
+    id: "cabin",
+    name: "Weekend cabin",
+    memberIds: ["alice"],
+    inviteCode: "cabin-code",
+  }
+  jest
+    .mocked(besideApi.createHomebase)
+    .mockRejectedValueOnce(new ApiError(500, "Server hiccup"))
+    .mockResolvedValueOnce(created)
+  jest
+    .mocked(besideApi.state)
+    .mockResolvedValueOnce(state)
+    .mockResolvedValue({
+      ...state,
+      connections: [...state.connections, { id: created.id, name: created.name }],
+      memberships: [
+        ...state.memberships,
+        { id: "member-cabin-alice", connectionId: created.id, userId: "alice" },
+      ],
+    })
+
+  const screen = openScreen()
+  await waitForWorld()
+  tapFixture("lighthouse")
+
+  fireEvent.press(screen.getByTestId("homebase-create-open"))
+  expect(screen.getByTestId("homebase-create-form")).toBeTruthy()
+  expect(screen.getByTestId("homebase-create-submit").props.accessibilityState.disabled).toBe(true)
+
+  fireEvent.changeText(screen.getByTestId("homebase-create-name"), "  Weekend cabin  ")
+  await act(async () => fireEvent.press(screen.getByTestId("homebase-create-submit")))
+  expect(besideApi.createHomebase).toHaveBeenCalledWith("Weekend cabin")
+  expect(screen.getByTestId("homebase-create-error")).toHaveTextContent("Server hiccup")
+
+  await act(async () => fireEvent.press(screen.getByTestId("homebase-create-submit")))
+  await waitFor(() => expect(screen.getByTestId("sea-passage")).toBeTruthy())
+  expect(screen.queryByTestId("homebase-info-sheet")).toBeNull()
+  skipPassage(screen)
+  expect(focusedName()).toBe("Weekend cabin")
+
+  tapFixture("lighthouse")
+  expect(screen.getByTestId("homebase-name")).toHaveTextContent("Weekend cabin")
+  expect(screen.getByRole("button", { name: `Sail to ${base.name}` })).toBeTruthy()
+})
+
+it("prompts a guest to save their account before creating a new home base", async () => {
+  const auth = jest.mocked(useAuth).getMockImplementation()!()
+  jest
+    .mocked(useAuth)
+    .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
+  const screen = openScreen()
+  await waitForWorld()
+  tapFixture("lighthouse")
+  fireEvent.press(screen.getByTestId("homebase-create-open"))
+  expect(screen.getByTestId("account-upgrade-sheet")).toBeTruthy()
+  expect(besideApi.createHomebase).not.toHaveBeenCalled()
 })

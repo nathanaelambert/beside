@@ -15,3 +15,12 @@ This block is written and re-added by `turbo` before repository-scoped commands 
 - Use an iPhone simulator running **iOS 27**, not the older iOS 18 runtime. `pnpm start`, `pnpm ios`, and `pnpm --filter mobile ios` select an available iOS 27 iPhone, preferring one already booted.
 - `pnpm dev --filter=mobile` and `pnpm --filter mobile start` use the same iOS default. `pnpm --filter mobile start:metro` starts only the development server.
 - An explicit `--device` argument overrides automatic simulator selection.
+
+## Versioning
+
+- The app version follows semantic versioning (`major.minor.patch`) in `apps/mobile/app.json` (`version`, kept in sync with `apps/mobile/package.json`) and is displayed on screen in the mobile/web app.
+- Every change to application behavior, UI, or code must bump the version number appropriately:
+  - **major**: breaking changes or major architectural/UX overhauls
+  - **minor**: new features or meaningful user-visible behavior changes
+  - **patch**: bug fixes, visual polish, or small internal improvements
+- Always report the resulting version number (e.g., `1.0.0 -> 1.1.0`) in your final summary so it is clear what version the change will produce once made or merged.

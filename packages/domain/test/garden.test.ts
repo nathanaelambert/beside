@@ -49,6 +49,8 @@ it("preserves every previously legal core placement, including the legacy fringe
   for (const point of original)
     assert.equal(checkMeadowPlacement(point), null, JSON.stringify(point));
   assert.equal(checkMeadowPlacement({ x: 216, y: 224 }), null);
+  // Former native tree spots are now open lawn for user-placed rewards.
+  assert.equal(checkMeadowPlacement({ x: 64, y: 88 }), null);
   assert.equal(checkMeadowPlacement({ x: 96, y: 136 }), "occupied");
   assert.equal(checkMeadowPlacement({ x: 144, y: 104 }), "occupied");
   assert.equal(

@@ -351,19 +351,10 @@ it("keeps every gameplay path exact while carrying each trail into its biome", (
     for (const { col, row } of trailhead.gateCells) expect(islandCellKind(col, row)).toBe("path")
 })
 
-it("keeps every rim tree trunk off plantable lawn, paths and walkable cells", () => {
-  const plantable = new Set(plantableTiles([], ALL_ZONES).map((c) => `${c.col}:${c.row}`))
-  const access = lawnAccess(homeIslandMap(), [], undefined, ALL_ZONES)
+it("starts the island clear of baked-in rim trees", () => {
   const spots = rimTreeSpots(homeIslandMap(), 0, new Set(ALL_ZONES))
-  expect(spots.length).toBeGreaterThan(30)
-  expect(RIM_OUTLIERS.length).toBeGreaterThanOrEqual(3)
-  expect(RIM_OUTLIERS.length).toBeLessThanOrEqual(5)
-  for (const { u, v } of [...spots, ...RIM_OUTLIERS]) {
-    const cell = { col: Math.floor(u), row: Math.floor(v) }
-    expect(plantable.has(`${cell.col}:${cell.row}`)).toBe(false)
-    expect(islandCellKind(cell.col, cell.row)).not.toBe("path")
-    expect(access.walkable(cell)).toBe(false)
-  }
+  expect(spots).toEqual([])
+  expect(RIM_OUTLIERS).toEqual([])
 })
 
 it("shapes the sunlit lawn as an organic clearing that still holds every plantable cell", () => {

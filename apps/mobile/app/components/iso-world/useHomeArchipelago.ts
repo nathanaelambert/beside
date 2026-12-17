@@ -233,22 +233,64 @@ export function useHomeArchipelago(
    * Loads a home base's garden ahead of sailing there, publishing it like any refresh.
    * Rejects (leaving the current island untouched) when the garden can't be fetched.
    */
-  const prepareIsland = useCallback(
-    async (id: string) => {
-      const homebase = data?.bases.find((base) => base.id === id)
-      if (!homebase) throw new Error("Unknown home base")
-      const revision = gardenRevisions.current.get(id)
-      const snapshot = await loadGardenSnapshot(id)
-      if (acceptGardenRefresh(gardenRevisions.current, id, revision))
-        setData((current) =>
-          current?.bases.some((base) => base.id === id)
-            ? { ...current, gardens: { ...current.gardens, [id]: snapshot } }
-            : current,
-        )
-      return { name: homebase.name }
-    },
-    [data?.bases],
-  )
+  const prepareIsland = useCallback(async (id: string) => {
+    const homebase = latestData.current?.bases.find((base) => base.id === id)
+    if (!homebase) throw new Error("Unknown home base")
+    const revision = gardenRevisions.current.get(id)
+    const snapshot = await loadGardenSnapshot(id)
+    if (acceptGardenRefresh(gardenRevisions.current, id, revision))
+      setData((current) =>
+        current?.bases.some((base) => base.id === id)
+          ? { ...current, gardens: { ...current.gardens, [id]: snapshot } }
+          : current,
+      )
+    return { name: homebase.name }
+  }, [])
+  /** Registers a newly created home base and refreshes its state and garden. */
+  const addHomebase = useCallback(async (base: ApiHomebase) => {
+    const [freshState, freshGarden] = await Promise.all([
+      besideApi.state().catch(() => undefined),
+      loadGardenSnapshot(base.id).catch(() => undefined),
+    ])
+    if (freshGarden) advanceGardenRevision(gardenRevisions.current, base.id)
+    const apply = (current: ArchipelagoData | null): ArchipelagoData | null => {
+      if (!current) return current
+      const bases = current.bases.some((item) => item.id === base.id)
+        ? current.bases.map((item) => (item.id === base.id ? base : item))
+        : [...current.bases, base]
+      const order = current.order.includes(base.id) ? current.order : [...current.order, base.id]
+      const state = freshState ?? {
+        ...current.state,
+        connections: current.state.connections.some((c) => c.id === base.id)
+          ? current.state.connections
+          : [...current.state.connections, { id: base.id, name: base.name }],
+        memberships: [
+          ...current.state.memberships,
+          ...base.memberIds
+            .filter(
+              (memberId) =>
+                !current.state.memberships.some(
+                  (m) => m.connectionId === base.id && m.userId === memberId,
+                ),
+            )
+            .map((memberId) => ({
+              id: `member-${base.id}-${memberId}`,
+              connectionId: base.id,
+              userId: memberId,
+            })),
+        ],
+      }
+      return {
+        ...current,
+        bases,
+        state,
+        gardens: freshGarden ? { ...current.gardens, [base.id]: freshGarden } : current.gardens,
+        order,
+      }
+    }
+    latestData.current = apply(latestData.current)
+    setData(apply)
+  }, [])
   const receiveRoster = useCallback((id: string, members: NonNullable<HomebaseLive["members"]>) => {
     if (currentFocus.current !== id) return
     setData((current) => {
@@ -331,6 +373,7 @@ export function useHomeArchipelago(
     focusIsland,
     beginGardenUpdate,
     prepareIsland,
+    addHomebase,
     busy,
     refreshing,
     error,

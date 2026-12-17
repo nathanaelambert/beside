@@ -36,8 +36,7 @@ it.each(["oak-tree", "pine-tree"] as const)(
     })
     const planted = home.drawables.find((d) => d.key === "planted")!
     const landscape = home.drawables.find((d) => d.key === "landscape")!
-    const rim = home.drawables.find((d) => d.key.startsWith("prop-") && d.treeArt?.id === id)
-    for (const tree of [planted, landscape, rim]) {
+    for (const tree of [planted, landscape]) {
       expect(tree?.treeArt).toEqual({ id, stage: "mature" })
       expect(tree?.foliage).toBe("tree")
       expect(tree?.artRows).toBe(matureTreeRows[id])
