@@ -39,7 +39,9 @@ import {
 import { RewardChip } from "@/components/RewardChip"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
+import { useMilestoneIntro } from "@/components/useMilestoneIntro"
 import { useAuth } from "@/context/AuthContext"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import {
   attendanceMembers,
@@ -207,6 +209,13 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
     .filter((row) => row.status === "active")
     .map((row) => row.userId)
   const activeIds = new Set(activeRoster)
+  const canPlan = !!activity && !!user && !user.isGuest && activeIds.has(user.id)
+  const intro = useMilestoneIntro(canPlan)
+  const empty = !currentOccurrence && !upcoming.length
+  function planMilestone() {
+    intro.dismiss()
+    setEditor("plan")
+  }
   const activeNames = members
     .filter((member) => activeIds.has(member.id))
     .map((member) => firstName(member.name))
@@ -753,6 +762,31 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                 )
               })}
             </View>
+            {intro.show && !empty && (
+              <View testID="milestone-intro" style={$intro}>
+                <View style={$introRow}>
+                  <Text
+                    tx="islandTour:milestoneExisting"
+                    style={[activityWorldStyles.body, $flexShrink]}
+                  />
+                  <Pressable
+                    testID="dismiss-milestone-intro"
+                    accessibilityRole="button"
+                    accessibilityLabel={translate("islandTour:milestoneDismiss")}
+                    onPress={intro.dismiss}
+                    style={$dismissIntro}
+                  >
+                    <Text text="×" style={$cross} />
+                  </Pressable>
+                </View>
+                <Button
+                  testID="activity-plan-milestone"
+                  text={translate("islandTour:milestoneAdd")}
+                  style={$introButton}
+                  onPress={planMilestone}
+                />
+              </View>
+            )}
             {landedReward && landedItem && landedMilestone && (
               <RewardLanded
                 item={landedItem}
@@ -776,36 +810,39 @@ export function ActivityDetailScreen({ navigation, route }: AppStackScreenProps<
                 style={activityWorldStyles.error}
               />
             )}
-            {!currentOccurrence && !upcoming.length ? (
+            {empty ? (
               <View style={$empty} testID="activity-empty">
                 <Text
                   text="Nothing planned yet"
                   weight="semiBold"
                   style={activityWorldStyles.sectionTitle}
                 />
-                <Text
-                  text="Add a milestone: a chapter to finish, a run to do, a night to meet. Everyone marks it when they're done."
-                  style={activityWorldStyles.muted}
-                />
-                {user && activeIds.has(user.id) && (
-                  <Button
-                    text="Add a milestone"
-                    testID="activity-plan-milestone"
-                    preset="filled"
-                    onPress={() => setEditor("plan")}
-                  />
+                {canPlan && (
+                  <>
+                    <Text
+                      testID={intro.show ? "milestone-intro" : undefined}
+                      tx={intro.show ? "islandTour:milestoneIntro" : "islandTour:milestoneEmpty"}
+                      style={activityWorldStyles.body}
+                    />
+                    <Button
+                      text={translate("islandTour:milestoneAdd")}
+                      testID="activity-plan-milestone"
+                      preset="filled"
+                      onPress={planMilestone}
+                    />
+                  </>
                 )}
               </View>
             ) : (
               <View style={$milestoneList}>
                 <View style={$listHeader}>
                   <Text text="COMING UP" style={worldEyebrow} />
-                  {user && activeIds.has(user.id) && (
+                  {canPlan && !intro.show && (
                     <Button
-                      text="＋ Add milestone"
+                      text={`＋ ${translate("islandTour:milestoneAdd")}`}
                       size="small"
                       testID="activity-plan-milestone"
-                      onPress={() => setEditor("plan")}
+                      onPress={planMilestone}
                     />
                   )}
                 </View>
@@ -942,6 +979,16 @@ function startAtLabel(date: string, time: string) {
   return time ? `${date} · ${time}` : "No deadline"
 }
 
+const $intro: ViewStyle = { gap: 8 }
+const $introRow: ViewStyle = { flexDirection: "row", alignItems: "flex-start" }
+const $introButton: ViewStyle = { alignSelf: "flex-start", minHeight: 44 }
+const $dismissIntro: ViewStyle = {
+  width: 44,
+  height: 44,
+  alignItems: "center",
+  justifyContent: "center",
+}
+const $cross: TextStyle = { color: world.muted, fontSize: 24, lineHeight: 28 }
 const $milestoneList: ViewStyle = { gap: 12 }
 const $flexShrink: ViewStyle = { flexShrink: 1 }
 const $listHeader: ViewStyle = {

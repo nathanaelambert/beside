@@ -7,7 +7,9 @@ import { SafeAreaProvider } from "react-native-safe-area-context"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { ThemeProvider } from "@/theme/context"
+import { clear } from "@/utils/storage"
 
+import { ActivityCreateScreen } from "./ActivityCreateScreen"
 import { ActivityDetailScreen } from "./ActivityDetailScreen"
 
 jest.mock("@react-navigation/native", () => ({
@@ -24,6 +26,14 @@ jest.mock("@/components/BesideMark", () => ({
   snapScale: (scale: number) => scale,
 }))
 jest.mock("@/components/Screen", () => ({ Screen: jest.requireActual("react-native").View }))
+jest.mock("@/utils/storage", () => {
+  const values = new Map<string, string>()
+  return {
+    loadString: (key: string) => values.get(key),
+    saveString: (key: string, value: string) => values.set(key, value),
+    clear: () => values.clear(),
+  }
+})
 jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "alice" } }) }))
 jest.mock("@/services/api/beside", () => ({
   besideApi: {
@@ -32,6 +42,7 @@ jest.mock("@/services/api/beside", () => ({
     rewardAgreements: jest.fn(),
     homebaseGarden: jest.fn(),
     createMilestone: jest.fn(),
+    createActivity: jest.fn(),
     milestoneNotes: jest.fn(),
     saveMilestoneNote: jest.fn(),
     deleteMilestoneNote: jest.fn(),
@@ -113,6 +124,7 @@ const snapshot: ApiState = {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  clear()
   jest.mocked(besideApi.state).mockResolvedValue(snapshot)
   jest.mocked(besideApi.schedules).mockResolvedValue([])
   jest.mocked(besideApi.rewardAgreements).mockResolvedValue([])
@@ -475,5 +487,98 @@ describe("milestone linked notes", () => {
     ])
     expect(await screen.findByText("No spoilers before episode 3!")).toBeTruthy()
     expect(screen.getByText("Loved it")).toBeTruthy()
+  })
+})
+
+describe("first activity and milestone", () => {
+  function openCreator() {
+    const replace = jest.fn()
+    const props = {
+      navigation: { replace, goBack: jest.fn() },
+      route: { params: { connectionId: "island" } },
+    } as unknown as AppStackScreenProps<"ActivityCreate">
+    jest.mocked(besideApi.state).mockResolvedValue({
+      ...snapshot,
+      activityTemplates: [
+        {
+          id: "custom-project",
+          category: "custom",
+          name: "Custom project",
+          description: "",
+          progressMode: "sum",
+          unit: "steps",
+          target: 5,
+        },
+      ],
+    })
+    jest.mocked(besideApi.createActivity).mockResolvedValue({ entityId: "club", duplicate: false })
+    const screen = render(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 375, height: 667 },
+          insets: { top: 0, right: 0, bottom: 0, left: 0 },
+        }}
+      >
+        <ThemeProvider>
+          <ActivityCreateScreen {...props} />
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    )
+    return { screen, replace }
+  }
+
+  it.each([true, false])(
+    "explains the first milestone and respects whether it was requested (%s)",
+    async (withMilestone) => {
+      const { screen, replace } = openCreator()
+      fireEvent.changeText(await screen.findByTestId("activity-name"), "Book club")
+      fireEvent.press(screen.getByTestId("activity-next"))
+      expect(screen.getByTestId("milestone-intro")).toHaveTextContent(/Read chapter one/)
+      expect(besideApi.createActivity).not.toHaveBeenCalled()
+      if (withMilestone)
+        fireEvent.changeText(screen.getByTestId("milestone-name"), "Read chapter one")
+      fireEvent.press(screen.getByTestId(withMilestone ? "activity-save" : "milestone-skip"))
+      await waitFor(() =>
+        expect(replace).toHaveBeenCalledWith("ActivityDetail", { activityId: "club" }),
+      )
+      expect(besideApi.createActivity).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Book club" }),
+      )
+      if (withMilestone)
+        expect(besideApi.createMilestone).toHaveBeenCalledWith(
+          expect.objectContaining({ activityId: "club", name: "Read chapter one" }),
+        )
+      else expect(besideApi.createMilestone).not.toHaveBeenCalled()
+      screen.unmount()
+      const detail = openActivity()
+      expect(await detail.findByTestId("activity-plan-milestone")).toBeTruthy()
+      expect(detail.queryByTestId("milestone-intro")).toBeNull()
+    },
+  )
+
+  it("offers one working add action on the first existing activity, with no repeat on return", async () => {
+    jest.mocked(besideApi.state).mockResolvedValue({
+      ...snapshot,
+      milestones: [
+        { ...snapshot.milestones[0]!, policy: "open", startAt: null, endAt: null, rewardId: null },
+      ],
+    })
+    const screen = openActivity()
+    expect(await screen.findByTestId("milestone-intro")).toBeTruthy()
+    expect(screen.getAllByTestId("activity-plan-milestone")).toHaveLength(1)
+    fireEvent.press(screen.getByTestId("activity-plan-milestone"))
+    expect(screen.getByTestId("plan-milestone-name")).toBeTruthy()
+    screen.unmount()
+    const next = openActivity()
+    expect(await next.findByTestId("activity-plan-milestone")).toBeTruthy()
+    expect(next.queryByTestId("milestone-intro")).toBeNull()
+  })
+
+  it("never offers planning to a viewer without an active participation", async () => {
+    jest.mocked(besideApi.state).mockResolvedValue({ ...snapshot, participations: [] })
+    const screen = openActivity()
+    expect(await screen.findByTestId("activity-empty")).toBeTruthy()
+    expect(screen.queryByTestId("milestone-intro")).toBeNull()
+    expect(screen.queryByTestId("activity-plan-milestone")).toBeNull()
   })
 })

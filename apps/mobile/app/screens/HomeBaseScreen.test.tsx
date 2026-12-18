@@ -631,8 +631,8 @@ it("clears the move preview when saving a guest account from the avatar menu", a
   runAvatarExtraAction("homebase-save-account")
   fireEvent.changeText(screen.getByTestId("upgrade-email"), "alice@example.test")
   fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
-  fireEvent.press(screen.getByTestId("upgrade-submit"))
-  await waitFor(() => expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull())
+  await act(async () => fireEvent.press(screen.getByTestId("upgrade-submit")))
+  expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
   await waitFor(() => expect(canvasProps().editAvatarAction).toBeDefined())
   expect(upgradeGuestAccount).toHaveBeenCalledTimes(1)
   expect(
@@ -719,8 +719,8 @@ it("explains guest access and returns to the board after saving an account", asy
   )
   expect(upgradeGuestAccount).not.toHaveBeenCalled()
   fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
-  fireEvent.press(screen.getByTestId("upgrade-submit"))
-  await waitFor(() => expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull())
+  await act(async () => fireEvent.press(screen.getByTestId("upgrade-submit")))
+  expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
   expect(upgradeGuestAccount).toHaveBeenCalledWith({
     name: "Alice Grove",
     email: "alice@example.test",
@@ -1950,41 +1950,36 @@ describe("first island suggestions", () => {
     expect(screen.getByTestId("tour-plant")).toBeTruthy()
   })
 
-  it("pins a real solo goal without a walking lesson and retires the suggestion", async () => {
-    const garden = {
-      ...plantedGarden,
-      introMilestone: null,
-      introWalkCompleted: false,
-      firstTour: { ...ready, eligible: 1 },
-    }
+  it("opens the standard activity creator after planting without silently creating a milestone", async () => {
     jest.mocked(besideApi.homebases).mockResolvedValue([{ ...base, memberIds: ["alice"] }])
     jest
       .mocked(besideApi.state)
       .mockResolvedValue({ ...state, memberships: state.memberships.slice(0, 1) })
-    jest.mocked(besideApi.homebaseGarden).mockResolvedValue(garden)
-    jest.mocked(besideApi.createIntroMilestone).mockResolvedValue({
-      ...garden,
-      introMilestone: {
-        id: "goal",
-        name: "Walk after dinner",
-        completed: false,
-        activityId: "walk",
-      },
+    jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+      ...plantedGarden,
+      firstTour: { ...ready, eligible: 1 },
     })
     const screen = openScreen()
     await waitForWorld()
-    fireEvent.press(screen.getByTestId("tour-board"))
-    expect(screen.getByTestId("intro-milestone-save")).toBeDisabled()
-    fireEvent.changeText(screen.getByTestId("intro-milestone-name"), "Walk after dinner")
-    fireEvent.press(screen.getByTestId("intro-milestone-save"))
-    expect(await screen.findByTestId("intro-milestone-pending")).toBeTruthy()
-    expect(besideApi.createIntroMilestone).toHaveBeenCalledWith(base.id, "Walk after dinner")
-    expect(besideApi.completeIntroWalk).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole("button", { name: "Create activity" }))
+    expect(screen.navigation.navigate).toHaveBeenCalledWith("ActivityCreate", {
+      connectionId: base.id,
+    })
+    expect(besideApi.createIntroMilestone).not.toHaveBeenCalled()
+  })
+
+  it("keeps existing board shortcuts linked to their activity", async () => {
+    jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+      ...plantedGarden,
+      introMilestone: { id: "old", name: "Walk", completed: false, activityId: "walk" },
+    })
+    const screen = openScreen()
+    await waitForWorld()
+    tapFixture("bulletin")
     fireEvent.press(screen.getByTestId("intro-milestone-pending"))
     expect(screen.navigation.navigate).toHaveBeenCalledWith("ActivityDetail", {
       activityId: "walk",
     })
-    expect(screen.queryByTestId("first-island-tour")).toBeNull()
   })
 
   it("starts once, logs the initiating member's visit, and removes the prompt while others check in", async () => {

@@ -48,12 +48,11 @@ beforeEach(() => {
 const solo = {
   guest: false,
   canInvite: true,
-  canPin: true,
   invited: false,
   hasGuest: false,
   hasActivities: false,
 }
-const group = { ...solo, canPin: false }
+const group = { ...solo }
 const pair = { ...g.firstTour!, eligible: 2 }
 const started = { ...pair, started: true, required: 2, visits: 1, milestoneId: "m", rewardId: "r" }
 const earned = { ...g, oak, firstTour: { ...started, visits: 2, awarded: true } }
@@ -63,10 +62,10 @@ const placed = {
 } as HomebaseGarden
 const perform = async () => undefined
 
-test("solo players can pin or invite without learning to walk or sharing a code first", () => {
+test("solo players can create an activity or invite without learning to walk or sharing a code first", () => {
   expect(tourCard(g, solo)?.action).toBe("plant")
   expect(tourCard({ ...g, oak, introWalkCompleted: false }, solo)).toMatchObject({
-    action: "board",
+    action: "createActivity",
     alternative: "invite",
   })
   expect(tourCard({ ...g, oak }, { ...solo, canInvite: false })?.alternative).toBeUndefined()

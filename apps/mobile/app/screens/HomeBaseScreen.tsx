@@ -237,7 +237,6 @@ function HomeIslandScreen({
   const { user, logout } = useAuth()
   const [showInvite, setShowInvite] = useState(false)
   const [accountAction, setAccountAction] = useState<{ run?: () => void } | null>(null)
-  const [boardDraft, setBoardDraft] = useState<string>()
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>()
   const [creatingHomebase, setCreatingHomebase] = useState(false)
   const [zoneSheet, setZoneSheet] = useState<ExpansionZoneId>()
@@ -323,26 +322,6 @@ function HomeIslandScreen({
   )
 
   const members = focused?.members ?? []
-  const boardAvailable = !!(
-    homebase &&
-    user &&
-    !user.isGuest &&
-    members.length === 1 &&
-    members[0]?.id === user.id &&
-    data?.garden?.oak &&
-    data.garden.firstTour?.eligible === 1 &&
-    !data.garden.firstTour.started &&
-    data.garden.introMilestone === null
-  )
-  const editingBoard = !!(
-    boardDraft &&
-    boardAvailable &&
-    boardDraft === homebase?.id &&
-    activeSheet === "bulletin"
-  )
-  useEffect(() => {
-    if (boardDraft && !editingBoard) setBoardDraft(undefined)
-  }, [boardDraft, editingBoard])
   const avatars = focused?.avatars
   const arrivalAvatar = avatars?.find((avatar) => avatar.key === arrival?.id)
   useEffect(() => {
@@ -620,14 +599,19 @@ function HomeIslandScreen({
     return () => clearTimeout(timeout)
   }, [checkedIn])
 
+  function openActivityCreator() {
+    if (!homebase) return
+    requireAccount(() => {
+      setActiveSheet(undefined)
+      navigation.navigate("ActivityCreate", { connectionId: homebase.id })
+    })
+  }
+
   async function playFirstTour(action: TourAction) {
     if (action === "build" && buildStatus !== "ready") return
     if (!homebase || !data?.garden) return
-    if (action === "board") {
-      if (boardAvailable) {
-        setBoardDraft(homebase.id)
-        activateFixture("bulletin")
-      }
+    if (action === "createActivity") {
+      openActivityCreator()
       return
     }
     if (action === "members" || action === "activities") {
@@ -1192,7 +1176,6 @@ function HomeIslandScreen({
     {
       guest: !!user?.isGuest,
       canInvite: !!homebase?.inviteCode,
-      canPin: boardAvailable,
       hasActivities: homeActivityCount > 0,
       hasGuest: members.length > 1,
     },
@@ -1533,25 +1516,7 @@ function HomeIslandScreen({
           onSaveGuest={
             user?.isGuest ? () => openAccountUpgrade(() => activateFixture("bulletin")) : undefined
           }
-          onPin={boardAvailable ? () => setBoardDraft(homebase.id) : undefined}
           milestone={!user?.isGuest ? data.garden?.introMilestone : undefined}
-          draft={
-            editingBoard
-              ? {
-                  cancel: () => {
-                    setBoardDraft(undefined)
-                    setActiveSheet(undefined)
-                  },
-                  save: async (name) => {
-                    if (!boardAvailable || !viewSession.current)
-                      throw new Error("Board unavailable")
-                    const update = beginGardenUpdate(homebase.id)
-                    const garden = await besideApi.createIntroMilestone(homebase.id, name)
-                    update(garden)
-                  },
-                }
-              : undefined
-          }
           onClose={() => setActiveSheet(undefined)}
           onSelectActivity={(activityId) =>
             requireAccount(() => {
@@ -1559,12 +1524,7 @@ function HomeIslandScreen({
               navigation.navigate("ActivityDetail", { activityId })
             })
           }
-          onCreateActivity={() =>
-            requireAccount(() => {
-              setActiveSheet(undefined)
-              navigation.navigate("ActivityCreate", { connectionId: homebase.id })
-            })
-          }
+          onCreateActivity={openActivityCreator}
         />
       )}
 

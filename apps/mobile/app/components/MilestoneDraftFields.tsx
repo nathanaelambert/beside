@@ -55,7 +55,7 @@ export function MilestoneDraftFields({
     <View style={$fields} pointerEvents={disabled ? "none" : "auto"}>
       <View style={$field}>
         <WorldTextField
-          label="Name"
+          label="Milestone name"
           testID={`${testIDPrefix}-name`}
           accessibilityLabel="Milestone name"
           maxLength={200}
@@ -63,7 +63,7 @@ export function MilestoneDraftFields({
           spellCheck={false}
           value={value.name}
           onChangeText={(v) => update("name", v)}
-          placeholder={fallbackName ? fallbackName : copy.placeholder}
+          placeholder={copy.placeholder}
         />
         {!!fallbackName && !value.name.trim() && (
           <Text text={`Leave blank to call it “${fallbackName}”.`} style={formStyles.hint} />

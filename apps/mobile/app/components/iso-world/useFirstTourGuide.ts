@@ -5,12 +5,11 @@ import { translate } from "@/i18n/translate"
 import { loadString, saveString } from "@/utils/storage"
 
 export type TourAction =
-  "plant" | "board" | "invite" | "members" | "activities" | "start" | "visit" | "build"
+  "plant" | "createActivity" | "invite" | "members" | "activities" | "start" | "visit" | "build"
 
 type Context = {
   guest: boolean
   canInvite: boolean
-  canPin: boolean
   hasActivities: boolean
   invited: boolean
   hasGuest: boolean
@@ -78,26 +77,18 @@ export function tourCard(g: HomebaseGarden, ctx: Context): TourCard | undefined 
       detail: t("islandTour:startDetail", { required: tour.eligible }),
     }
   if (established) return welcome
-  if (ctx.canPin)
-    return {
-      action: "board",
-      label: t("islandTour:board"),
-      detail: t("islandTour:boardDetail"),
-      alternative: ctx.canInvite ? "invite" : undefined,
-    }
   if (ctx.hasGuest)
     return {
       action: "activities",
       label: t("islandTour:activities"),
       detail: t("islandTour:hostDetail"),
     }
-  if (ctx.canInvite)
-    return {
-      action: "invite",
-      label: t("islandTour:invite"),
-      detail: t("islandTour:inviteDetail"),
-    }
-  return undefined
+  return {
+    action: "createActivity",
+    label: t("islandTour:createActivity"),
+    detail: t("islandTour:activityDetail"),
+    alternative: ctx.canInvite ? "invite" : undefined,
+  }
 }
 
 export function useFirstTourGuide(
@@ -157,7 +148,13 @@ export function useFirstTourGuide(
     setFailure(undefined)
     try {
       await onAction(action)
-      if (action === "members" || action === "activities" || action === "invite") explore()
+      if (
+        action === "members" ||
+        action === "activities" ||
+        action === "invite" ||
+        action === "createActivity"
+      )
+        explore()
     } catch {
       setFailure(scope)
     } finally {

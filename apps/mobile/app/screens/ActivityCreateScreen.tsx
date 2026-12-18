@@ -12,6 +12,7 @@ import { MilestoneDraftFields } from "@/components/MilestoneDraftFields"
 import { NumberField } from "@/components/MilestoneScheduleFields"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
+import { useMilestoneIntro } from "@/components/useMilestoneIntro"
 import {
   ChoiceChips,
   Disclosure,
@@ -20,6 +21,7 @@ import {
   StepDots,
   StickyFooter,
 } from "@/components/WorldForm"
+import { translate } from "@/i18n/translate"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { world } from "@/theme/world"
@@ -45,6 +47,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
   const [goalOpen, setGoalOpen] = useState(false)
   const [target, setTarget] = useState("")
   const [step, setStep] = useState<"activity" | "milestone">("activity")
+  const intro = useMilestoneIntro(step === "milestone" && !!data && !loading)
   const [draft, setDraft] = useState(() => initialMilestoneDraft())
   const [saving, setSaving] = useState(false)
   const [createdActivityId, setCreatedActivityId] = useState<string>()
@@ -181,7 +184,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         right={
           step === "milestone"
             ? {
-                text: "Skip",
+                text: createdActivityId ? "Skip" : translate("islandTour:milestoneSkip"),
                 testID: "milestone-skip",
                 onPress: saving ? undefined : () => void save(false),
               }
@@ -208,13 +211,13 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
               <StepDots step={1} total={2} />
               <Text text="New activity" weight="semiBold" style={activityWorldStyles.title} />
               <Text
-                text={`Something to do together with ${homebase?.name ?? "your home base"}.`}
+                text={`This activity will appear on the board at ${homebase?.name ?? "your home base"}.`}
                 style={activityWorldStyles.body}
               />
             </View>
             <View style={$field}>
               <TextField
-                label="Name"
+                label="Activity name"
                 testID="activity-name"
                 value={name}
                 maxLength={200}
@@ -240,10 +243,7 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
               )}
             </View>
 
-            <FormSection
-              title="Start from"
-              hint="Start from scratch, or borrow an idea to get sensible units and goals."
-            >
+            <FormSection title="Start from" hint="Choose an idea to track pages, distance or time.">
               <ChoiceChips
                 testID="activity-template"
                 value={templateId}
@@ -321,11 +321,21 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
           <>
             <View style={$heading}>
               <StepDots step={2} total={2} />
-              <Text text="First milestone" weight="semiBold" style={activityWorldStyles.title} />
               <Text
-                text="A moment you'll mark together. Add more later, or skip this for now."
-                style={activityWorldStyles.body}
+                tx="islandTour:milestoneFirst"
+                weight="semiBold"
+                style={activityWorldStyles.title}
               />
+              {intro.show && (
+                <Text
+                  testID="milestone-intro"
+                  tx="islandTour:milestoneIntro"
+                  style={activityWorldStyles.body}
+                />
+              )}
+              {!createdActivityId && (
+                <Text tx="islandTour:milestoneLater" style={activityWorldStyles.muted} />
+              )}
               {createdActivityId && (
                 <Text
                   text={`“${name.trim()}” is saved. Finish its milestone below, or skip.`}
@@ -363,14 +373,20 @@ export function ActivityCreateScreen({ navigation, route }: AppStackScreenProps<
         <StickyFooter>
           {step === "activity" ? (
             <Button
-              text="Next: first milestone"
+              text={translate("islandTour:milestoneNext")}
               testID="activity-next"
               preset="reversed"
               onPress={next}
             />
           ) : (
             <Button
-              text={saving ? "Saving…" : createdActivityId ? "Save milestone" : "Create activity"}
+              text={
+                saving
+                  ? "Saving…"
+                  : createdActivityId
+                    ? "Save milestone"
+                    : translate("islandTour:milestoneSaveBoth")
+              }
               testID="activity-save"
               preset="reversed"
               disabled={saving}
