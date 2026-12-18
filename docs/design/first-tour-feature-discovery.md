@@ -22,6 +22,12 @@ The island stays interactive. Nothing requires a tour, a practice walk, a friend
 | Cottage awarded | Preview its location once the garden is in sync. Placement uses the same confirmation and race protection as the crate. |
 | Cottage placed | The keepsake and its story are the result. No completion panel. |
 
+## Mobile web walkthrough
+
+| After planting | Optional first milestone | Saved activity |
+| --- | --- | --- |
+| ![An island with Create activity and Invite a friend actions](island-guide/create-activity.png) | ![A first milestone example and the option to create the activity alone](island-guide/first-milestone.png) | ![Book club with Read chapter one ready to check off](island-guide/book-club.png) |
+
 ## Getting out of the way
 
 - Each suggestion appears automatically once per member, island and action on that device. Walking or opening the board or mailbox clears the current suggestion. A later action can appear when the island changes.
