@@ -1,5 +1,3 @@
-import { initialMeadowItems } from "@beside/api-client/garden"
-
 import {
   archipelagoBounds,
   archipelagoLayout,
@@ -159,18 +157,14 @@ describe("voyages", () => {
   })
 })
 
-it("varies terrain props without changing the shared meadow or planting rules", () => {
+it("keeps the shared meadow map and starts free of baked-in rim tree props", () => {
   const build = (id: string) =>
-    buildHomeScene({ avatars: [], items: initialMeadowItems, variantSeed: islandVariantSeed(id) })
+    buildHomeScene({ avatars: [], items: [], variantSeed: islandVariantSeed(id) })
   const a = build("family")
   const b = build("friends")
   expect(a.map).toBe(b.map)
-  const positions = (scene: ReturnType<typeof build>) =>
-    scene.drawables
-      .filter((d) => d.key.startsWith("prop-"))
-      .map((d) => [d.key, d.x, d.y, d.source.type === "art" ? d.source.art : undefined])
-  expect(positions(a)).not.toEqual(positions(b))
-  expect(positions(a)).toEqual(positions(build("family")))
+  expect(a.drawables.filter((d) => d.key.startsWith("prop-"))).toEqual([])
+  expect(b.drawables.filter((d) => d.key.startsWith("prop-"))).toEqual([])
 })
 
 it("shows the signed-in avatar only on the focused blanket, and only on the boat during travel", () => {

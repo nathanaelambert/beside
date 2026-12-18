@@ -24,6 +24,23 @@ export const memberCountLabel = (count: number) =>
 export const arrivalAnnouncement = ({ name }: Pick<IslandArrival, "name">) =>
   translate("islandLive:joinedIsland", { name })
 
+/** Passive version badge matching the roster badge on the opposite corner. */
+export function IslandVersionBadge({ version, top }: { version: string; top: number }) {
+  const label = `v${version}`
+  return (
+    <View pointerEvents="none" style={[styles.versionPosition, { top }]}>
+      <View
+        testID="homebase-version"
+        accessible
+        accessibilityLabel={`Version ${version}`}
+        style={styles.versionBadge}
+      >
+        <Text text={label} weight="medium" style={styles.versionText} />
+      </View>
+    </View>
+  )
+}
+
 /** Permanently discoverable shortcut to the existing lighthouse member panel. */
 export function IslandRosterBadge({
   count,
@@ -184,4 +201,20 @@ const styles = StyleSheet.create({
   },
   pressed: { backgroundColor: world.meadow },
   statusText: { color: world.muted, fontSize: 13, lineHeight: 18 },
+  versionBadge: {
+    alignItems: "center",
+    backgroundColor: world.panel,
+    borderColor: world.outline,
+    borderRadius: worldShape.smallRadius,
+    borderWidth: worldShape.border,
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: 12,
+  },
+  versionPosition: {
+    left: 16,
+    position: "absolute",
+    zIndex: 5,
+  },
+  versionText: { color: world.muted, fontSize: 13, lineHeight: 18 },
 })

@@ -165,7 +165,7 @@ it("renders no unplaced rewards or catalog decorations, and preserves every save
   await waitFor(() => expect(result.current.busy).toBe(false))
   const family = result.current.islands.find((i) => i.homebase.id === "family")!
   const project = result.current.islands.find((i) => i.homebase.id === "project")!
-  expect(family.items.every((item) => ["oak-tree", "pine-tree"].includes(item.itemId))).toBe(true)
+  expect(family.items).toEqual([])
   expect(family.scene.drawables.some((d) => d.key === "reward-r-family")).toBe(false)
   expect(project.scene.drawables.filter((d) => d.key.startsWith("reward-"))).toHaveLength(10)
   expect(

@@ -1,6 +1,8 @@
-import { exec } from "child_process"
+import { execSync } from "child_process"
 
 import en from "../app/i18n/en"
+import { islandLiveEn } from "../app/i18n/islandLive"
+import { islandTourEn } from "../app/i18n/islandTour"
 
 // Use this array for keys that for whatever reason aren't greppable so they
 // don't hold your test suite hostage by always failing.
@@ -52,24 +54,26 @@ function iterate(obj, stack, array) {
  */
 
 describe("i18n", () => {
-  test("There are no missing keys", (done) => {
+  test("There are no missing keys", () => {
     // Actual command output:
     // grep "[T\|t]x=[{]\?\"\S*\"[}]\?\|translate(\"\S*\"" -ohr './app' | grep -o "\".*\""
     const command = `grep "[T\\|t]x=[{]\\?\\"\\S*\\"[}]\\?\\|translate(\\"\\S*\\"" -ohr './app' | grep -o "\\".*\\""`
-    exec(command, (_, stdout) => {
-      const allTranslationsDefinedOld = iterate(en, "", [])
-      // Replace first instance of "." because of i18next namespace separator
-      const allTranslationsDefined = allTranslationsDefinedOld.map((key) => key.replace(".", ":"))
-      const allTranslationsUsed = stdout.replace(/"/g, "").split("\n")
-      allTranslationsUsed.splice(-1, 1)
+    const stdout = execSync(command, { encoding: "utf8" })
+    const allTranslationsDefinedOld = iterate(
+      { ...en, islandLive: islandLiveEn, islandTour: islandTourEn },
+      "",
+      [],
+    )
+    // Replace first instance of "." because of i18next namespace separator
+    const allTranslationsDefined = allTranslationsDefinedOld.map((key) => key.replace(".", ":"))
+    const allTranslationsUsed = stdout.replace(/"/g, "").split("\n")
+    allTranslationsUsed.splice(-1, 1)
 
-      for (let i = 0; i < allTranslationsUsed.length; i += 1) {
-        if (!EXCEPTIONS.includes(allTranslationsUsed[i])) {
-          // You can add keys to EXCEPTIONS (above) if you don't want them included in the test
-          expect(allTranslationsDefined).toContainEqual(allTranslationsUsed[i])
-        }
+    for (let i = 0; i < allTranslationsUsed.length; i += 1) {
+      if (!EXCEPTIONS.includes(allTranslationsUsed[i])) {
+        // You can add keys to EXCEPTIONS (above) if you don't want them included in the test
+        expect(allTranslationsDefined).toContainEqual(allTranslationsUsed[i])
       }
-      done()
-    })
-  }, 240000)
+    }
+  })
 })

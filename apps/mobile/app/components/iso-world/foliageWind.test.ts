@@ -30,7 +30,7 @@ it("animates map vegetation and placed plants, not solids or the placement ghost
       { key: "cottage", itemId: "cozy-cottage", x: 184, y: 120 },
     ],
   })
-  expect(scene.drawables.some((d) => d.key.startsWith("prop-") && d.foliage === "tree")).toBe(true)
+  expect(scene.drawables.some((d) => d.key.startsWith("prop-"))).toBe(false)
   expect(scene.drawables.find((d) => d.key === "starter-oak")?.foliage).toBe("tree")
   expect(scene.drawables.find((d) => d.key === "garden-flower")?.foliage).toBe("flower")
   expect(scene.drawables.find((d) => d.key === "bench")?.foliage).toBeUndefined()

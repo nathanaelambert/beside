@@ -103,16 +103,18 @@ export function overlapsMeadowItem(a: MeadowPoint, b: MeadowPoint) {
   );
 }
 
-// The original scenery predates landmark spacing and its keepsakes are not drawn on the
-// island, so it keeps the regular footprint: every legacy placement stays legal.
-const sceneryFootprints: readonly MeadowPoint[] = initialMeadowItems.map(
-  ({ x, y }) => ({ x, y }),
-);
+// Interactive island fixtures (bulletin board and lighthouse; the mailbox sits inside the
+// protected gathering area) keep their legacy footprints so every previously legal placement
+// stays valid while removing the old native trees and ghost keepsakes to free up the meadow.
+const fixtureFootprints: readonly MeadowPoint[] = [
+  { x: 142, y: 107 }, // Bulletin board
+  { x: 222, y: 204 }, // Lighthouse
+];
 
 /**
  * The one placement rule for anything standing in the meadow: the starter oak and
  * every earned reward. `occupied` lists decorations already saved for this home base
- * (the oak and placed rewards); the original scenery is always included.
+ * (the oak and placed rewards); interactive island fixtures are always reserved.
  * Pass `itemId` on the point and on occupied entries for role-aware spacing.
  * Keep the shared gathering area clear regardless of the current avatar count.
  */
@@ -183,7 +185,7 @@ function checkPlacement(
   )
     return "occupied";
   if (
-    [...sceneryFootprints, ...occupied].some((item) =>
+    [...fixtureFootprints, ...occupied].some((item) =>
       overlapsMeadowItem(item, point),
     )
   )

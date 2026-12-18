@@ -22,6 +22,8 @@ import { useAuth, type AuthContextType } from "@/context/AuthContext"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { ThemeProvider } from "@/theme/context"
+import { appVersion } from "@/utils/appVersion"
+import { loadString } from "@/utils/storage"
 
 import { HomeBaseScreen } from "./HomeBaseScreen"
 
@@ -72,10 +74,11 @@ jest.mock("@/components/BesideMark", () => ({ PixelArtSprite: () => null }))
 jest.mock("@/components/RewardSprite", () => ({ RewardSprite: () => null }))
 jest.mock("@/components/Screen", () => ({ Screen: jest.requireActual("react-native").View }))
 jest.mock("@/context/AuthContext", () => ({ useAuth: jest.fn() }))
-jest.mock("@/utils/storage", () => ({ loadString: () => null, saveString: jest.fn() }))
+jest.mock("@/utils/storage", () => ({ loadString: jest.fn(() => null), saveString: jest.fn() }))
 jest.mock("@/services/api/beside", () => ({
   besideApi: {
     homebases: jest.fn(),
+    createHomebase: jest.fn(),
     state: jest.fn(),
     homebaseGarden: jest.fn(),
     homebaseLive: jest.fn(),
@@ -314,6 +317,9 @@ it("renders a full-bleed island without static header, dock or zoom chrome and w
   expect(screen.queryByTestId("homebase-invite")).toBeNull()
   expect(screen.queryByTestId("start-planting-oak")).toBeNull()
 
+  // Version badge sits alongside the roster badge on the island HUD.
+  expect(screen.getByTestId("homebase-version")).toHaveTextContent(`v${appVersion}`)
+
   // All 4 landmarks are on the island.
   for (const kind of ["lighthouse", "bulletin", "mailbox", "crate"] as const) {
     expect(focusedDrawables().some((d) => d.key === fixtureKey(kind))).toBe(true)
@@ -474,16 +480,18 @@ it("lets guests walk locally without an account prompt or a garden write", async
   expect(besideApi.plantStarterOak).not.toHaveBeenCalled()
 })
 
-it("ignores meadow cells occupied by a friend, scenery, fixtures, the starter oak or a reward", async () => {
+it("ignores meadow cells occupied by a friend, fixtures, the starter oak or a reward", async () => {
   jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
     ...plantedGarden,
     rewards: [rewardPlacement(tileCentre(7, 5))],
   })
   openScreen()
   await waitForWorld()
+  // Former native oak cell is now open walkable lawn.
+  tapTile(3, 5)
+  expect(canvasProps().walkAction).toBeDefined()
   for (const [col, row] of [
     [9, 8], // Bob
-    [3, 5], // Original meadow oak
     [6, 6], // Starter oak
     [7, 5], // Placed reward
     [9, 6], // Bulletin board
@@ -623,8 +631,8 @@ it("clears the move preview when saving a guest account from the avatar menu", a
   runAvatarExtraAction("homebase-save-account")
   fireEvent.changeText(screen.getByTestId("upgrade-email"), "alice@example.test")
   fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
-  fireEvent.press(screen.getByTestId("upgrade-submit"))
-  await waitFor(() => expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull())
+  await act(async () => fireEvent.press(screen.getByTestId("upgrade-submit")))
+  expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
   await waitFor(() => expect(canvasProps().editAvatarAction).toBeDefined())
   expect(upgradeGuestAccount).toHaveBeenCalledTimes(1)
   expect(
@@ -678,7 +686,7 @@ it("opens the editor and logout only from the caller's avatar, including as a gu
   expect(auth.logout).toHaveBeenCalledTimes(1)
 })
 
-it("keeps account actions reachable on landmarks and continues the requested action after saving", async () => {
+it("explains guest access and returns to the board after saving an account", async () => {
   const auth = jest.mocked(useAuth).getMockImplementation()!()
   const upgradeGuestAccount = jest.fn(async () => {
     jest.mocked(useAuth).mockReturnValue(auth)
@@ -698,7 +706,8 @@ it("keeps account actions reachable on landmarks and continues the requested act
   fireEvent.press(screen.getByTestId("upgrade-cancel"))
 
   tapFixture("bulletin")
-  fireEvent.press(screen.getByTestId("homebase-create-activity"))
+  expect(screen.getByText("Activities are for members")).toBeTruthy()
+  fireEvent.press(screen.getByTestId("board-save-guest"))
   expect(screen.navigation.navigate).not.toHaveBeenCalled()
   expect(screen.getByTestId("upgrade-name")).toHaveDisplayValue("Alice Green")
   fireEvent.changeText(screen.getByTestId("upgrade-name"), " Alice Grove ")
@@ -710,16 +719,15 @@ it("keeps account actions reachable on landmarks and continues the requested act
   )
   expect(upgradeGuestAccount).not.toHaveBeenCalled()
   fireEvent.changeText(screen.getByTestId("upgrade-password"), "a-long-test-password")
-  fireEvent.press(screen.getByTestId("upgrade-submit"))
-  await waitFor(() => expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull())
+  await act(async () => fireEvent.press(screen.getByTestId("upgrade-submit")))
+  expect(screen.queryByTestId("account-upgrade-sheet")).toBeNull()
   expect(upgradeGuestAccount).toHaveBeenCalledWith({
     name: "Alice Grove",
     email: "alice@example.test",
     password: "a-long-test-password",
   })
-  expect(screen.navigation.navigate).toHaveBeenCalledWith("ActivityCreate", {
-    connectionId: base.id,
-  })
+  expect(screen.navigation.navigate).not.toHaveBeenCalled()
+  expect(await screen.findByTestId("homebase-create-activity")).toBeTruthy()
   expect(besideApi.homebases).toHaveBeenCalledTimes(2)
 })
 
@@ -1229,6 +1237,19 @@ it("follows the reward placement link and opens activities from the bulletin boa
   tapFixture("bulletin")
   expect(screen.getByTestId("bulletin-board-sheet")).toBeTruthy()
   expect(screen.getByText("Book club")).toBeTruthy()
+})
+
+it("does not send a new arrival to place a reward already on the island", async () => {
+  jest.mocked(besideApi.state).mockResolvedValue(earnedState)
+  jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+    ...plantedGarden,
+    rewards: [rewardPlacement(tileCentre(7, 5))],
+  })
+  const screen = openScreen()
+  await waitForWorld()
+  tapFixture("bulletin")
+  expect(await screen.findByText("Reward earned")).toBeTruthy()
+  expect(screen.queryByText(/ready to place/)).toBeNull()
 })
 
 it("refreshes shared occupancy after a placement race without closing the reward editor", async () => {
@@ -1804,4 +1825,195 @@ it("keeps planting inside unlocked land and opens the cove once its trail is cle
   } finally {
     restore()
   }
+})
+
+it("creates a new home base from the lighthouse sheet and sails to it", async () => {
+  const created: ApiHomebase = {
+    id: "cabin",
+    name: "Weekend cabin",
+    memberIds: ["alice"],
+    inviteCode: "cabin-code",
+  }
+  jest
+    .mocked(besideApi.createHomebase)
+    .mockRejectedValueOnce(new ApiError(500, "Server hiccup"))
+    .mockResolvedValueOnce(created)
+  jest
+    .mocked(besideApi.state)
+    .mockResolvedValueOnce(state)
+    .mockResolvedValue({
+      ...state,
+      connections: [...state.connections, { id: created.id, name: created.name }],
+      memberships: [
+        ...state.memberships,
+        { id: "member-cabin-alice", connectionId: created.id, userId: "alice" },
+      ],
+    })
+
+  const screen = openScreen()
+  await waitForWorld()
+  tapFixture("lighthouse")
+
+  fireEvent.press(screen.getByTestId("homebase-create-open"))
+  expect(screen.getByTestId("homebase-create-form")).toBeTruthy()
+  expect(screen.getByTestId("homebase-create-submit").props.accessibilityState.disabled).toBe(true)
+
+  fireEvent.changeText(screen.getByTestId("homebase-create-name"), "  Weekend cabin  ")
+  await act(async () => fireEvent.press(screen.getByTestId("homebase-create-submit")))
+  expect(besideApi.createHomebase).toHaveBeenCalledWith("Weekend cabin")
+  expect(screen.getByTestId("homebase-create-error")).toHaveTextContent("Server hiccup")
+
+  await act(async () => fireEvent.press(screen.getByTestId("homebase-create-submit")))
+  await waitFor(() => expect(screen.getByTestId("sea-passage")).toBeTruthy())
+  expect(screen.queryByTestId("homebase-info-sheet")).toBeNull()
+  skipPassage(screen)
+  expect(focusedName()).toBe("Weekend cabin")
+
+  tapFixture("lighthouse")
+  expect(screen.getByTestId("homebase-name")).toHaveTextContent("Weekend cabin")
+  expect(screen.getByRole("button", { name: `Sail to ${base.name}` })).toBeTruthy()
+})
+
+it("prompts a guest to save their account before creating a new home base", async () => {
+  const auth = jest.mocked(useAuth).getMockImplementation()!()
+  jest
+    .mocked(useAuth)
+    .mockReturnValue({ ...auth, user: { ...auth.user!, email: null, isGuest: true } })
+  const screen = openScreen()
+  await waitForWorld()
+  tapFixture("lighthouse")
+  fireEvent.press(screen.getByTestId("homebase-create-open"))
+  expect(screen.getByTestId("account-upgrade-sheet")).toBeTruthy()
+  expect(besideApi.createHomebase).not.toHaveBeenCalled()
+})
+
+describe("first island suggestions", () => {
+  const ready = {
+    eligible: 2,
+    started: false,
+    milestoneId: null,
+    rewardId: null,
+    visits: 0,
+    required: 0,
+    canVisit: false,
+    awarded: false,
+  }
+  const visit = {
+    ...ready,
+    started: true,
+    milestoneId: "meet",
+    rewardId: "house",
+    required: 2,
+    canVisit: true,
+  }
+
+  it("keeps the invitation through a cold route while the established island loads", async () => {
+    jest
+      .mocked(loadString)
+      .mockImplementation((key) => (key === "island-invitation:alice" ? base.id : null))
+    try {
+      jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+        ...plantedGarden,
+        firstTour: ready,
+        rewards: [rewardPlacement(tileCentre(7, 5))],
+      })
+      const screen = openScreen()
+      await waitForWorld()
+      fireEvent.press(screen.getByTestId("tour-activities"))
+      expect(screen.getByTestId("bulletin-board-sheet")).toBeTruthy()
+    } finally {
+      jest.mocked(loadString).mockReturnValue(null)
+    }
+  })
+
+  it("keeps the canvas available, dismisses fully, and opens a cancellable oak preview from the lighthouse", async () => {
+    jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+      ...gardenLayout,
+      oak: null,
+      rewards: [],
+      firstTour: ready,
+    })
+    const screen = openScreen()
+    await waitForWorld()
+    expect(screen.getByTestId("tour-plant")).toBeTruthy()
+    expect(canvasProps().fixtureTriggers?.some((t) => t.id === "bulletin")).toBe(true)
+    fireEvent.press(screen.getByTestId("tour-dismiss"))
+    expect(screen.queryByTestId("first-island-tour")).toBeNull()
+    expect(screen.queryByTestId("tour-resume")).toBeNull()
+    tapFixture("lighthouse")
+    fireEvent.press(screen.getByTestId("tour-resume"))
+    fireEvent.press(screen.getByTestId("tour-plant"))
+    expect(canvasProps().previewTile).toBeDefined()
+    expect(screen.queryByTestId("garden-decoration-catalog")).toBeNull()
+    fireEvent.press(screen.getByRole("button", { name: "Cancel" }))
+    expect(besideApi.plantStarterOak).not.toHaveBeenCalled()
+    expect(screen.getByTestId("tour-plant")).toBeTruthy()
+  })
+
+  it("opens the standard activity creator after planting without silently creating a milestone", async () => {
+    jest.mocked(besideApi.homebases).mockResolvedValue([{ ...base, memberIds: ["alice"] }])
+    jest
+      .mocked(besideApi.state)
+      .mockResolvedValue({ ...state, memberships: state.memberships.slice(0, 1) })
+    jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+      ...plantedGarden,
+      firstTour: { ...ready, eligible: 1 },
+    })
+    const screen = openScreen()
+    await waitForWorld()
+    fireEvent.press(screen.getByRole("button", { name: "Create activity" }))
+    expect(screen.navigation.navigate).toHaveBeenCalledWith("ActivityCreate", {
+      connectionId: base.id,
+    })
+    expect(besideApi.createIntroMilestone).not.toHaveBeenCalled()
+  })
+
+  it("keeps existing board shortcuts linked to their activity", async () => {
+    jest.mocked(besideApi.homebaseGarden).mockResolvedValue({
+      ...plantedGarden,
+      introMilestone: { id: "old", name: "Walk", completed: false, activityId: "walk" },
+    })
+    const screen = openScreen()
+    await waitForWorld()
+    tapFixture("bulletin")
+    fireEvent.press(screen.getByTestId("intro-milestone-pending"))
+    expect(screen.navigation.navigate).toHaveBeenCalledWith("ActivityDetail", {
+      activityId: "walk",
+    })
+  })
+
+  it("starts once, logs the initiating member's visit, and removes the prompt while others check in", async () => {
+    jest
+      .mocked(besideApi.homebaseGarden)
+      .mockResolvedValueOnce({ ...plantedGarden, firstTour: ready })
+      .mockResolvedValue({ ...plantedGarden, firstTour: { ...visit, visits: 1, canVisit: false } })
+    jest.mocked(besideApi.startFirstTour).mockResolvedValue({ ...plantedGarden, firstTour: visit })
+    const screen = openScreen()
+    await waitForWorld()
+    fireEvent.press(screen.getByTestId("tour-start"))
+    await waitFor(() => expect(screen.queryByTestId("first-island-tour")).toBeNull())
+    expect(besideApi.startFirstTour).toHaveBeenCalledTimes(1)
+    expect(besideApi.agreeToReward).toHaveBeenCalledWith("house")
+    expect(besideApi.recordLog).toHaveBeenCalledWith(
+      expect.objectContaining({ milestoneId: "meet", externalKey: "first-tour:meet" }),
+    )
+    expect(screen.getByText("Checked in at the oak")).toBeTruthy()
+  })
+
+  it("resumes at check-in when starting succeeded but the visit failed", async () => {
+    jest
+      .mocked(besideApi.homebaseGarden)
+      .mockResolvedValueOnce({ ...plantedGarden, firstTour: ready })
+      .mockResolvedValue({ ...plantedGarden, firstTour: visit })
+    jest.mocked(besideApi.startFirstTour).mockResolvedValue({ ...plantedGarden, firstTour: visit })
+    jest.mocked(besideApi.recordLog).mockRejectedValueOnce(new Error("connection lost"))
+    const screen = openScreen()
+    await waitForWorld()
+    fireEvent.press(screen.getByTestId("tour-start"))
+    expect(await screen.findByTestId("tour-visit")).toBeTruthy()
+    expect(screen.getByText("Couldn’t confirm your check-in. Try again.")).toBeTruthy()
+    fireEvent.press(screen.getByTestId("tour-visit"))
+    await waitFor(() => expect(besideApi.recordLog).toHaveBeenCalledTimes(2))
+    expect(besideApi.startFirstTour).toHaveBeenCalledTimes(1)
+  })
 })

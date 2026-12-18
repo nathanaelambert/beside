@@ -1,6 +1,4 @@
 import type { ApiHomebase, ApiState, HomebaseGarden, HomebaseLive } from "@beside/api-client"
-import { initialMeadowItems } from "@beside/api-client/garden"
-import { traitsOf } from "@beside/rewards/traits"
 
 import { attendanceMilestones } from "@/services/api/attendance"
 import { rewardsToPlace } from "@/utils/rewardChoice"
@@ -24,9 +22,6 @@ export type IslandSceneInput = {
   multiple: boolean
   palette: number
 }
-
-// The original scenery contributes its trees; its keepsakes are not on the island.
-const nativeTrees = initialMeadowItems.filter((item) => traitsOf(item.itemId).sway === "tree")
 
 export function renderIslandScene(
   { base, state, roster, snapshot, multiple, palette }: IslandSceneInput,
@@ -55,7 +50,6 @@ export function renderIslandScene(
   const serverTime = Date.parse(garden?.serverTime ?? "")
   const clientTime = (time: number) => snapshot!.receivedAt + time - serverTime
   const items: HomeSceneInput["items"] = [
-    ...nativeTrees,
     ...(garden?.oak ? [oakAt(garden.oak)] : []),
     ...(garden?.rewards ?? []).map((p) => {
       const timed = !!snapshot && Number.isFinite(serverTime)
