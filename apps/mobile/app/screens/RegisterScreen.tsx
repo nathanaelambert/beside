@@ -10,10 +10,12 @@ import {
   AuthSubmit,
   AuthSwitchLink,
 } from "@/components/AuthLayout"
+import { invitationKey } from "@/components/iso-world/useFirstTourGuide"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { useAuthForm } from "@/services/auth/useAuthForm"
 import { MIN_PASSWORD_LENGTH, registerValidation } from "@/services/auth/validation"
+import { saveString } from "@/utils/storage"
 
 export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Register">) {
   const emailInput = useRef<TextInput>(null)
@@ -28,8 +30,8 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
 
   function register() {
     const invite = inviteCode.trim()
-    return submit(registerValidation(name, email, password), () =>
-      besideApi.register(
+    return submit(registerValidation(name, email, password), async () => {
+      const session = await besideApi.register(
         {
           name: name.trim(),
           email: email.trim(),
@@ -37,14 +39,20 @@ export function RegisterScreen({ navigation, route }: AppStackScreenProps<"Regis
           ...(invite ? { inviteCode: invite } : {}),
         },
         { activateSession: false },
-      ),
-    )
+      )
+      if (invite) saveString(invitationKey(session.user.id), "first")
+      return session
+    })
   }
 
   return (
     <AuthLayout
       title="Create your account"
-      description="You'll get your own home base to share with friends."
+      description={
+        inviteCode.trim()
+          ? "Create an account to join your friend’s home base."
+          : "You'll get your own home base to share with friends."
+      }
     >
       <AuthField
         testID="register-name"

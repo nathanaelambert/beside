@@ -22,7 +22,9 @@ export function BoardMilestoneNote({
       <View style={s.badgeRow}>
         <View style={[s.badge, milestone.completed && s.badgeDone]}>
           <Text
-            tx={milestone.completed ? "islandTour:milestoneComplete" : "islandTour:milestonePending"}
+            tx={
+              milestone.completed ? "islandTour:milestoneComplete" : "islandTour:milestonePending"
+            }
             accessibilityLiveRegion="polite"
             weight="semiBold"
             style={[s.badgeText, milestone.completed && s.badgeTextDone]}
@@ -52,7 +54,7 @@ export function BoardMilestoneNote({
 }
 
 export function BoardMilestoneDraft({ save, cancel }: BoardDraft) {
-  const [name, setName] = useState(() => translate("islandTour:milestoneDefault"))
+  const [name, setName] = useState("")
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   const lock = useRef(false)
@@ -88,7 +90,8 @@ export function BoardMilestoneDraft({ save, cancel }: BoardDraft) {
         value={name}
         editable={!saving}
         maxLength={80}
-        selectTextOnFocus
+        placeholder={translate("islandTour:milestoneDefault")}
+        placeholderTextColor={world.muted}
         onChangeText={setName}
         returnKeyType="done"
         onSubmitEditing={() => void submit()}

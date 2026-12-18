@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { PixelArtSprite } from "@/components/BesideMark"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
+import { translate } from "@/i18n/translate"
 import { activityScheduleSummary } from "@/services/api/activitySummary"
 import { attendanceMilestones } from "@/services/api/attendance"
 import { besideApi } from "@/services/api/beside"
@@ -32,7 +33,7 @@ type ActivityRow = {
   done: number
   total: number
   /** A reward from this activity that everyone earned. */
-  earned?: ApiState["rewardItems"][number]
+  earned?: { id: string; name: string }
 }
 
 // Crisp miniature notice-board emblem: terracotta roof over sunlit cream board & bright notes.
@@ -118,6 +119,9 @@ export function BulletinBoardSheet({
   connectionId,
   homebaseName,
   state,
+  waiting,
+  onSaveGuest,
+  onPin,
   draft,
   milestone,
   onSelectActivity,
@@ -127,6 +131,9 @@ export function BulletinBoardSheet({
   connectionId: string
   homebaseName: string
   state: ApiState
+  waiting: readonly { id: string }[]
+  onSaveGuest?: () => void
+  onPin?: () => void
   draft?: BoardDraft
   milestone?: HomebaseGarden["introMilestone"]
   onSelectActivity: (activityId: string) => void
@@ -190,7 +197,9 @@ export function BulletinBoardSheet({
         summary: "",
         done,
         total: roster.size,
-        earned: earnedReward?.obtainedAt ? items.get(earnedReward.itemId) : undefined,
+        earned: earnedReward?.obtainedAt
+          ? { id: earnedReward.id, name: items.get(earnedReward.itemId)?.name ?? "Reward" }
+          : undefined,
       }
     })
     setRows(initial)
@@ -295,12 +304,18 @@ export function BulletinBoardSheet({
                       <PixelArtSprite art={pinnedNoteArt} scale={2.5} />
                       <View style={styles.emptyCopy}>
                         <Text
-                          text="Nothing pinned yet"
+                          text={
+                            onSaveGuest ? translate("islandTour:guestBoard") : "Nothing pinned yet"
+                          }
                           weight="semiBold"
                           style={styles.emptyTitle}
                         />
                         <Text
-                          text="Pin your first shared activity to start earning keepsakes together."
+                          text={
+                            onSaveGuest
+                              ? translate("islandTour:guestBoardDetail")
+                              : "Pin your first shared activity to start earning keepsakes together."
+                          }
                           style={styles.body}
                         />
                       </View>
@@ -311,9 +326,11 @@ export function BulletinBoardSheet({
                       const hasSchedule = summary !== "" && summary !== "No schedule yet"
                       const everyone = anyOpen && total > 0 && done >= total
                       // "Open now" means there's something left to do; once everyone's in, say so.
-                      const open = anyOpen && !everyone
+                      const open = anyOpen && !everyone && !earned
                       const unscheduledLine = earned
-                        ? `${earned.name} earned · ready to place`
+                        ? waiting.some((r) => r.id === earned.id)
+                          ? `${earned.name} ready to place`
+                          : `${earned.name} earned`
                         : everyone
                           ? "Everyone's done"
                           : open
@@ -387,14 +404,28 @@ export function BulletinBoardSheet({
           )}
         </ScrollView>
 
+        {!draft && onPin && (
+          <Pressable
+            testID="board-pin-goal"
+            accessibilityRole="button"
+            onPress={onPin}
+            style={({ pressed }) => [styles.pin, pressed && styles.notePressed]}
+          >
+            <Text tx="islandTour:board" weight="semiBold" style={styles.rowTitle} />
+          </Pressable>
+        )}
         {!draft && (
           <Pressable
-            testID="homebase-create-activity"
+            testID={onSaveGuest ? "board-save-guest" : "homebase-create-activity"}
             accessibilityRole="button"
-            onPress={onCreateActivity}
+            onPress={onSaveGuest ?? onCreateActivity}
             style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
           >
-            <Text tx="islandTour:postNewActivity" weight="semiBold" style={styles.primaryText} />
+            <Text
+              tx={onSaveGuest ? "islandTour:account" : "islandTour:postNewActivity"}
+              weight="semiBold"
+              style={styles.primaryText}
+            />
           </Pressable>
         )}
       </Animated.View>
@@ -490,6 +521,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     zIndex: 8,
   },
+  pin: { alignItems: "center", justifyContent: "center", minHeight: 44 },
   primary: {
     alignItems: "center",
     backgroundColor: world.forest,

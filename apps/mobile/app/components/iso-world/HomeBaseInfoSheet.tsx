@@ -113,6 +113,8 @@ export function HomeBaseInfoSheet({
   onStartCreate,
   onCancelCreate,
   onCreateHomebase,
+  onGuide,
+  onUpgrade,
   onRecenter,
   onClose,
 }: {
@@ -132,6 +134,8 @@ export function HomeBaseInfoSheet({
   onStartCreate?: () => void
   onCancelCreate?: () => void
   onCreateHomebase?: (name: string) => Promise<void>
+  onGuide?: () => void
+  onUpgrade?: () => void
   onRecenter: () => void
   onClose: () => void
 }) {
@@ -162,7 +166,7 @@ export function HomeBaseInfoSheet({
 
   const stats = [
     memberCountLabel(members.length),
-    `${activityCount} ${activityCount === 1 ? "activity" : "activities"}`,
+    ...(onUpgrade ? [] : [`${activityCount} ${activityCount === 1 ? "activity" : "activities"}`]),
     ...(placedCount > 0 ? [`${placedCount} ${placedCount === 1 ? "keepsake" : "keepsakes"}`] : []),
   ].join(" · ")
 
@@ -354,6 +358,37 @@ export function HomeBaseInfoSheet({
                 )}
               </View>
 
+              <Text
+                tx={onUpgrade ? "islandTour:guestTips" : "islandTour:tips"}
+                style={styles.recenterText}
+              />
+              {onUpgrade && (
+                <Pressable
+                  accessibilityRole="button"
+                  testID="island-save-account"
+                  onPress={onUpgrade}
+                  style={({ pressed }) => [
+                    styles.recenterButton,
+                    pressed && styles.recenterPressed,
+                  ]}
+                >
+                  <Text tx="islandTour:account" weight="semiBold" style={styles.recenterText} />
+                </Pressable>
+              )}
+              {onGuide && (
+                <Pressable
+                  accessibilityRole="button"
+                  testID="tour-resume"
+                  onPress={onGuide}
+                  style={({ pressed }) => [
+                    styles.recenterButton,
+                    pressed && styles.recenterPressed,
+                  ]}
+                >
+                  <PixelArtSprite art={compassArt} scale={2} />
+                  <Text tx="islandTour:resume" weight="semiBold" style={styles.recenterText} />
+                </Pressable>
+              )}
               {expansions.length > 0 && onSelectZone && (
                 <View style={styles.section}>
                   <Text text="YOUR ISLAND" style={worldEyebrow} />

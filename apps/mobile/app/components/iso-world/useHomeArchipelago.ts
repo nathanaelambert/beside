@@ -364,6 +364,37 @@ export function useHomeArchipelago(
   }, [data])
   const focused = islands.find((island) => island.homebase.id === focusedId) ?? islands[0]
 
+  // The live stream updates the garden only. Refresh board rows and the
+  // cottage's contributors when a visit or solo goal outpaces the board.
+  const tour = focused?.garden?.firstTour
+  const goalId = focused?.garden?.introMilestone?.id
+  useEffect(() => {
+    const state = latestData.current?.state
+    if (!state || busy || refreshing) return
+    const missingGoal = goalId && !state.milestones.some((m) => m.id === goalId)
+    const reward = tour?.rewardId && state.rewards.find((r) => r.id === tour.rewardId)
+    const missingVisit =
+      tour?.milestoneId &&
+      (!reward ||
+        (tour.awarded && !reward.obtainedAt) ||
+        state.logs.filter((log) => log.milestoneId === tour.milestoneId && log.isSuccess).length <
+          tour.visits)
+    if (!missingGoal && !missingVisit) return
+    let active = true
+    void besideApi
+      .state()
+      .then((fresh) => {
+        if (active)
+          setData((current) => (current?.state === state ? { ...current, state: fresh } : current))
+      })
+      .catch(() => {
+        // Keep the usable snapshot. Normal foreground refresh will retry.
+      })
+    return () => {
+      active = false
+    }
+  }, [goalId, tour?.milestoneId, tour?.rewardId, tour?.visits, tour?.awarded, busy, refreshing])
+
   return {
     data,
     islands,

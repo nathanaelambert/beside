@@ -11,12 +11,14 @@ import {
   AuthSubmit,
   AuthSwitchLink,
 } from "@/components/AuthLayout"
+import { invitationKey } from "@/components/iso-world/useFirstTourGuide"
 import { useAuth } from "@/context/AuthContext"
 import type { AppStackScreenProps } from "@/navigators/navigationTypes"
 import { besideApi } from "@/services/api/beside"
 import { useAuthForm } from "@/services/auth/useAuthForm"
 import { guestJoinValidation } from "@/services/auth/validation"
 import { world } from "@/theme/world"
+import { saveString } from "@/utils/storage"
 
 type Props = AppStackScreenProps<"GuestJoin">
 
@@ -105,6 +107,7 @@ function GuestJoinForm({ navigation, route }: Props) {
 }
 
 function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boolean }) {
+  const { user } = useAuth()
   const inviteCode = route.params?.inviteCode
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState("")
@@ -136,6 +139,7 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
           else setInviteRequiringAccount(inviteCode)
         } else {
           const result = await besideApi.joinHomebase(inviteCode)
+          if (!result.duplicate && user) saveString(invitationKey(user.id), result.entityId)
           if (active) goHome(result.entityId)
         }
       }
@@ -150,7 +154,7 @@ function OpenInvitation({ navigation, route, isGuest }: Props & { isGuest: boole
       return () => {
         active = false
       }
-    }, [attempt, goHome, inviteCode, isGuest]),
+    }, [attempt, goHome, inviteCode, isGuest, user]),
   )
 
   return (

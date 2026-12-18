@@ -13,12 +13,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { WorldButton } from "@/components/ActivityWorld"
 import { RewardSprite } from "@/components/RewardSprite"
 import { Text } from "@/components/Text"
+import { translate } from "@/i18n/translate"
 import { world } from "@/theme/world"
 
 const itemsPerPage = 4
 const pageCount = Math.ceil(rewardItems.length / itemsPerPage)
 
 export function PlantOakPanel({
+  guided,
   hasPreview,
   saving,
   error,
@@ -26,6 +28,7 @@ export function PlantOakPanel({
   onPlant,
   onSuggest,
 }: {
+  guided?: boolean
   hasPreview: boolean
   saving: boolean
   error?: string
@@ -52,74 +55,87 @@ export function PlantOakPanel({
       style={[styles.panel, { bottom: insets.bottom + 12 }, revealStyle]}
       testID="plant-oak-panel"
     >
-      <View style={styles.row}>
-        <View style={styles.copy}>
-          <Text
-            text="Decorations"
-            weight="semiBold"
-            style={styles.title}
-            accessibilityRole="header"
-          />
-          <Text
-            text={
-              hasPreview
-                ? "Preview · Tap another marked spot to move it"
-                : "Tap a marked spot to preview the oak"
-            }
-            style={styles.detail}
-            accessibilityLiveRegion="polite"
-          />
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Next decorations"
-          testID="browse-decorations"
-          disabled={saving || pageCount < 2}
-          onPress={() => setPage((current) => (current + 1) % pageCount)}
-          style={({ pressed }) => [styles.browse, pressed && styles.pressed]}
-        >
-          <Text text="Next ›" weight="medium" style={styles.detail} />
-        </Pressable>
-      </View>
-      <View style={styles.items} testID="garden-decoration-catalog">
-        {items.map((item) => {
-          const available = item.id === starterOakItemId
-          return (
-            <View
-              key={item.id}
-              style={[styles.item, available && styles.available]}
-              testID={"decoration-" + item.id}
-            >
-              <RewardSprite item={item} scale={1} />
-              <Text text={item.name} weight="medium" style={styles.itemName} />
-              <Text text={available ? "Free" : "Preview"} style={styles.badge} />
-            </View>
-          )
-        })}
-      </View>
-      <View style={styles.row}>
+      {guided ? (
         <Text
-          text="Only the oak can be planted in this demo."
-          style={[styles.detail, styles.copy]}
-        />
-        <Text
-          text={[first + 1, "–", first + items.length, " / ", rewardItems.length].join("")}
+          tx={hasPreview ? "islandTour:preview" : "islandTour:pickSpot"}
           style={styles.detail}
-          accessibilityLiveRegion="polite"
         />
-      </View>
-      <Text text={error || " "} style={styles.error} accessibilityLiveRegion="polite" />
+      ) : (
+        <>
+          <View style={styles.row}>
+            <View style={styles.copy}>
+              <Text
+                text="Decorations"
+                weight="semiBold"
+                style={styles.title}
+                accessibilityRole="header"
+              />
+              <Text
+                text={
+                  hasPreview
+                    ? "Preview · Tap another marked spot to move it"
+                    : "Tap a marked spot to preview the oak"
+                }
+                style={styles.detail}
+                accessibilityLiveRegion="polite"
+              />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next decorations"
+              testID="browse-decorations"
+              disabled={saving || pageCount < 2}
+              onPress={() => setPage((current) => (current + 1) % pageCount)}
+              style={({ pressed }) => [styles.browse, pressed && styles.pressed]}
+            >
+              <Text text="Next ›" weight="medium" style={styles.detail} />
+            </Pressable>
+          </View>
+          <View style={styles.items} testID="garden-decoration-catalog">
+            {items.map((item) => {
+              const available = item.id === starterOakItemId
+              return (
+                <View
+                  key={item.id}
+                  style={[styles.item, available && styles.available]}
+                  testID={"decoration-" + item.id}
+                >
+                  <RewardSprite item={item} scale={1} />
+                  <Text text={item.name} weight="medium" style={styles.itemName} />
+                  <Text text={available ? "Free" : "Preview"} style={styles.badge} />
+                </View>
+              )
+            })}
+          </View>
+          <View style={styles.row}>
+            <Text
+              text="Only the oak can be planted in this demo."
+              style={[styles.detail, styles.copy]}
+            />
+            <Text
+              text={[first + 1, "–", first + items.length, " / ", rewardItems.length].join("")}
+              style={styles.detail}
+              accessibilityLiveRegion="polite"
+            />
+          </View>
+        </>
+      )}
+      {!!error && <Text text={error} style={styles.error} accessibilityLiveRegion="polite" />}
       <View style={styles.row}>
-        <WorldButton text="Cancel" onPress={onCancel} disabled={saving} />
         <WorldButton
-          text="Suggest spot"
+          text={translate("islandTour:milestoneCancel")}
+          onPress={onCancel}
+          disabled={saving}
+        />
+        <WorldButton
+          text={guided && hasPreview ? translate("islandTour:suggest") : "Suggest spot"}
           testID="suggest-oak-spot"
           onPress={onSuggest}
           disabled={saving}
           style={styles.copy}
         />
         <WorldButton
-          text={saving ? "Planting…" : "Plant oak"}
+          text={translate(saving ? "islandTour:planting" : "islandTour:oak")}
           testID="confirm-starter-oak"
           preset="filled"
           onPress={onPlant}

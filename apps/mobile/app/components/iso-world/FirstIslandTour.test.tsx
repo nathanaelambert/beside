@@ -2,9 +2,10 @@ import type { HomebaseGarden } from "@beside/api-client"
 import { act, fireEvent, render, renderHook } from "@testing-library/react-native"
 
 import { ThemeProvider } from "@/theme/context"
+import { saveString } from "@/utils/storage"
 
 import { FirstIslandTour } from "./FirstIslandTour"
-import { tourCard, useFirstTourGuide } from "./useFirstTourGuide"
+import { invitationKey, tourCard, useFirstTourGuide } from "./useFirstTourGuide"
 
 jest.mock("@/utils/storage", () => {
   const store = new Map<string, string>()
@@ -44,145 +45,124 @@ beforeEach(() => {
   storage.__reset()
 })
 
-test("guides a member from an empty island and a guest without points", () => {
-  expect(tourCard(g, false)?.action).toBe("plant")
-  expect(tourCard({ ...g, oak }, false)?.action).toBe("invite")
-  expect(tourCard({ ...g, oak }, true)?.action).toBe("inspect")
-  expect(tourCard({ ...g, oak }, true, true)?.action).toBe("account")
+const solo = {
+  guest: false,
+  canInvite: true,
+  canPin: true,
+  invited: false,
+  hasGuest: false,
+  hasActivities: false,
+}
+const group = { ...solo, canPin: false }
+const pair = { ...g.firstTour!, eligible: 2 }
+const started = { ...pair, started: true, required: 2, visits: 1, milestoneId: "m", rewardId: "r" }
+const earned = { ...g, oak, firstTour: { ...started, visits: 2, awarded: true } }
+const placed = {
+  ...earned,
+  rewards: [{ rewardId: "r", itemId: "cozy-cottage", x: 88, y: 120 }],
+} as HomebaseGarden
+const perform = async () => undefined
+
+test("solo players can pin or invite without learning to walk or sharing a code first", () => {
+  expect(tourCard(g, solo)?.action).toBe("plant")
+  expect(tourCard({ ...g, oak, introWalkCompleted: false }, solo)).toMatchObject({
+    action: "board",
+    alternative: "invite",
+  })
+  expect(tourCard({ ...g, oak }, { ...solo, canInvite: false })?.alternative).toBeUndefined()
+  expect(tourCard({ ...g, oak }, { ...solo, hasActivities: true })).toBeUndefined()
+  expect(tourCard({ ...g, oak }, { ...group, hasGuest: true })?.action).toBe("activities")
 })
 
-test("only offers building after the committed cottage award and marks finish cleanly", () => {
-  const tour = {
-    ...g.firstTour!,
-    eligible: 2,
-    started: true,
-    milestoneId: "m",
-    rewardId: "r",
-    required: 2,
-    visits: 1,
+test("guests get people, never private activities, placement, or a forced upgrade", () => {
+  for (const garden of [g, { ...g, oak }, earned, placed]) {
+    expect(tourCard({ ...garden, firstTour: undefined }, { ...group, guest: true })?.action).toBe(
+      "members",
+    )
   }
-  expect(tourCard({ ...g, oak, firstTour: { ...tour, canVisit: true } }, false)?.action).toBe(
+})
+
+test("team prompts follow live eligibility and placement, including arrivals after the roster froze", () => {
+  expect(tourCard({ ...g, oak, firstTour: pair }, group)?.action).toBe("start")
+  expect(tourCard({ ...g, oak, firstTour: { ...started, canVisit: true } }, group)?.action).toBe(
     "visit",
   )
-  expect(tourCard({ ...g, oak, firstTour: tour }, false)?.action).toBeUndefined()
+  expect(tourCard({ ...g, oak, firstTour: started }, group)).toBeUndefined()
+  expect(tourCard({ ...g, oak, firstTour: started }, { ...group, invited: true })?.action).toBe(
+    "activities",
+  )
+  expect(tourCard(earned, group)?.action).toBe("build")
+  expect(tourCard(placed, group)).toBeUndefined()
+  expect(tourCard({ ...placed, firstTour: pair }, group)).toBeUndefined()
   expect(
-    tourCard({ ...g, oak, firstTour: { ...tour, awarded: true, visits: 2 } }, false)?.action,
-  ).toBe("build")
-  const finished = tourCard(
-    {
-      ...g,
-      oak,
-      rewards: [{ rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 }] as HomebaseGarden["rewards"],
-      firstTour: { ...tour, awarded: true, visits: 2 },
-    },
-    false,
-  )
-  expect(finished?.finish).toBe(true)
-  expect(finished?.title).not.toMatch(/point/i)
-  expect(finished?.detail).not.toMatch(/point/i)
+    tourCard(
+      { ...g, unplacedRewards: [{ id: "other", itemId: "oak-tree", obtainedAt: "date" }] },
+      group,
+    ),
+  ).toBeUndefined()
 })
 
-test("retires completely on Done and never leaks a walk card onto established islands", () => {
-  const tour = {
-    ...g.firstTour!,
-    eligible: 2,
-    started: true,
-    milestoneId: "m",
-    rewardId: "r",
-    required: 2,
-    visits: 2,
-    awarded: true,
-  }
-  const finishedGarden: HomebaseGarden = {
-    ...g,
-    oak,
-    introWalkCompleted: true,
-    rewards: [{ rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 }] as HomebaseGarden["rewards"],
-    firstTour: tour,
-  }
-  const { result } = renderHook(() =>
-    useFirstTourGuide("island:user", finishedGarden, false, async () => undefined),
-  )
-  expect(result.current.card?.finish).toBe(true)
-  act(() => result.current.retire())
-  expect(result.current.card).toBeUndefined()
+test.each(["first", "island"])(
+  "a fresh invite (%s) to an established island gets one board shortcut",
+  async (marker) => {
+    saveString(invitationKey("me"), marker)
+    const useGuide = () => useFirstTourGuide("island", "me", placed, group, true, perform)
+    const first = renderHook(useGuide)
+    expect(first.result.current.card?.action).toBe("activities")
+    expect(first.result.current.open).toBe(true)
+    await act(async () => first.result.current.press("activities"))
+    expect(first.result.current.open).toBe(false)
+    first.unmount()
+    expect(renderHook(useGuide).result.current.open).toBe(false)
+  },
+)
 
-  // Established island with an ordinary keepsake should never show a fallback walk card.
-  const established: HomebaseGarden = {
-    ...g,
-    oak,
-    introWalkCompleted: true,
-    rewards: [{ rewardId: "other-reward", itemId: "sunflower", x: 104, y: 104 }] as HomebaseGarden["rewards"],
-  }
-  const { result: est } = renderHook(() =>
-    useFirstTourGuide("other:user", established, false, async () => undefined),
-  )
-  expect(est.current.card).toBeUndefined()
+test("only visible prompts count, and hiding respects identity, island, reload and live progress", () => {
+  const open = (id = "home", user = "me", visible = true, garden = g) =>
+    renderHook(() => useFirstTourGuide(id, user, garden, solo, visible, perform))
+  open("home", "me", false).unmount()
+  const first = open()
+  expect(first.result.current.open).toBe(true)
+  first.unmount()
+  const later = open()
+  expect(later.result.current.open).toBe(false)
+  act(() => later.result.current.resume())
+  expect(later.result.current.open).toBe(true)
+  act(() => later.result.current.dismiss())
+  expect(later.result.current.open).toBe(false)
+  expect(open("home", "me", true, { ...g, oak }).result.current.open).toBe(false)
+  expect(open("other").result.current.open).toBe(true)
+  expect(open("home", "them").result.current.open).toBe(true)
 })
 
-test("opens invite directly and offers at most one secondary action at a time", async () => {
-  const onAction = jest.fn().mockResolvedValue(undefined)
-  const soloBeforeWalk: HomebaseGarden = { ...g, oak, introWalkCompleted: false }
-  const { result, rerender } = renderHook(
-    ({ garden }: { garden: HomebaseGarden }) =>
-      useFirstTourGuide("solo:u1", garden, false, onAction, true, true, true),
-    { initialProps: { garden: soloBeforeWalk } },
-  )
-  // Offers walk first, not both walk and board simultaneously.
-  expect(result.current.offerWalk).toBeDefined()
-  expect(result.current.offerBoard).toBeUndefined()
-
-  // Pressing Invite opens invite directly (no extra mailbox detour).
-  await act(async () => result.current.press())
-  expect(onAction).toHaveBeenCalledWith("invite")
-
-  // Once the walk is completed, offers pinning the first milestone.
-  rerender({ garden: { ...g, oak, introWalkCompleted: true } })
-  expect(result.current.offerWalk).toBeUndefined()
-  expect(result.current.offerBoard).toBeDefined()
+test("respects legacy Skip and Done preferences", () => {
+  saveString("first-island-tour:old:me", "hidden")
+  saveString("first-island-tour:done:me:done", "yes")
+  for (const id of ["old", "done"]) {
+    expect(
+      renderHook(() => useFirstTourGuide(id, "me", g, solo, true, perform)).result.current.open,
+    ).toBe(false)
+  }
 })
 
-test("renders compact caption without duplicate buttons when spotlight is active", () => {
-  const { result } = renderHook(() =>
-    useFirstTourGuide("spot:u1", g, false, async () => undefined),
-  )
-  const screen = render(
+test("blocks a stale build and double taps, and leaves retry available after failure", async () => {
+  const action = jest.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined)
+  const { result } = renderHook(() => useFirstTourGuide("home", "me", earned, group, true, action))
+  const view = (status: "offline" | "syncing" | "ready") => (
     <ThemeProvider>
-      <FirstIslandTour guide={result.current} buildStatus="ready" hasSpotlight bottom={16} />
-    </ThemeProvider>,
+      <FirstIslandTour guide={result.current} buildStatus={status} bottom={14} />
+    </ThemeProvider>
   )
-  expect(screen.getByTestId("first-island-tour")).toBeTruthy()
-  expect(screen.queryByTestId("tour-plant")).toBeNull()
-})
-
-test("renders Done button on finish card and permanently retires on press", () => {
-  const tour = {
-    ...g.firstTour!,
-    eligible: 2,
-    started: true,
-    milestoneId: "m",
-    rewardId: "r",
-    required: 2,
-    visits: 2,
-    awarded: true,
-  }
-  const finishedGarden: HomebaseGarden = {
-    ...g,
-    oak,
-    rewards: [{ rewardId: "r", itemId: "cozy-cottage", x: 104, y: 104 }] as HomebaseGarden["rewards"],
-    firstTour: tour,
-  }
-  const Harness = () => {
-    const guide = useFirstTourGuide("finish:u1", finishedGarden, false, async () => undefined)
-    return <FirstIslandTour guide={guide} buildStatus="ready" bottom={16} />
-  }
-  const screen = render(
-    <ThemeProvider>
-      <Harness />
-    </ThemeProvider>,
-  )
-  expect(screen.getByTestId("tour-finish-done")).toBeTruthy()
-  fireEvent.press(screen.getByTestId("tour-finish-done"))
-  expect(screen.queryByTestId("first-island-tour")).toBeNull()
-  expect(screen.queryByTestId("tour-resume")).toBeNull()
+  const screen = render(view("offline"))
+  fireEvent.press(screen.getByTestId("tour-build"))
+  screen.rerender(view("syncing"))
+  fireEvent.press(screen.getByTestId("tour-build"))
+  expect(action).not.toHaveBeenCalled()
+  await act(async () => {
+    await Promise.all([result.current.press("build"), result.current.press("build")])
+  })
+  expect(action).toHaveBeenCalledTimes(1)
+  expect(result.current.error).toBe(true)
+  await act(async () => result.current.press("build"))
+  expect(result.current.error).toBe(false)
 })
