@@ -4,7 +4,12 @@ import request from "supertest";
 import SwaggerParser from "@apidevtools/swagger-parser";
 import { createApp } from "../src/application.ts";
 import { DatabaseService } from "../src/db/database.service.ts";
-import { loadDatabase } from "../src/db/storage.ts";
+import {
+  loadCommandDatabase,
+  loadDatabase,
+  loadStateForUser,
+} from "../src/db/storage.ts";
+import { stateForUser } from "@beside/domain/view";
 import { parseDatabase } from "@beside/domain/validation";
 import { schemas } from "../src/openapi.ts";
 import {
@@ -1710,6 +1715,55 @@ describe(
         .get(DatabaseService)
         .transaction(false, (client) => loadDatabase(client));
       assert.doesNotThrow(() => parseDatabase(full));
+    });
+    it("matches full-database stateForUser parity and omits events in command loads", async () => {
+      await app.get(DatabaseService).transaction(false, async (client) => {
+        const full = await loadDatabase(client);
+        const commandDb = await loadCommandDatabase(client);
+        assert.deepEqual(commandDb.events, []);
+        assert.deepEqual(commandDb.deliveries, []);
+        assert.deepEqual(
+          { ...commandDb, events: full.events, deliveries: full.deliveries },
+          full,
+        );
+
+        const guests = new Set(
+          full.users
+            .filter((user) => user.email === null)
+            .map((user) => user.id),
+        );
+        const activeGuests = guests.size
+          ? new Set(
+              (
+                await client.query<{ user_id: string }>(
+                  "SELECT DISTINCT user_id FROM auth_session WHERE user_id = ANY($1::text[]) AND expires_at > now()",
+                  [[...guests]],
+                )
+              ).rows.map((row) => row.user_id),
+            )
+          : new Set<string>();
+        const filtered = {
+          ...full,
+          memberships: full.memberships.filter(
+            (member) =>
+              !guests.has(member.userId) || activeGuests.has(member.userId),
+          ),
+        };
+
+        for (const viewer of [alice.user.id, bob.user.id, stranger.user.id]) {
+          const expected = stateForUser(filtered, viewer);
+          const actual = await loadStateForUser(client, viewer);
+          assert.deepEqual(actual, expected, `full state parity for ${viewer}`);
+          const slim = await loadStateForUser(client, viewer, {
+            omitCatalogArt: true,
+          });
+          assert.deepEqual(
+            slim,
+            withoutCatalogArt(expected),
+            `slim state parity for ${viewer}`,
+          );
+        }
+      });
     });
     it("round-trips a valid domain model through relational persistence", async () => {
       const snapshot = await app

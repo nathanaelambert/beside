@@ -2,7 +2,7 @@ import { ConflictException, NotFoundException } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { execute } from "@beside/domain/model";
 import type { HomebaseGarden } from "@beside/domain/api";
-import { loadDatabase, persistChanges } from "./db/storage.ts";
+import { loadCommandDatabase, persistChanges } from "./db/storage.ts";
 import { recordRewardProposals } from "./rewards.service.ts";
 
 export async function readFirstTour(
@@ -41,7 +41,7 @@ export async function startFirstTour(
   island: string,
   actorId: string,
 ) {
-  const before = await loadDatabase(c);
+  const before = await loadCommandDatabase(c);
   if (
     !before.memberships.some(
       (m) => m.connectionId === island && m.userId === actorId,

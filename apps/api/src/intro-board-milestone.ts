@@ -2,7 +2,7 @@ import { ConflictException } from "@nestjs/common";
 import type { HomebaseGarden } from "@beside/domain/api";
 import { execute } from "@beside/domain/model";
 import type { PoolClient } from "pg";
-import { loadDatabase, persistChanges } from "./db/storage.ts";
+import { loadCommandDatabase, persistChanges } from "./db/storage.ts";
 
 // Caller holds the normal write lock. Admissions, retries and two open tabs cannot
 // race the solo check or leave an activity behind without its board milestone.
@@ -28,7 +28,7 @@ export async function createBoardMilestone(
   );
   if (guests.rowCount)
     throw new ConflictException("Another player has joined the island.");
-  const db = await loadDatabase(c);
+  const db = await loadCommandDatabase(c);
   const now = new Date().toISOString();
   const activity = execute(
     db,

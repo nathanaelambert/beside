@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import type { InviteStatus } from "@beside/domain/api";
 import type { AvatarAppearance } from "@beside/domain/avatar";
 import { execute, id } from "@beside/domain/model";
-import { loadDatabase, persistChanges } from "./db/storage.ts";
+import { loadCommandDatabase, persistChanges } from "./db/storage.ts";
 
 // The caller supplies one locked transaction, including during registration.
 export async function createHomebase(
@@ -95,7 +95,20 @@ export async function enrollHomebaseMemberInActivities(
   userId: string,
   homebaseId?: string,
 ) {
-  const before = await loadDatabase(client);
+  const pending = await client.query(
+    `SELECT 1 FROM activity a
+     JOIN homebase_member m ON m.connection_id = a.connection_id
+     WHERE m.user_id = $1
+       AND ($2::text IS NULL OR a.connection_id = $2)
+       AND NOT EXISTS (
+         SELECT 1 FROM participation p
+         WHERE p.activity_id = a.id AND p.user_id = $1
+       )
+     LIMIT 1`,
+    [userId, homebaseId ?? null],
+  );
+  if (!pending.rowCount) return;
+  const before = await loadCommandDatabase(client);
   const bases = new Set(
     before.memberships
       .filter(

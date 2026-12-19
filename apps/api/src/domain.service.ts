@@ -8,11 +8,15 @@ import type { AvatarAppearance } from "@beside/domain/avatar";
 import { randomStarterAvatarAppearance } from "@beside/domain/avatar-options";
 import { execute } from "@beside/domain/model";
 import { settleExpiredMilestones } from "@beside/domain/expiry";
-import { stateForUser } from "@beside/domain/view";
 import { rewardItems } from "@beside/domain/catalog";
 import type { Command } from "@beside/domain/types";
 import { DatabaseService } from "./db/database.service.ts";
-import { loadDatabase, persistChanges } from "./db/storage.ts";
+import {
+  hasUnsettledExpiredMilestones,
+  loadCommandDatabase,
+  loadStateForUser,
+  persistChanges,
+} from "./db/storage.ts";
 import {
   createHomebase,
   homebaseInviteStatus,
@@ -45,45 +49,36 @@ export class DomainService {
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
   ) {}
-  state(
+  async state(
     userId: string,
     isGuest = false,
     { omitCatalogArt = false }: { omitCatalogArt?: boolean } = {},
   ) {
-    // Hobby cron runs daily. Settle on reads too so an opened workspace reflects
-    // expired windows immediately, even between scheduled invocations.
-    return this.database.transaction(!isGuest, async (client) => {
-      let db = await loadDatabase(client);
+    // Hobby cron runs daily. Check cheaply for overdue milestones on non-guest
+    // reads and only take the write lock when settlement is actually needed.
+    const read = await this.database.transaction(false, async (client) => {
       const serverTime = new Date().toISOString();
-      if (!isGuest) {
+      if (!isGuest && (await hasUnsettledExpiredMilestones(client, serverTime)))
+        return null;
+      const state = await loadStateForUser(client, userId, { omitCatalogArt });
+      return { ...state, serverTime };
+    });
+    if (read) return read;
+    return this.database.transaction(true, async (client) => {
+      const serverTime = new Date().toISOString();
+      if (await hasUnsettledExpiredMilestones(client, serverTime)) {
+        const db = await loadCommandDatabase(client);
         const settled = settleExpiredMilestones(db, serverTime);
         if (settled.failuresRecorded)
           await persistChanges(client, db, settled.db);
-        db = settled.db;
       }
-      const guests = new Set(
-        db.users.filter((user) => user.email === null).map((user) => user.id),
-      );
-      if (guests.size) {
-        const { rows } = await client.query<{ user_id: string }>(
-          "SELECT DISTINCT user_id FROM auth_session WHERE user_id = ANY($1::text[]) AND expires_at > now()",
-          [[...guests]],
-        );
-        const active = new Set(rows.map((row) => row.user_id));
-        db = {
-          ...db,
-          memberships: db.memberships.filter(
-            (member) => !guests.has(member.userId) || active.has(member.userId),
-          ),
-        };
-      }
-      const state = { ...stateForUser(db, userId), serverTime };
-      return omitCatalogArt ? withoutCatalogArt(state) : state;
+      const state = await loadStateForUser(client, userId, { omitCatalogArt });
+      return { ...state, serverTime };
     });
   }
   command(command: Command) {
     return this.database.transaction(true, async (client) => {
-      const before = await loadDatabase(client);
+      const before = await loadCommandDatabase(client);
       const now = new Date().toISOString();
       let result: ReturnType<typeof execute>;
       try {

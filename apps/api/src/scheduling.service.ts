@@ -18,7 +18,7 @@ import {
 import type { Database } from "@beside/domain/types";
 import type { PoolClient } from "pg";
 import { DatabaseService } from "./db/database.service.ts";
-import { loadDatabase, persistChanges } from "./db/storage.ts";
+import { loadCommandDatabase, persistChanges } from "./db/storage.ts";
 import { recordRewardProposals } from "./rewards.service.ts";
 
 const scheduleColumns = `id, activity_id AS "activityId", creator_user_id AS "creatorUserId",
@@ -46,7 +46,13 @@ export class SchedulingService {
 
   list(userId: string, activityId: string) {
     return this.database.transaction(false, async (client) => {
-      this.requireActivity(await loadDatabase(client), userId, activityId);
+      const visible = await client.query(
+        `SELECT 1 FROM activity a
+         JOIN homebase_member m ON m.connection_id = a.connection_id
+         WHERE a.id = $1 AND m.user_id = $2`,
+        [activityId, userId],
+      );
+      if (!visible.rowCount) throw new NotFoundException("Activity not found.");
       const result = await client.query(
         `SELECT ${scheduleColumns} FROM milestone_schedule WHERE activity_id = $1 ORDER BY created_at, id`,
         [activityId],
@@ -57,7 +63,7 @@ export class SchedulingService {
 
   create(userId: string, activityId: string, configuration: ScheduleInput) {
     return this.database.transaction(true, async (client) => {
-      const before = await loadDatabase(client);
+      const before = await loadCommandDatabase(client);
       this.requireActivity(before, userId, activityId);
       if (
         !before.participations.some(
@@ -112,7 +118,7 @@ export class SchedulingService {
 
   remove(userId: string, scheduleId: string) {
     return this.database.transaction(true, async (client) => {
-      const before = await loadDatabase(client);
+      const before = await loadCommandDatabase(client);
       const result = await client.query(
         `SELECT ${scheduleColumns} FROM milestone_schedule WHERE id = $1`,
         [scheduleId],
@@ -247,7 +253,7 @@ export class SchedulingService {
 
   run() {
     return this.database.transaction(true, async (client) => {
-      const before = await loadDatabase(client);
+      const before = await loadCommandDatabase(client);
       const now = new Date().toISOString(); // Captured after acquiring the write lock.
       let db = before;
       const schedules = await client.query(
